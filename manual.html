@@ -42,13 +42,19 @@ th{background:var(--sel)}
 .card{border:1px solid var(--bordo);border-radius:8px;padding:10px 12px}
 .card b{display:block;margin-bottom:2px}
 .small{font-size:13px;color:var(--tenue)}
+.how{border:1px solid var(--bordo);border-left:3px solid var(--accento);border-radius:6px;padding:8px 12px;margin:10px 0}
+.how b{display:block;margin-bottom:2px}
+.how ol{margin:4px 0 2px;padding-left:22px}
+figure{margin:12px 0}
+figure img{display:block;max-width:100%;height:auto;border:1px solid var(--bordo);border-radius:8px;margin:0 auto}
+figcaption{font-size:13px;color:var(--tenue);text-align:center;margin-top:4px}
 @media (max-width:820px){.wrap{grid-template-columns:1fr}nav.toc{position:static;max-height:none}section{padding:14px 16px}}
 </style>
 </head>
 <body>
 <header>
  <h1><a href="https://github.com/G33KF/LEXIS">LEXIS</a> · manual</h1>
- <span class="links"><a href="./">Code map</a> <a href="https://github.com/G33KF/LEXIS">Repository</a> <a href="https://github.com/G33KF/LEXIS/releases/latest">Download</a></span>
+ <span class="links"><a href="./">Code map</a> <a href="presentation.html">Presentation</a> <a href="manual.html" aria-current="page">Manual</a> <a href="https://github.com/G33KF/LEXIS">Repository</a> <a href="https://github.com/G33KF/LEXIS/releases/latest">Download</a></span>
 </header>
 <div class="wrap">
 <nav class="toc">
@@ -64,7 +70,9 @@ th{background:var(--sel)}
  <a href="#files">Extraction files and SQLite</a>
  <a href="#views">Timeline, map, statistics</a>
  <a href="#ioc">Indicators</a>
+ <a href="#coe">Chain of Events</a>
  <a href="#ai">AI</a>
+ <a href="#unparsed">Unparsed stores and Enrich all</a>
  <a href="#tags">Tags, exports, portable case</a>
 </nav>
 <main>
@@ -72,14 +80,15 @@ th{background:var(--sel)}
 <section id="start">
  <h2>What LEXIS adds</h2>
  <p class="lead">ALEAPP and iLEAPP parse a phone extraction into hundreds of artifacts. LEXIS opens their report and adds
-  the views an examiner works in. This manual covers only what LEXIS adds, view by view. It describes version 1.2.5.</p>
+  the views an examiner works in. This manual covers only what LEXIS adds, view by view. It describes version 2.1.0. The pictures come from the public Android 13 and Android 12 test images; the main views come with the steps to use them.</p>
  <div class="grid">
   <div class="card"><b>Read-only</b>Evidence files open from temporary copies. Tags, OCR text and AI results go to separate databases beside the case.</div>
   <div class="card"><b>Several devices</b>One investigation case holds many devices, with joint views and co-presence.</div>
   <div class="card"><b>Traceable</b>Every value points back to its artifact, record and source file on the device.</div>
  </div>
  <p>Each device in the case tree has these nodes: Timeline, Statistics, Map, Media Gallery, Documents, Tagged Items, Search, Indicators, Extraction Files,
-  Chats, and <span class="ui">Analyzed Data</span> (the artifacts by category). The Timeline and Map nodes appear only when the device has dated records or positions.
+  Chain of Events, Communications (by application and account), E-mail, Data by application, <span class="ui">Analyzed Data</span> (the artifacts by category),
+  and, once stores have been read with the AI, <span class="ui">New Parsed Apps (AI)</span>. The Timeline, Chain of Events and Map nodes appear only when the device has dated records or positions; Communications and E-mail only when it has them.
   The case node adds <span class="ui">Shared analysis</span> for all the devices together.</p>
 </section>
 
@@ -88,26 +97,94 @@ th{background:var(--sel)}
  <h3>Investigation case</h3>
  <p>A case file (<code>.lexiscase</code>) holds a name, a <span class="ui">Proceeding no.</span>, and the devices.
   Each device has a label, a colour, and a report (a folder, a <code>.lava</code> file or a portable case zip).
-  Paths below the case file are stored relative to it, so a case folder can be moved. Labels must be unique.</p>
+  Paths below the case file are stored relative to it, so a case folder can be moved. Labels must be unique.
+  Case files are saved in format 2 (SQLite). A format 1 file still opens; it is converted only after you agree, and a copy <code>&lt;file&gt;.v1.json</code> is kept and never overwritten.</p>
+ <p>The processing window (<span class="ui">Analyze › New extraction…</span>) cannot be changed while a run is in progress; its log is shown as it is written.
+  <span class="ui">Calculate the hash of every file the modules read (slower)</span> is off by default, with the algorithm MD5, SHA-1 or SHA-256 (both remembered);
+  hashed or not, the times of every file the modules read are recorded in the report. The password field is shown for an iPhone zip too: an encrypted iPhone backup
+  kept inside an acquisition zip is decrypted while it is staged, and the run log says which password opened it and how many files were decrypted; the acquisition is only read.
+  Copies of extraction files are deleted when the case closes.</p>
  <p>The case page shows a card per device: its platform, records, artifacts with data, tagged items, and the names and numbers that identify its user.
   <span class="ui">Names on more than one device</span> lists names spelled the same on two or more devices: a lead, not an identification.</p>
+ <div class="how"><b>How to: open reports and make a case</b><ol><li>To make a report from an extraction: <span class="ui">Analyze › New extraction…</span>, choose the extraction (zip, tar, folder or backup) and an output folder.</li><li>To open a report already made: <span class="ui">File › Open LEAPP folder…</span> (a LEAPP output folder) or <span class="ui">File › Open LEXIS file…</span> (a <code>.lava</code> file, a portable case zip or a <code>.lexiscase</code>). Reports opened on their own sit under <span class="ui">NO CASE</span>.</li><li>Select <span class="ui">NO CASE</span> and click <span class="ui">Make a case of these devices…</span>, or use <span class="ui">Case › New case</span> and <span class="ui">Case › Case manager…</span> to add report folders to a case.</li><li>Click <span class="ui">Rename…</span> on a device card to give the device the name used in the investigation; the name is saved in the case file.</li><li>Click a device name to open its Case Summary.</li></ol></div>
+ <figure><img src="img/case-overview.png" alt="The case page with two devices" loading="lazy"><figcaption>The case page: two public test images side by side, with the names recorded on both.</figcaption></figure>
  <h3>Case Summary per device</h3>
  <div class="tab"><table>
   <tr><th>Tab</th><th>What it shows</th></tr>
-  <tr><td>Overview</td><td>Device, last SIM card, users and profiles, owner and accounts, wipe/setup/activation/restore events, statistics, extraction, case; then user contents by type and gallery albums.</td></tr>
-  <tr><td>Device</td><td>Device profile, acquisition file details, and links to boot, reset, setup and activation artifacts.</td></tr>
+  <tr><td>Overview</td><td>Device, last SIM card, users and profiles, owner and accounts, wipe/setup/activation/restore events, statistics, extraction, case; then user contents by type and gallery albums. <span class="ui">Artifacts that failed</span> names the artifacts whose module stopped with an error.</td></tr>
+  <tr><td>Device</td><td>Device profile, acquisition file details, and the records (up to 50 each, values as stored) of the boot, reset, setup and activation artifacts and of the Wipe &amp; Setup category; the Android users and profiles (ID, name, type, created, last logged in, last in foreground, status).</td></tr>
   <tr><td>SIM cards</td><td>SIM history: one card per ICCID (else IMSI, else number), merged from device info and SIM artifacts, with first and last date where a source dates it.</td></tr>
   <tr><td>Owner &amp; accounts</td><td>Owner facts, the Accounts Overview, accounts in short (names, numbers and e-mails with the apps they appear in) and links to the account artifacts. Passwords are never shown.</td></tr>
-  <tr><td>Users</td><td>Android users and profiles: ID, name, type, created, last logged in, last in foreground, status.</td></tr>
-  <tr><td>Report</td><td>Extraction info, <span class="ui">Verify extraction hash</span>, content manifest with one root hash, LEAPP parameters, categories and modules.</td></tr>
+  <tr><td>Report</td><td>Extraction info, <span class="ui">Verify extraction hash</span>, content manifest with one root hash, LEAPP parameters, categories and modules; the modules that failed come first, each with the error the run logged.</td></tr>
  </table></div>
+ <figure><img src="img/device-summary.png" alt="Case Summary of a device" loading="lazy"><figcaption>Case Summary, Overview tab: device, last SIM card, users, owner and accounts, wipe and setup, statistics, extraction.</figcaption></figure>
  <h3>Accounts Overview</h3>
  <p>One row per account of each app or service, merged from the account and profile artifacts: name, username, phone, e-mail, UID, services, and
   <span class="ui">Read from</span>. Selecting a row shows every value with the artifact and column it came from. A profile picture is shown only if it is a file
-  in the extraction, never fetched from the internet. Tokens, keys and saved passwords are left out.</p>
+  in the extraction, never fetched from the internet. Tokens, keys and saved passwords are left out.
+  The account Chrome is signed in with (<i>Chrome Accounts</i>) is shown as a Google account.</p>
+ <div class="how"><b>How to: see who uses a device</b><ol><li>Select the device in the tree: its Case Summary opens.</li><li>Open the <span class="ui">Owner &amp; accounts</span> tab.</li><li>Select a row of the Accounts Overview to see every value with the artifact and column it was read from; follow <span class="ui">Details →</span> to open the account artifacts.</li></ol></div>
+ <figure><img src="img/accounts.png" alt="Accounts Overview" loading="lazy"><figcaption>Owner &amp; accounts: one row per account of each app, with where each value was read.</figcaption></figure>
  <h3>Artifact tree</h3>
  <p><span class="ui">Analyzed Data</span> groups artifacts into macro categories (Calls, Contacts, Messages, Location Related, Media, User Accounts &amp; Details…), then by app.
   Artifacts with no records go to a <span class="ui">No data</span> group. The setting <span class="ui">Show "Data by application"</span> adds a parallel tree by app.</p>
+ <p>Where a LEXIS module adds to a public ALEAPP/iLEAPP module that reads the same data, the artifact keeps the public columns with the public values,
+  and the LEXIS readings are added columns; it never has fewer rows than the public module. When the LEXIS part no longer applies, the public module runs under its own name and the processing log says the extension was not applied.</p>
+ <p>Version 2.1.0 brings ALEAPP to upstream commit f8912f91 and iLEAPP to d7993962 (2026-12-16), with new public modules among them Paytm, PhonePe, Copilot, Hiya, Cell Broadcast Alerts (Android), Depop and GMX/WEB.DE/1&amp;1 Mail (iOS), Exodus Wallet, Telethon sessions and Android RAM dumps (input type <em>ram</em> in Processing). Since 1.2.5: new artifacts <i>Chromium - Visit Annotations</i> (Android and iOS) and
+  <i>Chromium - Link History (visited_links)</i> (Android); the 28 browser artifacts come from the public module; WeChat (Android), removed upstream, is read where its stores are plain SQLite; decrypting an encrypted EnMicroMsg.db is a reserved module that an LE licence opens (see <a href="#le">LE plugins</a>).
+  LEXIS modules whose data a public module now covers are retired, among them Samsung Notes, Google Translate, Settings Secure, Chromium - Top Sites, the iOS WebKit website data and TikTok copies,
+  and the Keystore2 keys and grants (now the public <i>Keystore Key Entries</i>). Modules added or changed give their rows only in a new run of the report.</p>
+ <div class="note">Saved views and comparisons must use the new keys: <code>chromeShortcuts</code>, <code>chromeAccounts</code>, <code>androidKeystore2Keys</code>,
+  <code>nsurlsessiondTasks</code>, <code>webkit_website_data_origins</code>; <code>persistentBootReasonHistory</code> is gone. LEXIS does not map an old key to the new one.
+  The public columns now come first in ChatGPT - Conversations, WeChat - Messages (iOS), Skout, TextNow and AllTrails; Google Maps Directions has one row per record and URL
+  (with Copies, Row IDs and URL Reading added); siminfo and the Bluetooth GATT cache changed columns too.</div>
+ <p>Modules added since 1.2.5 include Magisk, legacy VPN profiles, CoverMe, Venmo, Threads, Private SMS Box, Google Wallet, ColorOS/OPPO, HONOR and HeyTap apps,
+  calculator vaults, <i>Google Maps Directions</i> with start, destination and Via, older TextNow, Skout, AllTrails and Threema databases, the Android 10 form of App Ops history,
+  Maps Sync journey waypoints, iOS Bundle ID by App Container, and Find My items decrypted with the keychain key.
+  Session, Signal and SimpleX databases open with the keys of <code>secrets.json</code> (one per Android user), Proton Mail (iOS) with the keychain given or found in the extraction;
+  without them these apps give no rows and no error.</p>
+ <h3 id="le">LE plugins</h3>
+ <p>There is one LEXIS for everyone. A few decryptions are reserved modules. They are not published with LEXIS: each personal LE licence carries them, encrypted with a key of its own and marked with its holder. With a licence installed the window title reads <i>LEXIS:LE - Lic.</i> and the holder's name, and the reports name the licence:</p>
+ <ul>
+  <li><b>WCdec_LE</b>: the WeChat for Android encrypted database.</li>
+  <li><b>WAdec_LE</b>: WhatsApp and WhatsApp Business local backups (crypt12, crypt14, crypt15), with the key files of the extraction.</li>
+  <li><b>ABdec_LE</b>: password-protected Android backups (<code>.ab</code>).</li>
+  <li><b>KSdec_LE</b>: AndroidX EncryptedSharedPreferences, with a keystore export the examiner supplies.</li>
+  <li><b>LVdec_LE</b>: LOCKED Secret Calculator Vault media and index.</li>
+  <li><b>PVdec_LE</b>: Secret Calculator Photo Vault media, with a known PIN.</li>
+  <li><b>VUdec_LE</b>: the reader's Photo Vault unlock (below).</li>
+ </ul>
+ <p><span class="ui">Tools › LE plugins…</span> › <span class="ui">Import licence…</span> installs the <code>.lexislicense</code> file; the window shows its holder, organization and expiry,
+  and each reserved module as unlocked, locked, locked (licence expired) or key of another version. Without a licence the processing log names the module that needs one,
+  each reserved artifact lists its data with a <i>reserved module</i> note, nothing is decrypted, and the rest of the report is the same.
+  The licence is given free of charge, on request, to verified recipients for lawful forensic work, under the LE licence (<code>LICENSE-LE.md</code>).
+  Licence requests: <a href="mailto:info@gk-forensics.com">info@gk-forensics.com</a>, <a href="https://gk-forensics.com">gk-forensics.com</a>.</p>
+ <p>Right-click an artifact node for the <b>analysis modules</b> that apply to it. With an LE licence, right-click a Secret Calculator Photo Vault inventory ›
+  <span class="ui">Vault</span>: a PIN search (an optional dictionary, then numeric) and the decryption of its media; without a licence the action is not offered.
+  A vault inventory carries a padlock (gold, green when unlocked); the results go to the LEXIS sidecar beside the report, never into the LEAPP report.</p>
+ <figure><img src="img/main.png" alt="The main window" loading="lazy"><figcaption>The main window: the case tree, a device's Case Summary, and the details pane.</figcaption></figure>
+ <h3>Data by application</h3>
+ <p>Every app by package or bundle ID, titled <i>Name (package)</i> and grouped by its recorded origin: <span class="ui">Installed by the user</span>, <span class="ui">Preinstalled</span>,
+  <span class="ui">System apps</span>, <span class="ui">Not installed (traces only)</span>. Each app has a summary of installation, usage, storage and permissions, every value with its source,
+  then its user data and technical data. When one module reads several apps (WhatsApp and WhatsApp Business), each app shows only its own data.
+  An app that holds files of the report has a <span class="ui">Media</span> node: the gallery of the files in its data folders (on iOS its container) and of the files its artifacts list;
+  <span class="ui">Whole extraction</span> adds the files of those folders the report has no copy of.
+  Each app also has an <span class="ui">Extraction Files</span> node: the file view (tree, list, viewer, search, tags) over only that app's folders of the extraction.</p>
+ <p>Right-click an app › <span class="ui">Create analysis view (AI)…</span>: its own artifacts go to the AI as the facts of their columns (three rows each and the values their columns share),
+  the AI proposes a view, and LEXIS checks every name, reads every row and applies the joins at or above the threshold set in Unparsed stores. The view shows under an
+  <span class="ui">AI Analysis</span> node of the app, as a conversation when the AI labels it so; each row keeps the report table and row it came from.
+  <span class="ui">Validate analysis view</span> or <span class="ui">Reject analysis view</span> (removed from the case) follow.</p>
+ <p>One AI analysis runs at a time: <span class="ui">Stop</span> in the status bar ends it, and what it had already saved stays in the case and shows in the tree.
+  An app larger than the model's context goes over several requests, never cut; when one table alone does not fit, LEXIS says so and asks for a larger context in AI settings.</p>
+ <figure><img src="img/apps.png" alt="Data by application" loading="lazy"><figcaption>Data by application: one app with its artifacts, summary and media.</figcaption></figure>
+ <h3>Theme</h3>
+ <p><span class="ui">Tools › Settings…</span>, <span class="ui">Interface</span>: <span class="ui">Language</span> (English, Italian, German or French) and
+  <span class="ui">Dates</span> (dd/MM/yyyy or yyyy-MM-dd; dates are always kept, sorted and exported as yyyy-MM-dd). Counts follow Windows' regional settings.</p>
+ <p><span class="ui">Tools › Settings…</span>, <span class="ui">Interface</span>, <span class="ui">Theme</span>: <span class="ui">Classic</span> (the look of earlier versions)
+  or <span class="ui">Modern</span> (Windows 11's controls), the latter <span class="ui">Light</span> or <span class="ui">Dark</span>. Like the language and the date format,
+  the theme is applied when LEXIS starts again. The data of the report is always shown as it is.</p>
+ <p><span class="ui">Text size</span> enlarges the whole interface (menus, tooltips and drop-downs included) and <span class="ui">Icon size</span> the icons, larger still,
+  from 100 to 200 %, applied at once and drawn as vectors with no loss of sharpness. Thumbnails stay images; fixed-size dialogs grow within the screen.</p>
 </section>
 
 <section id="cross">
@@ -126,6 +203,8 @@ th{background:var(--sel)}
  <h3>Joint Timeline</h3>
  <p>Every non-empty date column of every record becomes an event; the events of all ticked devices are merged in time order, each with a chip in its device colour.
   Filter by artifact, by period, by text (search syntax), newest first. A histogram per day sits above the list: click a bar to jump to that day.</p>
+ <div class="how"><b>How to: follow several devices in one time order</b><ol><li>Open the case node › <span class="ui">Shared analysis</span> › <span class="ui">Joint Timeline</span>.</li><li>Untick the devices to leave out; pick artifacts in <span class="ui">All artifacts</span>.</li><li>Set <span class="ui">From</span> and <span class="ui">to</span>, or click a day in the histogram; type words in the filter box to keep matching events.</li><li>Double-click an event to open its record; <span class="ui">COE on this period</span> opens a Chain of Events on the period set.</li></ol></div>
+ <figure><img src="img/joint-timeline.png" alt="Joint Timeline" loading="lazy"><figcaption>Joint Timeline: the events of both devices merged, each with its device chip.</figcaption></figure>
 
  <h3>Joint Map and zones of interest</h3>
  <p>Positions come from any artifact with a latitude/longitude column pair; positions at 0,0 are dropped. There is one layer per device and artifact, in the device colour.
@@ -139,6 +218,8 @@ th{background:var(--sel)}
  </table></div>
  <p><span class="ui">List…</span> opens the zones table (first and last seen, visits, positions, devices, together), with the visits of the zone picked.
   <span class="ui">Only zones of more than one device</span> keeps the shared places.</p>
+ <div class="how"><b>How to: find the places devices share</b><ol><li>Open <span class="ui">Shared analysis</span> › <span class="ui">Joint Map</span>; tick <span class="ui">Route</span> to join each device's positions.</li><li>Open <span class="ui">Zones of interest</span>, set the radius and the times, then tick <span class="ui">Only zones of more than one device</span>.</li><li>Click <span class="ui">List…</span> to see the zones and the visits of the zone picked.</li></ol></div>
+ <p class="small">The Joint Map has no picture here: it is drawn by a web view the screenshot tool does not capture.</p>
 
  <h3>Co-presence</h3>
  <p>Co-presence finds positions of <b>different</b> devices that are close in space <b>and</b> in time. Only positions that carry a time are compared.</p>
@@ -155,19 +236,27 @@ th{background:var(--sel)}
   <span class="ui">Show on map</span> draws one numbered circle per co-presence.</p>
  <div class="note">A co-presence means the records place the devices near each other. It does not show that the devices, or their users, met.
   At most 10,000 position pairs are used: if more exist, LEXIS says so; narrow the radius or the window.</div>
+ <div class="how"><b>How to: check whether two devices were in the same place</b><ol><li>Open <span class="ui">Shared analysis</span> › <span class="ui">Co-presence</span> (it needs two devices or more).</li><li>Set <span class="ui">Radius (m)</span>, <span class="ui">Time window (min)</span> and the sources, then click <span class="ui">Run</span>.</li><li>Select a co-presence: the lower list shows its positions; double-click one, or <span class="ui">Open record</span>, to check its source and accuracy.</li><li><span class="ui">Show on map</span> draws the co-presences as numbered circles.</li></ol></div>
+ <figure><img src="img/co-presence.png" alt="Co-presence" loading="lazy"><figcaption>Co-presence of the two public test images within 100 m and 10 minutes: both images come from the same examiner's phones.</figcaption></figure>
 
  <h3>Common Contacts</h3>
- <p><span class="ui">Run</span> reads the contacts, calls, messages and app accounts of every device and keeps the identifiers found on at least two devices.</p>
+ <p>On opening (and with <span class="ui">Compare again</span>) LEXIS reads the contacts, calls, messages and app accounts of every device and keeps the identifiers found on at least two devices.</p>
  <ul>
   <li><b>Sources:</b> contact artifacts, communication artifacts (calls, SMS/MMS, chats, voicemail) and artifacts of messaging and social apps.</li>
   <li><b>Types:</b> phone, e-mail, WhatsApp LID, WhatsApp group, <i>App</i> ID, <i>App</i> username. A WhatsApp JID counts as its phone number.
    App IDs and usernames are compared only within the same app.</li>
-  <li><b>Numbers:</b> spaces, dashes, dots and brackets are removed; 8 to 15 digits are required. The comparison uses the <b>last 9 digits</b>, so
-   <code>+39 333…</code> on one device matches <code>333…</code> on another. The number shown is the international form when one was recorded.</li>
+  <li><b>Numbers:</b> spaces, dashes, dots and brackets are removed; 8 to 15 digits are required. A number written with its country code
+   (<code>+</code> or <code>00</code>) matches another only when <b>every digit is equal</b>: <code>+39 333…</code> and <code>+44 333…</code> are two numbers
+   even when they end alike. A number written without a country code (<code>333…</code>, <code>06…</code>, <code>07700…</code>) joins the international
+   number it ends with, as written or without its trunk 0, <b>only when exactly one</b> of the numbers compared ends with it; when none or several do,
+   it stays a row of its own. The number shown is the international form when one was recorded.</li>
  </ul>
  <p>Each row shows the identifier, its type, the devices, where it was found and the names recorded beside it. The lower list shows every record with the
   value as stored; <span class="ui">Open</span> jumps to it. Filters (text, type, sources, devices) apply without a new run.</p>
- <div class="note">Two numbers from different countries with the same last 9 digits would be merged. Check the values as stored before relying on a match.</div>
+ <div class="note">A number without its country code says nothing about its country: when it joins an international number, it is because that is the only
+  number of the comparison it can be. Check the values as stored (lower list) before relying on such a match.</div>
+ <div class="how"><b>How to: find the contacts devices share</b><ol><li>Open <span class="ui">Shared analysis</span> › <span class="ui">Common Contacts</span>; <span class="ui">Compare again</span> runs the comparison anew after a change.</li><li>Narrow the list with the text box, the type and the sources; untick devices to leave them out.</li><li>Select a row: the lower list shows every record with the value as stored; <span class="ui">Open</span> jumps to it.</li></ol></div>
+ <figure><img src="img/common-contacts.png" alt="Common Contacts" loading="lazy"><figcaption>Common Contacts: 88 identifiers recorded on both public test images.</figcaption></figure>
 </section>
 
 <section id="gallery">
@@ -206,6 +295,8 @@ th{background:var(--sel)}
  <h3>Media viewer</h3>
  <p>Double-click a tile: pictures zoom (wheel, buttons, double-click for fit/100%) and pan by dragging; video and audio play; PDFs show in a sandboxed viewer
   with scripts off. Programs and scripts are never run: they are only shown in their folder. Other files open as a read-only temporary copy.</p>
+ <div class="how"><b>How to: find where a picture came from</b><ol><li>Open the device's <span class="ui">Media Gallery</span>; choose <span class="ui">Linked to records</span> or <span class="ui">Whole extraction</span>.</li><li>Pick an <span class="ui">Origin</span> (for example <i>Received</i>) and, if needed, an app and a period.</li><li>Select a tile: the details pane shows its <span class="ui">Sent / received history</span>; click a row to open the message.</li><li>Double-click the tile to view the file.</li></ol></div>
+ <figure><img src="img/p_Media_Gallery.png" alt="Media gallery with its filters." loading="lazy"><figcaption>Media gallery with its filters.</figcaption></figure>
 </section>
 
 <section id="mediaai">
@@ -214,56 +305,93 @@ th{background:var(--sel)}
   <span class="ui">Uncheck all</span> first, then check the files you want. The right-click menu works on the selected tiles instead: one or many.</p>
  <div class="tab"><table>
   <tr><th>Action</th><th>Where</th><th>On</th><th>Result</th></tr>
-  <tr><td>Read the text (OCR, offline)</td><td>right-click (also in Search and Extraction Files, for scanned PDFs)</td><td>selected images</td><td>Text in the <i>Text Extraction</i> tab and in search</td></tr>
+  <tr><td>Read the text (OCR, offline)</td><td>right-click (also in Search and Extraction Files, for scanned PDFs, and on a chat bubble's images, whatever the AI state)</td><td>selected images</td><td>Text in the <i>Text Extraction</i> tab and in search</td></tr>
   <tr><td>Describe + OCR</td><td>toolbar; right-click AI menu</td><td>checked / selected images</td><td>Per image: description, text read, translation</td></tr>
   <tr><td>Classify</td><td>right-click AI menu</td><td>selected images</td><td>One category per image with a confidence</td></tr>
+  <tr><td>Check if AI Generated</td><td>right-click (gallery, artifact thumbnails, chat pictures); AI window › Images</td><td>selected images</td><td>Two grades per image, a badge on the tile, a section in Details</td></tr>
   <tr><td>Transcribe</td><td>toolbar; right-click AI menu</td><td>checked / selected audio</td><td>Transcript (whisper.cpp)</td></tr>
   <tr><td>Analyze videos: frames and audio</td><td>right-click AI menu</td><td>selected videos</td><td>A timeline of what is seen and said</td></tr>
   <tr><td>AI window</td><td>toolbar; right-click AI menu</td><td>checked / selected files</td><td>Questions and thematic review on those files</td></tr>
  </table></div>
+ <div class="how"><b>How to: read the text in pictures</b><ol><li>In the Media Gallery, select the pictures.</li><li>Right-click › <span class="ui">Read the text (OCR, offline)</span>.</li><li>The text appears in the details pane's <span class="ui">Text Extraction</span> tab and is found by Search (<span class="ui">File contents</span>).</li></ol></div>
  <h3>OCR</h3>
  <p>Two engines, both offline: <b>Tesseract</b>, carried by LEXIS with 12 languages (English, Italian, Chinese simplified and traditional, Arabic, Russian, Albanian,
   French, German, Spanish, Portuguese, Romanian), and <b>Windows OCR</b> with the languages installed in Windows. Defaults: files up to 20 MB, scanned PDFs up to 200 pages;
-  pictures over 80 million pixels are skipped and counted. The text is stored per file in <code>_reader_text.db</code>, never in the evidence.</p>
+  pictures over 80 million pixels are skipped and counted. The text is stored per file in <code>_reader_text.db</code>, never in the evidence.
+  A portable case's pictures are read from its zip; a damaged entry stops the batch with its reason.</p>
  <h3>Image AI</h3>
  <p><i>Describe + OCR</i> takes JPEG, PNG, GIF and WebP up to 20 MB; other formats are counted as left out. <i>Classify</i> uses the categories in AI settings
   (by default weapons, drugs, identity documents, cash or payment cards, screenshots, vehicles, people, documents, other). A stopped run resumes where it stopped.</p>
+ <h3>Check if AI Generated</h3>
+ <p>Right-click pictures › <span class="ui">Check if AI Generated</span>. With no model, LEXIS reads each file's own indicators: C2PA content credentials and their claim generator
+  (signature not verified), the IPTC digital source type, generation parameters in PNG text chunks, a generator, an AI editing app or an editor named in EXIF or XMP,
+  the XMP edit history, a modify date apart from the date taken, a generator's size without camera metadata; camera metadata count against. It gives two grades,
+  <i>generated</i> and <i>edited</i>, from none to very high, never a percentage; what the file declares is marked as such. With AI on and a vision model, the image
+  and its indicators go to the model for a second opinion that raises, lowers or keeps each grade by one step at most (a declared grade is never lowered).
+  The tile shows <span class="ui">AI</span> in orange (medium) or red (high, very high), <span class="ui">AI</span> struck through when checked with no sign of it, nothing when not checked.
+  Details has a <span class="ui">Check if AI Generated</span> section with the result, what it rests on and every indicator. A HEIC that LEAPP shows as JPEG is checked on
+  its device file (the report's copy or the extraction's), since the JPEG carries none of its metadata; without it the picture is not read and not sent, and the
+  status says so. Review aid, not a finding: no indicator does not prove a camera original.</p>
  <h3>Video analysis</h3>
  <p>A frame every 10 % of the duration (or every N seconds), at most 30 frames, each described by the vision model; the audio track is transcribed when the video is under one hour.
-  The output is one timeline per video (<code>mm:ss</code> seen / said), with the SHA-256 of each frame sent. Temporary frames are deleted afterwards.</p>
+  The output is one timeline per video (<code>mm:ss</code> seen / said), with the SHA-256 of each frame sent. Temporary frames are deleted afterwards.
+  Like image descriptions and transcripts, a video's timeline is part of what the AI already read in a file, and goes into later summaries and analyses of that file.</p>
+ <h3>AI marks</h3>
+ <p>A tile the AI analysed carries a star; a file a job or OCR is working on carries an hourglass. Record grids have the same marks in an <span class="ui">AI</span> column (see AI).</p>
 </section>
 
 <section id="details">
  <h2>Details pane</h2>
  <p>Above the tabs: a preview (picture, or player for video and audio), <span class="ui">Open</span> and <span class="ui">Show in folder</span>; for e-mails the original body
-  in a sandboxed view; for gallery media the sent/received history.</p>
+  in a sandboxed view; for gallery media the sent/received history. The header shows the picture of the chat, the message's sender, the person or the contact shown, else their initials.</p>
  <div class="tab"><table>
   <tr><th>Tab</th><th>Shows</th></tr>
   <tr><td>Details</td><td>Every field of the record (with the value as stored when the display differs); the source (file on the device, extraction, LEAPP module);
    the embedded metadata of media (EXIF, GPS, XMP, QuickTime: camera, date taken, position, duration); any number decoded as a date under 11 timestamp epochs;
-   structured values (plists, JSON, protobuf) as a tree; tag and note.</td></tr>
+   structured values (plists, JSON, protobuf) as a tree; tag and note. For any file (report media, extraction file, archive member, portable case) the times the extraction
+   records (created, modified, accessed, status changed), each with its source (zip, tar header, the backup's <code>Manifest.db</code>…); when there are none it says why.
+   A picture derived from a device file shows that file's times in the Source section. With <span class="ui">Manual translations</span> on (AI settings),
+   a message has a <span class="ui">Translation</span> field to write in, saved as you type.</td></tr>
   <tr><td>Text Extraction</td><td>The text read from the file, part by part, with the method (engine and languages), and <span class="ui">Translate into … (AI)</span>.
    Shown only when the file has text.</td></tr>
-  <tr><td>AI Analysis</td><td>Every AI analysis of the item, grouped by kind, and a summary when there are two or more. Each can be <span class="ui">Corrected</span>
-   (the model's text is kept beside the correction) or <span class="ui">Excluded</span> (hidden and left out of the summary, never deleted).</td></tr>
+  <tr><td>AI Analysis</td><td>Every AI analysis of the item, grouped by kind, and a summary when there are two or more. Each can be corrected with <span class="ui">Correct</span> (the model's text is kept beside the correction) or hidden with <span class="ui">Exclude</span> (left out of the summary, never deleted).</td></tr>
  </table></div>
  <p>Right-click any value for <span class="ui">Explain with the AI…</span>. Source files can be exported as verified copies with <code>SHA256SUMS.txt</code> and <code>PROVENANCE.txt</code>.</p>
+ <figure><img src="img/details.png" alt="A call record with its details" loading="lazy"><figcaption>A call record with its details: values, source file on the device, extraction and LEAPP module.</figcaption></figure>
 </section>
 
 <section id="chats">
  <h2>Chats</h2>
- <p>The Chats node lists every app with a conversation view, then the user's accounts. Chats are split by local account, by backup file, by SIM card (Android SMS/MMS)
+ <p>The <span class="ui">Communications</span> node lists every app with a conversation view, then its accounts; each has Chats (by type), Calls, Contacts, Media and Other Analysis. Chats are split by local account, by backup file, by SIM card (Android SMS/MMS)
   or by own number (iOS Messages), whenever the artifact records it.</p>
  <ul>
-  <li><b>Private or Group:</b> group when the chat ID is a group ID (<code>@g.us</code>, <code>@chatroom</code>…) or more than one person besides the user wrote in it.</li>
-  <li><b>Chat list:</b> chat, type, account, participants, message count, first and last message, last text; filter per column, by type and by account.</li>
+  <li><b>Types:</b> Private, Group, Channel and Status; group when the chat ID is a group ID (<code>@g.us</code>, <code>@chatroom</code>…) or more than one person besides the user wrote in it.</li>
+  <li><b>Chat list:</b> chat, type, account, participants, message count, first and last message; Chat ID, Source, Recovered and Last text are hidden until the header's <span class="ui">Show all columns</span>; filter per column, by type and by account.</li>
   <li><b>Chat view:</b> bubbles or table; participants matched to their contact record by identifier, never by display name; search with <kbd>Ctrl+F</kbd>;
    filters by direction, sender, kind (text, media, images, videos, audio, locations, replies, system messages) and date.</li>
   <li><b>Recovered messages</b> (from a <i>Recovered</i> column or <i>not in the active database</i>) are marked <i>Recovered (deleted)</i> with a dashed outline.</li>
-  <li><b>WeChat voice messages</b> (SILK) play in LEXIS.</li>
+  <li><b>Deleted and recovered:</b> a node per app account. Messages and chats carved from the free space of the app's databases come back in their chats, marked by
+   <i>Record Status</i> (Deleted, Edited, Chat deleted…), with the earlier texts of an edited message, <i>Recovered Via</i> and a reliability tier.
+   Records no table can claim are listed in <i>&lt;app&gt; - Unattributed Carved Records</i>.</li>
+  <li><b>Bubbles:</b> the quoted message, the reactions with who reacted, the edit and the deletion; WhatsApp system messages named (action types, disappearing-messages timer);
+   WhatsApp call messages read <i>Call</i> with voice or video, duration and result as stored; Facebook Messenger end-to-end calls name their party.
+   Without a sender name column, the sender's recorded identifier is shown. Exported chat pages carry them too.</li>
+  <li><b>Pictures:</b> the chat list and the participants show the profile photo (WhatsApp <i>Profile Photos</i>, else the contact's), else initials.
+   <i>WhatsApp - Account Identification</i> gives one row per app install with the account, where its number comes from and the push name.</li>
+  <li><b>WhatsApp local backups</b> (Android): <span class="ui">Local backups</span> at the app level lists the backups, then one node per backup with its own Chats, Calls, Contacts, Media
+   and Other Analysis. Each backup decrypted (with an LE licence) gets twin artifacts <i>WhatsApp Backups - …</i> with <i>Backup</i>, <i>In Active Database</i> and <i>Chat In Active Database</i>.
+   Without the licence each backup is listed as not decrypted, with that reason.</li>
+  <li><b>WeChat on iOS:</b> <i>WeChat - Messages</i> carries each message's file (<i>Attachment File(s)</i>), <i>Chat Type</i> and <i>Chat Table</i>, and opens as a conversation;
+   <i>WeChat - Media Files</i> lists every file with its row, or why it has none.</li>
+  <li><b>WeChat voice messages</b> (SILK, Android) play.</li>
   <li><b>Export:</b> an HTML report in a WhatsApp or Telegram look, one page per chat, with an evidence block (source files and SHA-256) at the top.
    The examiner's tags and notes are left out unless you tick them. Every export is logged.</li>
  </ul>
+ <figure><img src="img/chat.png" alt="A Telegram conversation, with the selected message's details." loading="lazy"><figcaption>A Telegram conversation, with the selected message's details.</figcaption></figure>
+ <h3>E-mail</h3>
+ <p>The <span class="ui">E-mail</span> node lists the mail tables of every app (recognised by a subject, a date and a sender or recipient), all together, then one node per app and per account:
+  date, sender, recipient, attachment mark, subject with a preview of the body, folder and account, filtered by text and by folder. The selected e-mail opens in the details pane
+  with its subject as the title; an HTML body is rendered without scripts or network.</p>
 </section>
 
 <section id="search">
@@ -281,7 +409,7 @@ th{background:var(--sel)}
  <ul>
   <li><span class="ui">Report data</span>: the artifact records, by category.</li>
   <li><span class="ui">File contents</span>: the text inside the extraction's documents, databases, property lists, JSON/XML/HTML and text files. The text is read once
-   and kept, so later searches are fast. A scanned PDF with no text is listed as <i>Needs OCR</i>; right-click to read it.</li>
+   and kept, so later searches are fast. Every row of every database table is read (streamed, blobs included); a file read only in part says so, and the search line names the files not searched in full. A scanned PDF with no text is listed as <i>Needs OCR</i>; right-click to read it.</li>
   <li><span class="ui">AI results</span>: translations, descriptions, transcripts and analyses.</li>
  </ul>
  <p><span class="ui">Exclude technical fields</span> leaves out hashes, UUIDs, encoded data, paths and IDs.</p>
@@ -292,6 +420,8 @@ th{background:var(--sel)}
  <h3>Keyword lists</h3>
  <p><span class="ui">Load list…</span> takes a <code>.txt</code> or <code>.csv</code> in any language and encoding: one keyword per line (or split on a separator), duplicates dropped,
   <code>#</code> lines as comments. The list is searched as <i>any of the words</i>.</p>
+ <div class="how"><b>How to: search a device or the whole case</b><ol><li>Open a device's <span class="ui">Search</span> node, or <span class="ui">Search (all devices)</span> under <span class="ui">Shared analysis</span>.</li><li>Type the words (syntax above) or click <span class="ui">Load list…</span> for a keyword list; choose where to search.</li><li>Narrow the results with <span class="ui">Within the results</span>, the column filters or the facets; double-click a row to open it.</li><li><span class="ui">Tag results</span> tags the rows selected or shown.</li></ol></div>
+ <figure><img src="img/s01_results.png" alt="Search results grouped by artifact." loading="lazy"><figcaption>Search results grouped by artifact.</figcaption></figure>
 </section>
 
 <section id="files">
@@ -302,27 +432,47 @@ th{background:var(--sel)}
   <li><span class="ui">Read by</span>: the artifacts that read each file, with a filter to keep only those.</li>
   <li><span class="ui">Identify types</span> types every file from its first bytes; <span class="ui">Search inside</span> searches the bytes of the listed files (UTF-8 and UTF-16).</li>
   <li>Hex, text and tree viewer; archives (zip, APK, Office, tar…) browsed inside without unpacking; MD5, SHA-1 and SHA-256 on demand; tag files.</li>
-  <li><span class="ui">Documents</span> is the same view for PDF, Office, OpenDocument, RTF and iWork files.</li>
+  <li><span class="ui">Documents</span> is the same view for PDF, Office, OpenDocument, RTF and iWork files. DOC, DOCX and ODT are shown, indexed for search, and their properties are in the details.
+   The gallery and the documents show the first page of each PDF (drawn by the PDF reader built into Windows); <span class="ui">Open</span> beside a record's PDF shows it in LEXIS's own viewer.</li>
  </ul>
  <h3>SQLite reader</h3>
  <ul>
   <li>Opens a read-only copy. <span class="ui">Apply the write-ahead log</span> switches between what the app saw last (with the WAL) and the main file alone.</li>
   <li>Tables, views and indexes with counts and schema; filter, sort, export CSV; one read-only <code>SELECT</code>/<code>PRAGMA</code> at a time.</li>
+  <li><span class="ui">Saved query</span>: queries built in, plus the examiner's own in <code>sqlite_queries.json</code>, offered only when their tables exist in the database (the first: Apple Health, every sample).</li>
   <li><span class="ui">Recovered</span> carves records a query no longer returns: older page versions (main file and WAL), free space, journal and freelist pages,
    each with origin, page, offset and a confidence. Finding nothing is not proof that nothing was deleted.</li>
  </ul>
+ <div class="how"><b>How to: look inside a database</b><ol><li>Open the device's <span class="ui">Extraction Files</span> and find the file by its device path (or filter with <span class="ui">Read by</span>).</li><li>Double-click the database: the SQLite reader opens on a read-only copy.</li><li>Pick a table to see its rows, or write one <code>SELECT</code>; open <span class="ui">Recovered</span> for records a query no longer returns.</li></ol></div>
  <h3>Plist and structured data</h3>
  <p>XML and binary plists as a tree with the key path of every node; NSKeyedArchiver archives resolved; nested plists, JSON and protobuf decoded.</p>
+ <figure><img src="img/p_Extraction_Files.png" alt="Extraction Files" loading="lazy"><figcaption>Extraction Files: device paths, the artifacts that read each file, tags.</figcaption></figure>
 </section>
 
 <section id="views">
  <h2>Timeline, map, statistics</h2>
- <p>Per device, the Timeline and Map work as the joint ones above. <b>Statistics</b> shows:</p>
+ <p>Per device, the Timeline and Map work as the joint ones above. <b>Statistics</b>, counted over every record of every artifact, worked out once and kept with the report, shows:</p>
  <ul>
   <li><b>Parties:</b> top 10 and last 10 one-to-one parties, with means, exchanges, out/in and last contact; you choose which means are counted. Group chats are not counted.</li>
   <li><b>Locations:</b> the ten places (zones of 200 m) with most positions, with visits and first/last time.</li>
   <li><b>User activity:</b> a 12-month calendar, year by year, weekday × hour, and the busiest days (click to open the day in the timeline).</li>
  </ul>
+ <h3>Offline maps</h3>
+ <p>The map background is offline, online (OpenStreetMap tiles, the tile server learns the area viewed) or none. <span class="ui">Tools › Offline maps…</span> (also a button on the map)
+  downloads a country or an area, with its size shown first and its SHA-256 checked, or adds PMTiles and MBTiles files; Overture house numbers and places can be added to a map.
+  Each downloaded map comes with its road data; <span class="ui">Road data…</span> adds them to a map made before.</p>
+ <p>The map can show only the points whose stated horizontal accuracy is up to 10, 50, 100 or 500 m, 1 or 5 km, with or without the points that state none; the info line says how many the filter hides.</p>
+ <h3>Journeys and estimated routes</h3>
+ <p>A record that holds a start and an end (Google Maps directions, WhatsApp live location, Apple Maps journeys) is drawn as a dashed straight line: not the way travelled.
+  Its popup offers <span class="ui">Estimated route:</span> by car, on foot or by bicycle, computed on this computer on OpenStreetMap road data (the map's road data, or a file chosen with
+  <span class="ui">OSM data…</span>) and drawn as a solid line labelled as an estimate. With neither, LEXIS asks: online (OSRM, positions rounded, the send recorded first), a file, or nothing.
+  A Google Maps Directions or Maps Sync journey also offers <span class="ui">Open in Google Maps (its own route today)</span> or <span class="ui">Open in Apple Maps (its own route today)</span>:
+  a confirmation (No by default) names the host and the rounded positions sent, and the send is recorded first.</p>
+ <h3>Get address</h3>
+ <p>Right-click <span class="ui">Get address</span> (or <span class="ui">Get address (N)</span>) in record grids, chats, gallery, places, zones and the map: offline data first, then Nominatim
+  only after a Yes (at most 100 positions, one a second, logged). Addresses are kept in <code>_reader_geo.db</code> and shown in the grid, the details, the marker labels and the exports.</p>
+ <figure><img src="img/p_Timeline.png" alt="Timeline" loading="lazy"><figcaption>Timeline: one row per datetime field, in the display time zone.</figcaption></figure>
+ <figure><img src="img/p_Statistics.png" alt="Statistics." loading="lazy"><figcaption>Statistics.</figcaption></figure>
 </section>
 
 <section id="ioc">
@@ -330,11 +480,84 @@ th{background:var(--sel)}
  <ul>
   <li><b>Indicators and hash sets:</b> STIX2 files (for example MVT feeds) and MD5/SHA-1/SHA-256 lists, loaded by the examiner; nothing is downloaded.
    Every text cell and the extraction's file list are checked; domains also match their subdomains.</li>
-  <li><b>Root / jailbreak traces</b> (Magisk, Cydia, Sileo…): a trace does not mean the device is rooted now.</li>
-  <li><b>Security settings:</b> on Android the weakening settings and the security patch age; on iOS the version age and passcode changes.</li>
-  <li><b>Crypto addresses</b> (Bitcoin, Litecoin, Dogecoin, Tron, XRP, Ethereum, Monero, TON) and BIP-39 seed phrases, reported only when their checksum holds.</li>
+  <li><b>Root / jailbreak traces</b> (Magisk, Cydia, Sileo…, and the paths of Magisk modules, KernelSU, APatch, LSPosed, Procursus, Dopamine, checkra1n, libhooker, Substitute):
+   a trace does not mean the device is rooted now.</li>
+  <li><b>Security settings:</b> on Android the weakening settings and the security patch age, unlocked bootloader, verified boot state, debuggable or insecure build,
+   certificate authorities added by the user, privileged app roles, device admins, a global proxy and apps installed from outside a store; on iOS the version age,
+   passcode changes, configuration profiles, apps with a provisioning profile and the processes of <code>shutdown.log</code>.</li>
+  <li><b>Crypto addresses</b> (Bitcoin, Litecoin, Dogecoin, Tron, XRP, Ethereum, Monero, TON) and BIP-39 seed phrases, reported only when their checksum holds
+   (a segwit address with the Bech32 or Bech32m checksum of its version); wallets by Android package, iOS bundle ID, browser extension and wallet file.</li>
   <li><b>Tag by rules:</b> a text file of <code>Tag: keyword</code> or <code>Tag: /regex/</code> lines; <span class="ui">Tag all matches</span> applies them.</li>
  </ul>
+ <p>STIX2 indicators are named by their <code>indicates</code> relationship; patterns not understood are counted. Each finished run is kept beside the report with its time,
+  the LEXIS version, its input files with their SHA-256 and its matches. The view lists <span class="ui">Function</span>, <span class="ui">Last run</span>, <span class="ui">Matches</span>
+  and <span class="ui">Run shown</span>: choose any earlier run to see its matches again without a new scan. The matches of a run made on an earlier report stay listed but open no record.</p>
+ <p><span class="ui">Anomalies (AI)</span>, per function: the AI reads the records the run shown read and lists what stands out, each point cited by record, column and value;
+  LEXIS checks each citation. It needs AI on, with a text model; it is a review aid, not a finding.</p>
+ <figure><img src="img/indicators.png" alt="Indicators" loading="lazy"><figcaption>Indicators: each check with its result, every run kept.</figcaption></figure>
+</section>
+
+<section id="coe">
+ <h2>Chain of Events <span class="small">(BETA)</span></h2>
+ <p class="lead">A Chain of Events (COE) gathers the dated records around an anchor and shows how they connect. Each device with dated records has a <span class="ui">Chain of Events</span> node; a saved case of two or more devices has a <span class="ui">Joint Chain of Events</span> under Shared analysis. A COE is saved in <code>_reader_coe.db</code> beside the report, never in the evidence.</p>
+ <h3>Anchors</h3>
+ <ul>
+  <li>In the <span class="ui">New COE</span> panel, <span class="ui">anchored on:</span> <span class="ui">Period</span> (the two times, then <span class="ui">Create COE</span>),
+   <span class="ui">Instant</span> (a day, or a day and time, with the <span class="ui">minutes around</span> it, 15 when empty) or <span class="ui">Element</span>.</li>
+  <li>A record: <span class="ui">Open COE on this…</span> in the grids, Timeline, chats and search results.</li>
+  <li>A file (its names, the files with the same content on every device, each device's references to it): right-click <span class="ui">Open COE on the file …</span>
+   in the record grids, the gallery, the artifact tiles and on a chat message; in a saved case with several devices also <i>, every device of the case</i>.
+   A value: <span class="ui">Open COE on a value</span>, a field of the record searched as it is.</li>
+  <li>An element (file name, number, account or text: five minutes each side of every record that names it), a place, an app, a subject, or a contact over a period you choose.</li>
+ </ul>
+ <p>Without a period the whole extraction is read a part at a time (2,000 records, or by week or month), with <span class="ui">Previous / Next part</span>
+  and <span class="ui">Review all parts</span>.</p>
+ <h3>Views</h3>
+ <div class="tab"><table>
+  <tr><th>View</th><th>What it shows</th></tr>
+  <tr><td>Summary</td><td>The story of the key element in plain sentences.</td></tr>
+  <tr><td>Lanes</td><td>Device, Positions, Communications and Media, one band per device; close events grouped, spans as bars, media icons by kind
+   with marks for deleted, view-once and no copy.</td></tr>
+  <tr><td>Story</td><td>People, steps with their technical support, and context bands; an expanded step shows its messages and calls as a small chat.</td></tr>
+  <tr><td>Graph</td><td>Objects and ties, with episodes as nodes.</td></tr>
+ </table></div>
+ <p>Every link between events (same identifier, same media hash or path, same message on two devices, closeness in time…) is explained in words.
+  <span class="ui">Configure COE…</span> explains every type and rule.</p>
+ <ul>
+  <li>Every event carries all the filled fields of its record. Every communication names its app (SMS/MMS, Phone call log, Gmail…), also when its party is not identified;
+   a «None» party reads as unknown. A record written again at the same second in one table is one event with its copies.</li>
+  <li>Network, battery and usage statistics buckets are grouped in runs of two hours and counted in the technical badge.</li>
+  <li><b>Country indications:</b> the call log's country code, the country of an operator's roaming welcome SMS and a network's mobile country code (named from the E.212 table)
+   are on the event and in a <i>Country indications</i> section of the summary. They are the network's country, inferred, not the user's place; a SIM's own code is never used.</li>
+ </ul>
+ <h3>Versions</h3>
+ <p>A version is never changed: Before/After, tiers, rules, an exclusion (with its required reason), a highlight or the time zone each make a new one,
+  and the versions form a tree. <span class="ui">Compare</span> shows two versions side by side. The export is one HTML page with every view, the AI accounts
+  and their sources, and the drawing as a PNG.</p>
+ <p>A COE opens with the events collected when it was built, also after LEXIS is closed. When the report changed since, a line says so; <span class="ui">Rebuild</span> collects again,
+  after a confirmation, as a new version. <span class="ui">Delete</span> in the saved COE list removes a COE with its versions, saved events and AI answers; the log of what was sent to the AI stays.</p>
+ <h3>Several devices</h3>
+ <p>A COE can cover several devices of a case or be joint across it: the first communication with a common contact is linked on each device (a lead,
+  not proof), the same message is found on both sides, and a clock tolerance in the header sets the matching window.</p>
+ <h3>With the AI</h3>
+ <ul>
+  <li><span class="ui">Explain with AI</span>: the account of the COE under fixed headings, describing each lane, step and group.</li>
+  <li><span class="ui">Review with AI</span>: 3 to 15 cited lines on which events matter and which do not, with a reorganization to approve.</li>
+  <li><span class="ui">Reorganize with AI</span>: the request you type is answered with episodes, a focus, data checks and the order of the lanes, offered as a version to approve.</li>
+  <li><span class="ui">Ask the AI</span>: the question you type, answered as Answer, Evidence and Limits from every record of the window, and kept as an AI result with its own version.
+   Right-click an event › <span class="ui">Ask the AI about this event</span> › <i>Before and after…</i>, <i>Where it comes from</i>, <i>How it is tied to the anchor</i>;
+   the minutes come from AI settings, <span class="ui">COE, before and after an event (minutes)</span>, asked each time when <span class="ui">Ask each time</span> is ticked.</li>
+  <li>On a COE of a file or an element, the review and a question tell the story device by device.</li>
+  <li>The points of an answer show as notes (a violet dot) on the events they cite.</li>
+  <li>A COE too large for one request is read in time slices (an hour at a time, a minute at a time around the anchor), then summed up in a short synthesis.
+   Modes in the AI panel: <i>Quick</i> (default: positions as stays and moves, secondary events counted per minute), <i>Thorough</i> (every event) or <i>Continuous</i> (one answer updated part after part).
+   A COE of several devices keeps each device's events apart. The time the request will take is estimated first.</li>
+  <li>The same job on the same events, mode and model opens its saved answer; <span class="ui">Run again</span> asks anew.
+   The time check does not flag times copied from the events or from the question.</li>
+ </ul>
+ <div class="how"><b>How to: build a Chain of Events</b><ol><li>From a record: right-click › <span class="ui">Open COE on this…</span>. From a period: open the <span class="ui">Chain of Events</span> node, choose <span class="ui">Period</span>, set the two times and click <span class="ui">Create COE</span>.</li><li>Read the <span class="ui">Summary</span>, then switch to <span class="ui">Lanes</span>, <span class="ui">Story</span> or <span class="ui">Graph</span>.</li><li>Change Before/After, tiers or rules: each change is a new version; <span class="ui">Compare</span> shows two versions side by side.</li><li>With an AI model set, use <span class="ui">Explain with AI</span>, <span class="ui">Review with AI</span> or <span class="ui">Ask the AI</span>; export the COE as one HTML page.</li></ol></div>
+ <figure><img src="img/coe-lanes.png" alt="COE lanes" loading="lazy"><figcaption>Lanes: a two-hour period on the Android 13 test image.</figcaption></figure>
+ <figure><img src="img/coe-story.png" alt="COE story" loading="lazy"><figcaption>Story: the same period as steps and context bands.</figcaption></figure>
 </section>
 
 <section id="ai">
@@ -344,16 +567,93 @@ th{background:var(--sel)}
   Each server is marked local, LAN or remote; a remote one asks before sending. One model is chosen per job: text, vision, transcription, video frames.</p>
  <ul>
   <li><b>On records:</b> Summarize, Translate, Explain (what a record is and each value), questions on the records, and a thematic review in batches that resumes.</li>
+  <li><b>AI marks:</b> record grids have an <span class="ui">AI</span> column: <i>AI·1</i> analysed by the AI alone, <i>AI·G</i> part of a group analysis (summary, question, complete analysis…),
+   with a filter (all, AI·1, AI·G, any, none). Tiles the AI analysed carry a star; records and files a job or OCR is working on carry an hourglass.</li>
+  <li><b>Translations</b> (right-click <span class="ui">Translate into …</span>) are kept with the records; a table shows the original, the translation or both.
+   With <span class="ui">Manual translations</span> the examiner writes a translation in the details; a change to an AI translation is kept beside it, the AI's text stays on record.
+   An export of records that have translations asks whether to include them, adding the columns <i>Translation</i> and <i>Translated by</i>.</li>
   <li><b>Complete analysis:</b> an objective and the data categories to read; optionally translate, describe images and transcribe audio first; then triage and a report
    that cites its records.</li>
   <li><b>Audio:</b> whisper.cpp on this machine, installed from <span class="ui">Set up whisper.cpp / models…</span>; each downloaded file is kept only if its size and SHA-256
    match the published ones. Opus, AMR, M4A and MP3 are converted by LEXIS's own ffmpeg.</li>
-  <li><b>MCP server:</b> the open case, read-only, on this machine only, with a secret token; LM Studio, Claude Desktop or any MCP client can query it.</li>
+  <li><b>MCP server:</b> the open case, read-only, on this machine only, with a secret token; LM Studio, Claude Desktop or any MCP client can query it.
+   In AI settings, <i>MCP for other programs</i>: <span class="ui">MCP server on (acts at once)</span>, <span class="ui">Pseudonymize the tool answers</span> (turning it off is confirmed),
+   the <span class="ui">Address</span> for clients that connect to a URL and the <span class="ui">Command</span> for clients that start the server themselves, and
+   <span class="ui">Add to LM Studio</span>, <span class="ui">Add to Claude Desktop</span>, <span class="ui">Copy mcp.json (other programs)</span>.
+   The client's tools: <code>list_artifacts</code>, <code>describe_table</code>, <code>search</code>, <code>read_record</code>, <code>read_table</code>, <code>timeline</code>, <code>list_media</code>,
+   and for chats <code>list_chats</code> (the chats of a messages artifact: type, account, messages, recovered messages, first and last time) and <code>read_chat</code>
+   (one chat in time order, with the quoted message, reactions, edits and whether each message was deleted or recovered). Every tool answer is logged in the case's AI log;
+   where the data goes then depends on the model that program uses. With pseudonymization on, the names of apps and categories of the case are not masked as persons.</li>
+  <li><b>A model for each job:</b> besides text, vision, transcription and video frames, the Chain of Events and the AI analysis (complete analysis,
+   thematic review, indicator anomalies, unparsed stores) can each use their own engine and model; left empty, they use the text model.</li>
+  <li><b>Model context:</b> <span class="ui">Model context (tokens)</span> in AI settings (0 = automatic). An answer cut short by a full context is sent again with more room, and a request too
+   large for the model is sent in parts: no answer is left half.</li>
+  <li><b>Pseudonymization of what leaves:</b> names, phone numbers, e-mail addresses, IBANs and identifiers of the case go as placeholders (PERSON_1, PHONE_2…),
+   given back in the answer. <span class="ui">Pseudonymize what is sent</span> for each engine and each other endpoint (on by default for a remote server),
+   <span class="ui">Pseudonymize what the Claude CLI is sent and reads</span> (turning it off is confirmed), and <span class="ui">Pseudonymize the tool answers</span> for MCP.
+   Pictures, video frames and voices are named and confirmed before they are sent.</li>
   <li><b>Records kept:</b> every result with its prompt and citations, and every send (when, where, which model, how many characters, the exact text) in
-   <code>_reader_ai.db</code>; the <span class="ui">Send log</span> tab shows it.</li>
+   <code>_reader_ai.db</code>; the <span class="ui">Send log</span> tab shows it. In the AI window, <span class="ui">Export…</span> saves the selected result as HTML, Word (.docx)
+   or PDF, the citations numbered and each source listed at the end as it is in the case; the export is logged with the file's SHA-256.</li>
  </ul>
+ <div class="how"><b>How to: set up the AI on this computer</b><ol><li>Install a local server (Ollama or LM Studio) and load a model.</li><li>Open <span class="ui">AI analysis › AI settings…</span>, tick <span class="ui">Use AI</span>, choose the server and the model for each job.</li><li>Use the AI from a record (right-click), from the Media Gallery, from a COE, or with <span class="ui">AI analysis › Device AI analysis…</span>.</li></ol></div>
  <div class="note">AI output is a review aid, not a finding. Every answer lists its cited records (click to open); citations to records that were not sent, and lines without a
   source, are flagged.</div>
+ <figure><img src="img/ai-settings.png" alt="AI settings, Models for each job" loading="lazy"><figcaption>AI settings, <i>Models for each job</i>: the Chain of Events and the AI analysis can each have their own engine and model.</figcaption></figure>
+</section>
+
+<section id="unparsed">
+ <h2>Unparsed stores and Enrich all</h2>
+ <p class="lead">When a case opens and at the end of every processing, LEXIS makes a census of every store of the extraction (database, plist, XML, JSON, LevelDB…) with its coverage:
+  <i>parsed by a module</i>, <i>read by a module without records</i>, or <i>not read by any module</i>. A case made by an earlier version gets its census in the background at opening.
+  The stores no module reads are listed in <span class="ui">Unparsed stores</span> (<span class="ui">AI analysis › Unparsed data analysis</span>): these are the places a module does not cover yet.
+  The header sums it up: <i>n stores not read by any module (n readable), n parsed by modules, n read by a module without records.</i>
+  The device overview gives the same census in one line under <span class="ui">EXTRACTION</span>, with a link to <span class="ui">Unparsed data analysis</span>.</p>
+ <h3>Apps and stores</h3>
+ <p>The upper list has one row per app: <span class="ui">Analyze</span>, <span class="ui">App</span>, <span class="ui">Complete</span>, <span class="ui">Stores</span>, <span class="ui">Readable</span>,
+  <span class="ui">Databases</span>, <span class="ui">Rows</span>, <span class="ui">Recipe</span>, <span class="ui">Coverage</span>, <span class="ui">Type</span>. Selecting an app lists its stores: path on the device,
+  type, size, tables, rows, fields, coverage, recipe, whether it is in the case, note. <span class="ui">Filter</span> keeps the rows whose app, path, type, note or coverage match;
+  <span class="ui">Show all (parsed by modules too)</span> adds the stores the modules already read. <span class="ui">Scan again</span>, <span class="ui">Export list (CSV)…</span> and
+  <span class="ui">Open in Extraction Files</span> act on the list.</p>
+ <p><span class="ui">Analyze the checked apps with AI…</span> runs the apps ticked in <span class="ui">Analyze</span>: their databases only, or with <span class="ui">Complete</span> ticked
+  their preferences, property lists, JSON and XML too. For each store the AI proposes a recipe and checks it with the first rows; LEXIS reads every value into the case, marked as the AI proposal until you validate it.</p>
+ <h3>One store</h3>
+ <ul>
+  <li>Select a store and ask the AI for a <b>recipe</b>: which tables matter, what each column means, which columns are times and in which unit.
+   You choose the tables and what is sent: the structure, the facts of each column (filled rows, stored type, a sample, minimum and maximum), some rows,
+   or a whole JSON/XML file.</li>
+  <li><span class="ui">Check with test rows</span> applies the recipe to the first rows and flags times that are not plausible.</li>
+  <li>LEXIS itself then reads every value: the AI never writes the data, it only proposes how to read it. The tables are saved in
+   <code>_reader_airead.db</code> beside the report, never in the LAVA database. Every row of every table is read, with no row limit; the view shows the first 1,000 rows
+   and <span class="ui">Export CSV…</span> writes every row.</li>
+  <li><span class="ui">Validate</span> or <span class="ui">Reject</span> the recipe. A recipe also says what the app and the store are, and gives each table a LEXIS category.</li>
+  <li>On a store a module already parses (with <span class="ui">Show all</span>), the button reads <span class="ui">Deepen with AI</span>: the store goes with the artifacts that read it,
+   and the AI is asked only for what they leave out. Batch runs and module generation never send a parsed store.</li>
+  <li><b>Blobs</b> are read by their content: a blob column counts what its blobs hold (bplist, gzip, zlib, image, JSON, XML, UTF-8, UTF-16, protobuf, hex); a recipe column can name
+   the decoder to use, and a value its decoder does not read is shown in hex and flagged. The review and the extracted table say how many were read.</li>
+ </ul>
+ <h3>Joins</h3>
+ <p>The AI proposes which column of a table is the key of a row of another table of the same app, across its stores too. LEXIS checks every name against the schema, measures each join
+  on every row and applies only those at or above <span class="ui">Joins at least (%)</span>; the result is kept as the app's Analyzed Data under New Parsed Apps (AI).
+  <span class="ui">Validate joins</span> and <span class="ui">Reject joins</span> act on the app selected.</p>
+ <h3>LEAPP modules</h3>
+ <p><span class="ui">Generate module…</span> writes the ALEAPP or iLEAPP module of the selected app's SQLite stores, and its test, from the app's validated recipes; it runs it with LEAPP
+  on the same extraction, compares every row with what LEXIS reads, and installs it only when every row is the same (a line per store says how many rows were the same, different or missing).
+  <span class="ui">Import module…</span> takes a module from elsewhere: what it imports and declares is shown, then LEAPP's Python loads it alone; a missing import or a syntax error is named
+  instead of installing it. Installed modules run on every processing.</p>
+ <h3>Enrich all with AI…</h3>
+ <p>Does the same for every readable store in one run, after a warning that it can take hours on a local model. For each store: a recipe from the
+  structure and the facts of the columns, its check with the first rows it reads, then the store read into the case. A recipe kept for the same schema
+  is reused without asking; a rejected one is skipped. The run can be cancelled and resumes where it stopped. A store kept twice by the extraction
+  (Android's <code>data/data</code> and <code>data/user/0</code>) is asked of the AI once, for its schema, and read under both paths, so the copies can be compared.</p>
+ <h3>New Parsed Apps (AI)</h3>
+ <p>The tables read this way have their own node in the device's tree, after Analyzed Data: app › store › table (an app whose tables were joined also has its Analyzed Data there). Each app shows its description and each store is titled <i>Title (file)</i>. Until the examiner validates the recipe each table is
+  named <i>(AI proposal, to validate)</i>; rejecting the recipe removes its tables from the case. They are searched, put on the timeline and opened in
+  the COE like any other artifact, and the details pane names <i>LEXIS AI recipe</i> as their module.</p>
+ <div class="how"><b>How to: read the stores no module reads</b><ol><li>Open <span class="ui">AI analysis › Unparsed data analysis</span>: the list of stores no module reads.</li><li>For one store: select it, ask for a recipe, then <span class="ui">Check with test rows</span> and read it into the case.</li><li>For some apps: tick them in <span class="ui">Analyze</span> and click <span class="ui">Analyze the checked apps with AI…</span>. For all of them: <span class="ui">Enrich all with AI…</span>; the run can be stopped and resumed.</li><li>Check the tables under <span class="ui">New Parsed Apps (AI)</span> and validate or reject each recipe.</li></ol></div>
+ <div class="note">The names of the tables and columns are proposed by the AI in the examiner's language: the picture below comes from a run made in Italian.</div>
+ <figure><img src="img/unparsed.png" alt="Unparsed stores" loading="lazy"><figcaption>Unparsed stores, with <i>Enrich all with AI…</i>.</figcaption></figure>
+ <figure><img src="img/ai-parsed.png" alt="A table read with an AI recipe" loading="lazy"><figcaption>Google app <code>deeplinks.db</code>: 100,000 search queries read with an AI recipe, still a proposal to validate.</figcaption></figure>
 </section>
 
 <section id="tags">
@@ -363,7 +663,8 @@ th{background:var(--sel)}
   They are kept in <code>_reader_tags.db</code> beside the case. <span class="ui">Tagged Items</span> lists them and exports an HTML or JSON report.</p>
  <h3>Exports</h3>
  <p>Any table to CSV, JSON or HTML, following the filters in view, or only the checked rows. HTML reports carry their media in a folder beside the page.
-  The <span class="ui">Exports</span> button lists every export of the session: what, when, from which device, to which file.</p>
+  When records have a translation, the export asks whether to include them (columns <i>Translation</i> and <i>Translated by</i>); addresses found with Get address are exported too.
+  <span class="ui">Report › Export history</span> lists every export of the session: what, when, from which device, to which file.</p>
  <h3>Portable case</h3>
  <ul>
   <li>One zip with the case and, optionally, the reader exe beside it, so the recipient needs nothing else.</li>
@@ -371,11 +672,13 @@ th{background:var(--sel)}
    Every copied file is checked against ALEAPP's copy.</li>
   <li><code>SHA256SUMS.txt</code> covers every file and can be signed with the examiner's ECDSA P-256 key, kept non-exportable in the Windows key store;
    give the recipient its fingerprint by another channel.</li>
-  <li><span class="ui">Verify package</span> checks a received zip without opening it: <i>intact</i>, <i>ALTERED</i>, or not a portable case. An altered case opens with a red banner.</li>
+  <li><span class="ui">Verify › Verify package or portable case…</span> checks a received zip without opening it: <i>intact</i>, <i>ALTERED</i>, or not a portable case. An altered case opens with a red banner.</li>
  </ul>
+ <div class="how"><b>How to: give a case to someone else</b><ol><li>Tag the records and files that matter (<kbd>Ctrl+1</kbd>…<kbd>Ctrl+5</kbd>).</li><li>Open <span class="ui">Report › Portable case…</span>, choose the content (by category or tagged only), the media and the source files, and whether to add the reader.</li><li>Give the recipient the zip, and the fingerprint of your key by another channel.</li><li>The recipient checks it with <span class="ui">Verify › Verify package or portable case…</span> before opening it.</li></ol></div>
+ <figure><img src="img/p_Tagged_Items.png" alt="Tagged Items" loading="lazy"><figcaption>Tagged Items: records and files, with the time of the tag.</figcaption></figure>
 </section>
 
-<p class="small">LEXIS is an independent project, built on ALEAPP and iLEAPP by Alexis Brignoni and contributors (MIT). It is not affiliated with or endorsed by the LEAPP project.</p>
+<p class="small">LEXIS is an independent project, built on ALEAPP and iLEAPP by Alexis Brignoni and contributors (MIT). It is not affiliated with or endorsed by the LEAPP project. LEXIS Licence 2.1 (<code>LICENSE</code>), for the LEXIS code, modules and views: free to use as provided, for any analysis, professional work included, and to redistribute unchanged; using its code to build other software, or taking its functions and code into other products or reselling them, needs the written permission of gk-forensics (info@gk-forensics.com). The parts reproduced from ALEAPP and iLEAPP keep the licence of their official repositories (today MIT). The reserved modules are under the LE licence (<code>LICENSE-LE.md</code>).</p>
 </main>
 </div>
 </body>
