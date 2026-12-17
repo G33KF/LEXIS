@@ -1,111 +1,111 @@
 # LEXIS License
 
-Version 2.1 — 10 December 2026. Rights holder: gk-forensics (author G33KF), "the rights holder".
+> **In short:** Anyone may use LEXIS for any purpose, including paid consulting, expert reports, and fee-based forensic work — you charge for your work, never for LEXIS. Nobody may sell or charge for LEXIS itself without the rights holder's written permission. Anything conveyed that is based on LEXIS must stay open, source included, under GPL-3.0. The reserved modules are not published in the repository: they are given only on request, after a check, encrypted with a key of their own and marked with the holder's name. They remain attributed to LEXIS for copyright; whoever republishes them must indicate the license they were released under and assumes responsibility.
 
-LEXIS presents the raw data of extractions in readable analysis views, and with its modules reads what ALEAPP
-and iLEAPP do not cover.
+**Version:** 2.1 — 10 December 2026  
+**Rights holder:** gk-forensics (author G33KF), "the rights holder"
 
-In short: LEXIS may be used free of charge, as provided, for any analysis, professional work included. Without the
-rights holder's written permission it is forbidden to use its code to build other software, or to take its functions,
-analysis views and code into other products or resell them. ALEAPP and iLEAPP stay under the license decided in their
-official repositories (today MIT); the LEXIS code and modules, also where they extend their modules, are under this
-license.
+---
 
-## 1. Subject
+## How to Read This File
 
-"LEXIS" is everything distributed in this repository and in the LEXIS packages: the executable program, the source code,
-the analysis views (the way LEXIS orders, links and presents the raw data: by application, conversation, person, time
-and place, with their texts, their rules and their look), the LEXIS modules, the modules LEXIS writes, the
-documentation, the translations and the images. "LEXIS modules" are all the files in the ALEAPP/scripts/lexis_artifacts/
-and ILEAPP/scripts/lexis_artifacts/ folders (modules, shared functions, extensions in the patches/ subfolder), except
-the unchanged copies of ALEAPP or iLEAPP modules in the base/ subfolder; so are, wherever they are, the files whose
-first line, or second after a "#!" line, carries the notice "# LEXIS module (c) gk-forensics". A file that is a LEXIS
-module in the version published by the rights holder stays one even if it is moved or the notice is removed from a copy.
-Every copy, translation or adaptation of LEXIS, and every portion that reproduces copyright-protected parts of it, in
-any language or form, is LEXIS too. The only exceptions are those in point 3.
+This license is organised by type, in three layers:
 
-## 2. Permitted, free of charge
+* **Layer 1 (MIT):** The parts of the project that are MIT-licensed keep their own MIT license. This file lists them and does not relicense them.
+* **Layer 2 (GPL-3.0):** The parts that are LEXIS are licensed under the standard GNU General Public License, version 3, incorporated herein by reference (<https://www.gnu.org/licenses/gpl-3.0.txt>). This file lists them.
+* **Layer 3 (Custom clauses):** Additional conditions appended by the rights holder to their own grant, with the explanation of each.
 
-- **a)** Using LEXIS as provided, without modifying it, for any analysis and any purpose, including the professional
-  work of examiners and experts, that of companies and public bodies, and that of law enforcement and the
-  judiciary. "As provided" also covers the LEXIS modules used inside LEXIS, ALEAPP or iLEAPP, and the modules
-  LEXIS writes from the recipes the examiner validated, used the same way.
-- **b)** Reading and studying the source code and the documentation, and downloading or cloning a copy to do so.
-- **c)** Redistributing, free of charge, identical copies of the repository or of a LEXIS package published by the
-  rights holder, with this license and the copyright notices.
-- **d)** Forking the repository on GitHub through GitHub's features, as provided by section D.5 of GitHub's Terms of
-  Service. A fork stays under this license.
-- **e)** Modifying LEXIS and the modules LEXIS writes for one's own use, for example to correct an error or adapt a
-  module to a case, without distributing the modified version; and handing the modules used in an analysis,
-  modified or not, to the parties, experts and authorities of the proceedings so they can verify it.
+---
 
-Whoever uses LEXIS must keep this license, the copyright notices and the rights-management information in the
-files.
+## Layer 1 — MIT-Licensed Parts (They Keep Their Own License)
 
-## 3. Not covered by this license
+The following parts are MIT-licensed (or follow the license decided in their official repositories) and keep it, unchanged, by this file:
 
-- **a)** The ALEAPP/ and ILEAPP/ folders contain copies of ALEAPP and iLEAPP by Alexis Brignoni and contributors. The
-  files of those projects, their artifact modules (scripts/artifacts/ folders) included, stay under the license
-  decided in their official repositories (today the MIT license, whose notice must be kept), or under the license
-  stated for each in the LICENSES/ folders inside them. The LEXIS code and the LEXIS modules defined in point 1
-  stay under this license instead, also where they extend an ALEAPP or iLEAPP module, load it as their base,
-  reproduce parts of it or change a file of those projects (the changes in the lexis_patches/ folders): only the
-  parts reproduced from those projects' files stay under those projects' license, whose notice must be kept,
-  while what LEXIS adds or changes is under this license.
-- **b)** The code proposed to the ALEAPP and iLEAPP projects (ALEAPP_Proposals/ and ILEAPP_Proposals/) is offered to
-  those projects under their MIT license, even where it matches a LEXIS module in whole or in part.
-- **c)** Third-party components, whether listed in the `NOTICE` file or carrying their own license notice, stay under
-  their own licenses. So do the portions of code other authors contributed to LEXIS under the MIT license, listed
-  in the `NOTICE` file, as far as they hold the rights to them.
-- **d)** The reserved (LE) modules. They are not published with LEXIS and are licensed only under the LEXIS LE License
-  (`LICENSE-LE.md`).
+* The `ALEAPP/` folder: copies of ALEAPP by Alexis Brignoni and contributors (<https://github.com/abrignoni/ALEAPP>), MIT;
+* The `ILEAPP/` folder: copies of iLEAPP by Alexis Brignoni and contributors (<https://github.com/abrignoni/iLEAPP>), MIT;
+* The `base/` subfolders of the ALEAPP and ILEAPP script trees: unchanged copies of ALEAPP or iLEAPP modules;
+* The parts of ALEAPP/iLEAPP code that a LEXIS module reproduces: MIT, per upstream;
+* Code proposed to the ALEAPP or iLEAPP projects: follows the license of those projects;
+* Every other third-party component, with its own license as listed in the `NOTICE` file (for example: Tesseract and `tessdata_fast`, Apache-2.0; Leptonica, BSD-2; the Python runtime, PSF license; PyInstaller, GPL-2.0 with bootloader exception).
 
-## 4. Forbidden without the rights holder's written permission
+This license does not relicense, and cannot relicense, any part governed by another license.
 
-- **a)** Using the code of LEXIS, or parts of it, to build other software: modifying it and distributing the modified
-  version, or taking its code or modules, or its functions reproducing protected parts, as the basis of new
-  software.
-- **b)** Taking the functions, the analysis views or the code of LEXIS to incorporate, integrate, link, translate or rewrite
-  them, reproducing protected parts, into another product or service, free or paid. For example:
-  - software that is sold, licensed for a fee or by subscription;
-  - a paid service, cloud or SaaS included;
-  - software distributed free of charge but used to sell other products or services;
-  - another forensic tool distributed to others, including copies or versions of ALEAPP or iLEAPP published or
-    distributed with LEXIS modules inside, except the code in point 3 b). Copying a LEXIS module, unmodified, into
-    one's own ALEAPP or iLEAPP installation to run it stays permitted (point 2 a).
-- **c)** Selling LEXIS or parts of it, or charging for them in any form, also as part of another product. Charging for
-  one's own analysis work done with LEXIS stays permitted (point 2 a).
+---
 
-Permission is requested from the rights holder at info@gk-forensics.com. The rights holder decides whether to
-grant it, on what terms and for how long. Permission is valid only if given in writing by the rights holder,
-including by email from an @gk-forensics.com address, and states the beneficiary, the authorised uses and the
-duration. No permission is implied by tolerance, silence or conduct.
+## Layer 2 — GPL-3.0-Licensed Parts (Standard GPL)
 
-## 5. Notices and rights-management information
+The following parts are LEXIS and are licensed under the standard GNU GPL-3.0, subject to the custom clauses of Layer 3:
 
-Removing or altering the copyright notices or the electronic rights-management information in LEXIS is forbidden.
+* The LEXIS program: the executable, `src/`, `installer/`, `tools/`, the test projects, and the build scripts;
+* The LEXIS modules: `ALEAPP/scripts/lexis_artifacts/` and `ILEAPP/scripts/lexis_artifacts/` (modules, shared functions, extensions in the `patches/` subfolder);
+* Every file carrying the notice `# LEXIS module (c) gk-forensics`;
+* The analysis views, the reader, and the documentation;
+* The reserved (LE) modules (see custom clause **C2**): they are LEXIS too, and Layer 3 governs their distribution.
 
-## 6. Proof of origin
+A file that is a LEXIS module in a version published by the rights holder remains LEXIS even if moved or if notices are removed in an unauthorized copy. *"Protected parts of LEXIS"* means the copyrightable elements of LEXIS: source code, object code, modules, functions, analysis views, and documentation.
 
-LEXIS carries information that identifies it, also in modified copies. The rights holder may use it to show where
-a file, or a portion of it, comes from.
+Under the GPL-3.0 base, and subject to Layer 3, any person may:
 
-## 7. Infringement
+* **a)** Use LEXIS, unmodified or modified, for any purpose or activity, including commercial, institutional, law enforcement, judicial, consulting, expert (perito), and fee-based forensic analysis work;
+* **b)** Run LEXIS internally, also modified, without any obligation to share, so long as it is not conveyed or made available to third parties;
+* **c)** Convey LEXIS or a LEXIS-based work, provided the whole work is licensed under GPL-3.0, in source form (Corresponding Source), with all notices intact and no additional restrictions: copyleft propagates, so whatever is built on LEXIS and conveyed stays open, forever;
+* **d)** Redistribute identical copies published by the rights holder, free of charge or for the mere cost of physical media, with this license and all notices.
 
-Any use of the parts of LEXIS subject to this license forbidden by point 4 and not authorised in writing by the
-rights holder, except as allowed by the applicable law,
-infringes the rights holder's copyright. The rights holder reserves every civil and criminal remedy. Whoever
-breaches this license also loses the uses permitted by point 2.
+Charging clients or organizations for analysis, consulting, or expert services performed using LEXIS is always permitted: **what is charged for is the work, never LEXIS.**
 
-## 8. Earlier versions
+---
 
-This license applies to the versions of LEXIS published on or after 5 December 2026. Versions published before
-that date stay, for anyone who obtains a copy, under the license they were published with: the MIT license for the
-LEXIS program, the LEXIS Modules License 1.0 of 28 November 2026 for the LEXIS modules. Versions published from 5
-to 9 December 2026 stay under version 2.0 of this license. This license does not restrict the use of code taken from
-those versions.
+## Layer 3 — Custom Clauses (Appended by the Rights Holder)
 
-## 9. Warranty and liability
+Without prior written permission from the rights holder, nobody may:
 
-LEXIS is provided "as is", without warranty of any kind. The rights holder is not liable for damages arising from
-its use, to the extent the law allows. Analysis results must always be checked by the examiner against the source.
+### C1. Sell or Charge for LEXIS Itself
+No selling, renting, leasing, standalone fee, or per-seat/per-copy license fee for LEXIS or any protected part of it — including bundling LEXIS as a paid commercial product or paid software component, or offering LEXIS as a paid service (hosted, SaaS, per-seat/per-use access) where the fee is charged for the use of LEXIS itself rather than for professional analysis work.
+
+> **Why:** The project must not be commercially exploited without authorization; paid professional work done with LEXIS remains free (see Layer 2a), because what is charged for is the work, not the tool.
+
+### C2. Reserved (LE) Modules: LEXIS Attribution, Controlled Delivery, Conditional Republishing
+The reserved modules (`WAdec_LE`, `WCdec_LE`, `LVdec_LE`, `PVdec_LE`, `VUdec_LE`, `KSdec_LE`, `ABdec_LE`, and successors) are LEXIS code and must remain attributed to **LEXIS / gk-forensics** for copyright purposes: the copyright attribution is permanent and may not be removed, obscured, or altered.
+
+They are not published in the repository: they are given only on request, after a check, and only to:
+
+1. Law enforcement and judicial police, for their work;
+2. The judiciary and its experts (court-appointed consultants and experts);
+3. Party-appointed experts and other forensic analyses meant for proceedings or otherwise with legal standing, on devices or extractions the recipient is entitled to analyse;
+4. Forensic research by academic or public institutions, without commercial purpose.
+
+Each distribution is a personal `.lexislicense` file carrying the modules encrypted with a key of its own and marked with the holder's name; activation must be done before processing extractions.
+
+A recipient may republish or redistribute the reserved modules, provided that they:
+
+* **(a)** Keep the `LEXIS / gk-forensics` copyright attribution intact;
+* **(b)** Indicate the license under which the modules were released (this license: GPL-3.0 base + Layer 3); and
+* **(c)** Assume all responsibility for their own redistribution and use.
+
+The rights holder does not publish these modules itself and assumes no responsibility for a third party's republishing.
+
+> **Why:** Decrypting protected application stores can fall under anti-circumvention rules (e.g., 17 U.S.C. § 1201) and under the laws of the user's jurisdiction. The rights holder keeps copyright attribution and traceability (a leaked key or module names the license it came from); whoever republishes the modules assumes the legal responsibility for that redistribution.
+
+### C3. Remove or Alter Notices
+No removing, obscuring, or altering copyright notices, license notices, or rights-management information in LEXIS.
+
+> **Why:** Attribution and traceability; the notices are part of the grant.
+
+### C4. Imply Permission
+Permission is valid only if granted explicitly in writing by the rights holder (including via an official `@gk-forensics.com` email), stating the beneficiary, the exact permitted acts, and the duration. Silence, inaction, or tolerance never implies permission.  
+**Requests:** [info@gk-forensics.com](mailto:info@gk-forensics.com)
+
+> **Why:** Legal certainty — no accidental or by-conduct licenses.
+
+### C5. Terminate with Cure
+A breach of this license infringes the rights holder's copyright; the rights holder reserves all legal remedies. Following the GPL-3.0 § 8 model: if a user breaches and ceases all violations promptly, rights may be reinstated — except for deliberate, repeated, or bad-faith violations (selling LEXIS, conveying a closed LEXIS-based work, republishing reserved modules in breach of C2), which terminate the license permanently; upon permanent termination the party must stop using and conveying LEXIS and remove/destroy copies to the extent required by applicable law.
+
+> **Why:** Enforcement with a fair cure path, and permanent loss only for deliberate abuse.
+
+---
+
+## General Provisions
+
+* **Proof of origin.** LEXIS may include technical markers or identifiers indicating its origin, also in modified copies; the rights holder may use them to demonstrate the provenance of files or code portions, in compliance with applicable law.
+* **Prior releases.** This license governs versions published on or after the effective date; earlier releases remain governed by the license terms under which they were published. This license does not restrict the use of code taken from those versions.
+* **No warranty.** LEXIS IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING ANY IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, OR NON-INFRINGEMENT. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE RIGHTS HOLDER SHALL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, OR CONSEQUENTIAL DAMAGES (INCLUDING LOSS OF DATA, PROFITS, OR BUSINESS INTERRUPTION) ARISING OUT OF THE USE OR INABILITY TO USE LEXIS. In forensic and investigative workflows, the examiner must always independently verify analysis results against original sources.
