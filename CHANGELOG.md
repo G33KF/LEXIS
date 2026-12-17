@@ -5,14 +5,14 @@
 ALEAPP is brought to upstream f8912f91 and iLEAPP to upstream d7993962 (2026-12-16): among the new public modules, Android RAM dumps (input type *ram* in Processing), Exodus Wallet and Telethon sessions. The LEAPP modules added or changed
 give their rows only in a new run of the report.
 
-The reserved (LE) modules are no longer published, neither as source nor sealed: each LE licence carries them, sealed
-with a key of its own (derived for that licence) and marked inside with its id and holder, so a key or a module that
-leaks names its licence. The public folder of the modules holds only a note that they are reserved and given on request.
-With a licence installed the window title reads *LEXIS:LE - Lic.* and the holder's name, and the reports (artifact, chat
-and Chain of Events exports) carry a *LEXIS LE licence* row. Licences issued before this version open nothing: issue
+The reserved (LE) modules are no longer published, neither as source nor sealed: each LE license carries them, sealed
+with a key of its own (derived for that license) and marked inside with its id and holder, so a key or a module that
+leaks names its license. The public folder of the modules holds only a note that they are reserved and given on request.
+With a license installed the window title reads *LEXIS:LE - Lic.* and the holder's name, and the reports (artifact, chat
+and Chain of Events exports) carry a *LEXIS LE license* row. Licenses issued before this version open nothing: issue
 them again.
 
-The licences are now in English only: the LEXIS Licence 2.1 (`LICENSE.md`) and the LE Licence 2.1 (`LICENSE-LE.md`) keep
+The licenses are now in English only: the LEXIS License 2.1 (`LICENSE.md`) and the LE License 2.1 (`LICENSE-LE.md`) keep
 their terms, without the Italian text. New `ACKNOWLEDGEMENTS.md`: the LEAPP project, the contributors (Alessio
 Ferrara) and the tools suggested next to LEXIS (UFADE by C. Peter, iCloudKitExtractor by Giordano Sconti).
 
@@ -56,15 +56,15 @@ Ferrara) and the tools suggested next to LEXIS (UFADE by C. Peter, iCloudKitExtr
   Store Records* and the SIM numbers of the UICC log.
 
 ### Changed
-- **Where to request an LE licence.** The reserved-module notice in the processing log, the LE plugins window and
-  the LE licence (version 2.1) give the address for licence requests: info@gk-forensics.com, https://gk-forensics.com.
+- **Where to request an LE license.** The reserved-module notice in the processing log, the LE plugins window and
+  the LE license (version 2.1) give the address for license requests: info@gk-forensics.com, https://gk-forensics.com.
 
 - The decryption of the WhatsApp and WhatsApp Business local backups (crypt12, crypt14, crypt15) is a reserved
-  module, unlocked by an LE licence like the WeChat decryption. Without it the backups are listed as not decrypted,
+  module, unlocked by an LE license like the WeChat decryption. Without it the backups are listed as not decrypted,
   with that reason; upstream ALEAPP does not decrypt them either.
 - Every LEXIS-only decryption is now a reserved LE module: Android backup passwords (ABdec_LE), AndroidX
   EncryptedSharedPreferences via Tink keysets (KSdec_LE), Locked Secret Calculator Vault media and index
-  (LVdec_LE), and Secret Calculator Photo Vault PIN unwrap and media (PVdec_LE). Without an LE licence each
+  (LVdec_LE), and Secret Calculator Photo Vault PIN unwrap and media (PVdec_LE). Without an LE license each
   artifact lists the data with a "reserved module" note; the public copy does not carry the crypto source.
 - The C# reader's native vault PIN search and media decrypt (VaultCrypto, VaultUnlock, VaultUnlockModule) is
   excluded from the public edition; the module registry discovers builtins by reflection so the reader compiles
@@ -87,9 +87,9 @@ Ferrara) and the tools suggested next to LEXIS (UFADE by C. Peter, iCloudKitExtr
   no longer applies, LEXIS falls back to the public module.
 - Public artifacts with no time column no longer write to the timeline, as upstream does now; the artifacts only LEXIS
   publishes keep writing to it.
-- **LEXIS Licence 2.1.** The LEXIS code and modules stay under the LEXIS Licence also where they extend, load or
+- **LEXIS License 2.1.** The LEXIS code and modules stay under the LEXIS License also where they extend, load or
   reproduce parts of an ALEAPP or iLEAPP module, and so do the LEXIS changes to their files; only the parts reproduced
-  from ALEAPP and iLEAPP keep the licence decided in their official repositories (today MIT). Every file of the
+  from ALEAPP and iLEAPP keep the license decided in their official repositories (today MIT). Every file of the
   lexis_artifacts folders is a LEXIS module, with or without the notice, except the unchanged public copies in base/;
   the analysis views (how LEXIS orders, links and presents the raw data) are named among what it protects.
 - Google Photos (Android) no longer writes a second timeline event per photo from *Captured Timestamp*: upstream now
@@ -99,12 +99,12 @@ Ferrara) and the tools suggested next to LEXIS (UFADE by C. Peter, iCloudKitExtr
   UFED/UFADE zip extras, now matched case for case as upstream matches backup paths.
 
 ### Fixed
-- **The Secret Calculator Photo Vault unlock works with an LE licence.** The reader's PIN search and media decryption
-  (right-click the vault inventory, *Vault*) travel as a sealed assembly (VUdec_LE) that the licence opens, like the
-  sealed engine modules; without a licence the action is not offered. The vault rows no longer name a tool LEXIS does
+- **The Secret Calculator Photo Vault unlock works with an LE license.** The reader's PIN search and media decryption
+  (right-click the vault inventory, *Vault*) travel as a sealed assembly (VUdec_LE) that the license opens, like the
+  sealed engine modules; without a license the action is not offered. The vault rows no longer name a tool LEXIS does
   not ship, and Tools > LE plugins lists VUdec_LE with the other reserved modules.
 - The public export no longer stops when only the upstream proposals folders hold edits, and the release build seals
-  the reserved modules again (it looked for a key file the licence program no longer keeps).
+  the reserved modules again (it looked for a key file the license program no longer keeps).
 - The public copy of LEXIS builds again without the reserved vault code, its tests no longer refer to it, and the sealed Secret Calculator Photo Vault module matches its source.
 - The AI review of a COE no longer marks as wrong a time it copied from the events sent or from the question (a duration, a UTC offset, the window read, the question's hours).
 - **The text of every database row is searched.** The search in the extraction's files read at most 200,000 rows of
@@ -234,7 +234,7 @@ changed in this version give their rows only in a new run of the report.
 - **Text size and icon size.** *Settings > Interface*: 100-200 %, applied at once to the whole interface (menus,
   tooltips, drop-downs and context menus included), drawn as vectors with no loss of sharpness; fixed-size dialogs grow
   within the screen.
-- **Installer.** Each edition also comes as a per-user installer (no administrator rights) with its licence page, a
+- **Installer.** Each edition also comes as a per-user installer (no administrator rights) with its license page, a
   Start menu entry and an uninstaller; the single exe still runs without being installed.
 - **Offline map for uncovered positions.** When positions fall outside the installed offline maps, the map offers to
   download an offline map for their area only, once per area.
@@ -245,11 +245,11 @@ changed in this version give their rows only in a new run of the report.
 
 ### Changed
 - **One LEXIS; the LE modules travel sealed.** LEXIS-LE is no longer a separate edition. The reserved modules (today
-  the decryption of WeChat for Android) ship in LEXIS encrypted and signed, and an LE licence unlocks them: a personal
+  the decryption of WeChat for Android) ship in LEXIS encrypted and signed, and an LE license unlocks them: a personal
   `.lexislicense` file, given on request for lawful use (`docs/LICENSE-LE.md`), imported from *Tools > LE plugins*, which
   shows the holder, the expiry and the state of each reserved module. The engine opens a reserved module in memory and
-  the run log names the licence that unlocked it; without a licence the log says the module needs one and the rest of
-  the report is the same. Who has LEXIS-LE installed uninstalls it, installs LEXIS and imports the licence received.
+  the run log names the license that unlocked it; without a license the log says the module needs one and the rest of
+  the report is the same. Who has LEXIS-LE installed uninstalls it, installs LEXIS and imports the license received.
 - **Unparsed stores: one Analyze box, the whole app.** Analyze reads every store of an app's data (databases,
   preferences, property lists, JSON, XML); the Complete column is gone. *Analyze the whole app with AI…* makes the
   selected app's analysis view from its data of the report and all its stores, read with recipes and joined. The files
@@ -259,12 +259,12 @@ changed in this version give their rows only in a new run of the report.
   records; receipts, reactions and system events are no longer taken for chats.
 - **Gallery: App filter as a checklist** with a search box, Check all / Clear all, named apps first; the extension list
   gets the same search box.
-- **Licence: LEXIS Licence.** LEXIS is no longer under the MIT licence but under the LEXIS Licence (`LICENSE.md`).
+- **License: LEXIS License.** LEXIS is no longer under the MIT license but under the LEXIS License (`LICENSE.md`).
   It stays free to use as provided, for any analysis, professional work included, and to redistribute unchanged,
   free of charge; using its code to build other software, or taking its functions and code into other products or
   reselling them, needs the written permission of gk-forensics (info@gk-forensics.com). ALEAPP, iLEAPP, the
-  modules derived from them and the code proposed to those projects stay under the MIT licence; third-party
-  components keep their own (`NOTICE`). Versions published earlier keep the licence they were published with.
+  modules derived from them and the code proposed to those projects stay under the MIT license; third-party
+  components keep their own (`NOTICE`). Versions published earlier keep the license they were published with.
   `LICENSE-LEXIS-MODULES.md` is removed: the LEXIS modules are under `LICENSE` too.
 - **Two editions: LEXIS and LEXIS-LE.** The public edition no longer decrypts WeChat for Android: the key of
   `EnMicroMsg.db` is derived from the device, Tencent has asked GitHub to remove tools that decrypt it (17 U.S.C.
@@ -369,7 +369,7 @@ changed in this version give their rows only in a new run of the report.
   Signal - Contacts gets a Profile Name column.
 - **Timeline and grids:** the timeline says it is loading until its first rows show; walking a grid no longer reads
   every page, and the day histogram builds only the bars in sight (the view froze on large cases).
-- **Review fixes:** the iTunes Manifest.db is read from a copy, never opened in the evidence; an expired LE licence is
+- **Review fixes:** the iTunes Manifest.db is read from a copy, never opened in the evidence; an expired LE license is
   shown as such; the carver notes files over 2 GB; searches name the artifacts they could not read; pseudonymization
   fails closed and is retried.
 - **Google Maps Directions: URLs across Java block boundaries.** A gmm_storage_table record that is a Java

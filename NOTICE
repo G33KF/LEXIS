@@ -1,5 +1,5 @@
 LEXIS - LEAPP Reader
-Copyright (c) 2026 gk-forensics. LEXIS Licence (see LICENSE.md): free to use
+Copyright (c) 2026 gk-forensics. LEXIS License (see LICENSE.md): free to use
 as provided, for any analysis, professional work included, and to
 redistribute unchanged, free of charge; using its code to build other software, or taking
 its functions and code into other products or reselling them, needs the
@@ -8,21 +8,21 @@ modules (every file in ALEAPP/scripts/lexis_artifacts and
 ILEAPP/scripts/lexis_artifacts, extensions in patches/ included, except the
 unchanged copies of public modules in base/, and every file whose first
 line, or second after a "#!" line, is the notice "# LEXIS module (c)
-gk-forensics") are under the same licence, also where they extend, load or
+gk-forensics") are under the same license, also where they extend, load or
 reproduce parts of an ALEAPP or iLEAPP module, and so are the LEXIS changes
 to ALEAPP and iLEAPP files (lexis_patches).
 
 The ALEAPP/ and ILEAPP/ folders, except the LEXIS code and modules above,
 are vendored copies of ALEAPP and iLEAPP by Alexis Brignoni and
-contributors, under the licence decided in their official repositories
-(today MIT; see the LICENSE file in each folder) or the licences in their
+contributors, under the license decided in their official repositories
+(today MIT; see the LICENSE file in each folder) or the licenses in their
 LICENSES/ folders; the parts of their files that LEXIS modules reproduce
-keep that licence and its notice. The code proposed to those projects
+keep that license and its notice. The code proposed to those projects
 (ALEAPP_Proposals, ILEAPP_Proposals) is offered to them under their MIT
-licences.
+licenses.
 
 Portions of LEXIS were contributed by Alessio Ferrara (github.com/Medvjed80/LEXIS)
-under the MIT licence: the support for advanced logical iOS zips
+under the MIT license: the support for advanced logical iOS zips
 (src/AleappReader.Core/UfedLogical.cs), the analysis state export and import
 (src/AleappReader.Core/AnalysisState.cs,
 src/AleappReader.App/ViewModels/MainViewModel.AnalysisState.cs,
@@ -118,7 +118,7 @@ x64, are taken unchanged from the Tesseract 5.2.0 NuGet package
 (https://www.nuget.org/packages/Tesseract/5.2.0, Charles Weld and contributors).
 Tesseract is Copyright Google Inc. and the Tesseract contributors, licensed under the
 Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Leptonica is
-Copyright (c) Dan Bloomberg and others, licensed under a BSD 2-clause licence
+Copyright (c) Dan Bloomberg and others, licensed under a BSD 2-clause license
 (http://www.leptonica.org/about-the-license.html).
 
 The OCR models (*.traineddata: eng, ita, chi_sim, chi_tra, ara, rus, sqi, fra, deu,
@@ -130,7 +130,7 @@ vcruntime140.dll, vcruntime140_1.dll and msvcp140.dll are the Microsoft Visual C
 runtime (14.51), distributed with LEXIS app-locally, as Visual Studio's
 redistributable code, so Tesseract runs where that runtime is not installed.
 
-.NET libraries compiled into LEXIS, each under its own licence:
+.NET libraries compiled into LEXIS, each under its own license:
 - Microsoft.Data.Sqlite 10.0.12, Copyright (c) .NET Foundation and Contributors, MIT.
 - SQLitePCLRaw 2.1.12 (Eric Sink), Apache License 2.0, with SQLite (e_sqlite3),
   which is in the public domain (https://sqlite.org/copyright.html).
@@ -142,18 +142,18 @@ redistributable code, so Tesseract runs where that runtime is not installed.
   Copyright Ben Abelshausen, MIT.
 - protobuf-net 2.3.7, Copyright Marc Gravell, Apache License 2.0.
 - XmpCore 6.1.10.1, the .NET port of the Adobe XMP Toolkit, Copyright Adobe Systems
-  Incorporated and Drew Noakes, BSD 3-clause licence.
+  Incorporated and Drew Noakes, BSD 3-clause license.
 - CommunityToolkit.Mvvm 8.4.2, Copyright (c) .NET Foundation and Contributors, MIT.
 - Microsoft.Web.WebView2 1.0.4258.31, Copyright (C) Microsoft Corporation, under its
-  own licence (BSD-style, https://www.nuget.org/packages/Microsoft.Web.WebView2).
+  own license (BSD-style, https://www.nuget.org/packages/Microsoft.Web.WebView2).
 
 ALEAPP and iLEAPP run inside LEXIS on an embedded CPython runtime (Python Software
 Foundation License) packaged with PyInstaller (GPL-2.0 with the bootloader exception,
-which allows its use in programs under any licence); the Python packages each LEAPP
-installs keep their own licences. Among them inflate64 1.0.4 (https://pypi.org/project/inflate64/,
+which allows its use in programs under any license); the Python packages each LEAPP
+installs keep their own licenses. Among them inflate64 1.0.4 (https://pypi.org/project/inflate64/,
 source at https://github.com/miurahr/inflate64), which ALEAPP and iLEAPP use to read Deflate64
 zip members, is by Hiroshi Miura and is licensed under the GNU Lesser General
-Public License version 2.1 or later; its licence text travels with it in the bundled licences. It
+Public License version 2.1 or later; its license text travels with it in the bundled licenses. It
 is used unchanged, and can be replaced by rebuilding LEXIS from its sources with another version.
 
 Map libraries (src/AleappReader.App/Map, embedded in the exe; see SOURCES.txt there)
@@ -224,7 +224,7 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-protomaps-leaflet.js bundles the packages below (as its source map lists them). Their licence texts are
+protomaps-leaflet.js bundles the packages below (as its source map lists them). Their license texts are
 taken from the newest version within the range protomaps-leaflet 5.1.0 declares for each.
 
 @mapbox/point-geometry 1.1.0, ISC License:
@@ -407,7 +407,7 @@ Postcodes (CAP) of Italian comuni: GeoNames postal codes for IT (download.geonam
 and embedded in LEXIS as cap_it.json.
 House numbers and places are not part of LEXIS: the examiner downloads them, when offered, from the Overture Maps
 Foundation releases (tiles.overturemaps.org; (c) Overture Maps Foundation, https://docs.overturemaps.org/attribution/),
-with go-pmtiles (BSD-3). Each source keeps its own licence:
+with go-pmtiles (BSD-3). Each source keeps its own license:
 - places: Meta, Microsoft, BrightQuery, Uberall and the other sources Overture lists under CDLA-Permissive-2.0;
   Foursquare Open Source Places, Apache-2.0, Copyright 2024 Foursquare Labs, Inc. All rights reserved (transformed to
   the Overture schema); AllThePlaces, CC0 1.0;

@@ -20,7 +20,7 @@ LEXIS is an independent project, not affiliated with or endorsed by the LEAPP pr
 
 ## Suggested tools
 
-Tools that work well next to LEXIS. They are separate projects, under their own licences; LEXIS does not include them.
+Tools that work well next to LEXIS. They are separate projects, under their own licenses; LEXIS does not include them.
 
 - **[UFADE](https://github.com/prosch88/UFADE)** by C. Peter ([@prosch88](https://github.com/prosch88)): extracts files
   from Apple devices on Windows, Linux and macOS, with iTunes-style backups and advanced logical backups. LEXIS reads
@@ -31,7 +31,7 @@ Tools that work well next to LEXIS. They are separate projects, under their own 
 
 ## Other projects
 
-The projects LEXIS studied for features, and the libraries and data it carries, are listed with their licences in
+The projects LEXIS studied for features, and the libraries and data it carries, are listed with their licenses in
 the Credits section of the [README](README.md#credits) and in [NOTICE](NOTICE).
 
 To suggest a correction or a missing name: info@gk-forensics.com.

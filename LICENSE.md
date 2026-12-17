@@ -1,4 +1,4 @@
-# LEXIS Licence
+# LEXIS License
 
 Version 2.1 — 10 December 2026. Rights holder: gk-forensics (author G33KF), "the rights holder".
 
@@ -7,9 +7,9 @@ and iLEAPP do not cover.
 
 In short: LEXIS may be used free of charge, as provided, for any analysis, professional work included. Without the
 rights holder's written permission it is forbidden to use its code to build other software, or to take its functions,
-analysis views and code into other products or resell them. ALEAPP and iLEAPP stay under the licence decided in their
+analysis views and code into other products or resell them. ALEAPP and iLEAPP stay under the license decided in their
 official repositories (today MIT); the LEXIS code and modules, also where they extend their modules, are under this
-licence.
+license.
 
 ## 1. Subject
 
@@ -32,32 +32,32 @@ any language or form, is LEXIS too. The only exceptions are those in point 3.
   LEXIS writes from the recipes the examiner validated, used the same way.
 - **b)** Reading and studying the source code and the documentation, and downloading or cloning a copy to do so.
 - **c)** Redistributing, free of charge, identical copies of the repository or of a LEXIS package published by the
-  rights holder, with this licence and the copyright notices.
+  rights holder, with this license and the copyright notices.
 - **d)** Forking the repository on GitHub through GitHub's features, as provided by section D.5 of GitHub's Terms of
-  Service. A fork stays under this licence.
+  Service. A fork stays under this license.
 - **e)** Modifying LEXIS and the modules LEXIS writes for one's own use, for example to correct an error or adapt a
   module to a case, without distributing the modified version; and handing the modules used in an analysis,
   modified or not, to the parties, experts and authorities of the proceedings so they can verify it.
 
-Whoever uses LEXIS must keep this licence, the copyright notices and the rights-management information in the
+Whoever uses LEXIS must keep this license, the copyright notices and the rights-management information in the
 files.
 
-## 3. Not covered by this licence
+## 3. Not covered by this license
 
 - **a)** The ALEAPP/ and ILEAPP/ folders contain copies of ALEAPP and iLEAPP by Alexis Brignoni and contributors. The
-  files of those projects, their artifact modules (scripts/artifacts/ folders) included, stay under the licence
-  decided in their official repositories (today the MIT licence, whose notice must be kept), or under the licence
+  files of those projects, their artifact modules (scripts/artifacts/ folders) included, stay under the license
+  decided in their official repositories (today the MIT license, whose notice must be kept), or under the license
   stated for each in the LICENSES/ folders inside them. The LEXIS code and the LEXIS modules defined in point 1
-  stay under this licence instead, also where they extend an ALEAPP or iLEAPP module, load it as their base,
+  stay under this license instead, also where they extend an ALEAPP or iLEAPP module, load it as their base,
   reproduce parts of it or change a file of those projects (the changes in the lexis_patches/ folders): only the
-  parts reproduced from those projects' files stay under those projects' licence, whose notice must be kept,
-  while what LEXIS adds or changes is under this licence.
+  parts reproduced from those projects' files stay under those projects' license, whose notice must be kept,
+  while what LEXIS adds or changes is under this license.
 - **b)** The code proposed to the ALEAPP and iLEAPP projects (ALEAPP_Proposals/ and ILEAPP_Proposals/) is offered to
-  those projects under their MIT licence, even where it matches a LEXIS module in whole or in part.
-- **c)** Third-party components, whether listed in the `NOTICE` file or carrying their own licence notice, stay under
-  their own licences. So do the portions of code other authors contributed to LEXIS under the MIT licence, listed
+  those projects under their MIT license, even where it matches a LEXIS module in whole or in part.
+- **c)** Third-party components, whether listed in the `NOTICE` file or carrying their own license notice, stay under
+  their own licenses. So do the portions of code other authors contributed to LEXIS under the MIT license, listed
   in the `NOTICE` file, as far as they hold the rights to them.
-- **d)** The reserved (LE) modules. They are not published with LEXIS and are licensed only under the LEXIS LE Licence
+- **d)** The reserved (LE) modules. They are not published with LEXIS and are licensed only under the LEXIS LE License
   (`LICENSE-LE.md`).
 
 ## 4. Forbidden without the rights holder's written permission
@@ -92,17 +92,17 @@ a file, or a portion of it, comes from.
 
 ## 7. Infringement
 
-Any use of the parts of LEXIS subject to this licence forbidden by point 4 and not authorised in writing by the
+Any use of the parts of LEXIS subject to this license forbidden by point 4 and not authorised in writing by the
 rights holder, except as allowed by the applicable law,
 infringes the rights holder's copyright. The rights holder reserves every civil and criminal remedy. Whoever
-breaches this licence also loses the uses permitted by point 2.
+breaches this license also loses the uses permitted by point 2.
 
 ## 8. Earlier versions
 
-This licence applies to the versions of LEXIS published on or after 5 December 2026. Versions published before
-that date stay, for anyone who obtains a copy, under the licence they were published with: the MIT licence for the
-LEXIS program, the LEXIS Modules Licence 1.0 of 28 November 2026 for the LEXIS modules. Versions published from 5
-to 9 December 2026 stay under version 2.0 of this licence. This licence does not restrict the use of code taken from
+This license applies to the versions of LEXIS published on or after 5 December 2026. Versions published before
+that date stay, for anyone who obtains a copy, under the license they were published with: the MIT license for the
+LEXIS program, the LEXIS Modules License 1.0 of 28 November 2026 for the LEXIS modules. Versions published from 5
+to 9 December 2026 stay under version 2.0 of this license. This license does not restrict the use of code taken from
 those versions.
 
 ## 9. Warranty and liability

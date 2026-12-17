@@ -38,7 +38,7 @@ On top of the LEAPP reports it adds:
 - Extractions from major third-party forensic tools (UFD, GK), including advanced logical
   iPhone zips and the encrypted backups some of them keep inside
 - iTunes/Finder backups, including encrypted backups from iOS 10.2 and later
-- Android adb backups (`.ab`), plain; password-protected ones with an [LE licence](#reserved-modules-le)
+- Android adb backups (`.ab`), plain; password-protected ones with an [LE license](#reserved-modules-le)
 
 Evidence is never modified: databases are opened from temporary copies, so the original
 files keep their hashes. Tags and notes are saved in `_reader_tags.db` beside the case,
@@ -72,11 +72,11 @@ drawn as vectors with no loss of sharpness.
 ### Reserved modules (LE)
 
 There is one LEXIS for everyone: there is no separate LE edition. The modules that decrypt an application's protected
-store are **not published**, neither as source nor sealed: each LE licence carries them, encrypted with a key of its
-own and marked with its holder, so a key or a module that leaks names the licence it came from. Decrypting such stores can
+store are **not published**, neither as source nor sealed: each LE license carries them, encrypted with a key of its
+own and marked with its holder, so a key or a module that leaks names the license it came from. Decrypting such stores can
 fall under anti-circumvention rules (Tencent, for example, has asked GitHub to remove tools that decrypt WeChat
 databases under 17 U.S.C. § 1201, and ALEAPP removed its own WeChat module on 2026-11-26), so they are opened only by
-an LE licence, given to examiners who work lawfully on the data:
+an LE license, given to examiners who work lawfully on the data:
 
 | Code | What it decrypts |
 | --- | --- |
@@ -88,13 +88,13 @@ an LE licence, given to examiners who work lawfully on the data:
 | `PVdec_LE` | Secret Calculator Photo Vault: media, with a known PIN |
 | `VUdec_LE` | The reader's Photo Vault unlock: right-click the vault inventory › *Vault*, PIN search (dictionary, numeric) and media decryption; the results go to the LEXIS sidecar, never into the LEAPP report |
 
-Without a licence everything else works: the plain stores are read (WeChat Moments, the account files, an
+Without a license everything else works: the plain stores are read (WeChat Moments, the account files, an
 `EnMicroMsg.db` decrypted before the extraction, plain `.ab` backups, WeChat for iOS), each reserved artifact lists its
 data with a "reserved module" note, nothing is decrypted, and the processing log names each module that needs a
-licence. An **LE licence** is a personal `.lexislicense` file, installed from *Tools › LE plugins*, which lists each
+license. An **LE license** is a personal `.lexislicense` file, installed from *Tools › LE plugins*, which lists each
 reserved module as unlocked, locked, expired or for another key; it is free and given, after a check, to law enforcement,
 the judiciary and its experts, forensic work with legal standing and forensic research
-([LICENSE-LE.md](LICENSE-LE.md)). **Licence requests: [info@gk-forensics.com](mailto:info@gk-forensics.com),
+([LICENSE-LE.md](LICENSE-LE.md)). **License requests: [info@gk-forensics.com](mailto:info@gk-forensics.com),
 [gk-forensics.com](https://gk-forensics.com).**
 
 ## What the reader adds on top of LEAPP
@@ -210,9 +210,9 @@ the judiciary and its experts, forensic work with legal standing and forensic re
   are kept in the report; hashing those files is a choice (MD5, SHA-1 or SHA-256).
 - **Export of a data source**: verified copies of an artifact's source files, with
   `SHA256SUMS.txt` and `PROVENANCE.txt`.
-- **Photo Vault unlock** (reserved module `VUdec_LE`, LE licence): right-click the Secret Calculator Photo Vault
+- **Photo Vault unlock** (reserved module `VUdec_LE`, LE license): right-click the Secret Calculator Photo Vault
   inventory › *Vault* for the PIN search (dictionary, numeric) and the media decryption; the results go to the LEXIS
-  sidecar beside the case, never into the LEAPP report. Without a licence the action is not offered.
+  sidecar beside the case, never into the LEAPP report. Without a license the action is not offered.
 - The acquisition file beside an extraction (`.ufd`) is read for its device, extraction and
   hash details.
 
@@ -306,15 +306,15 @@ after the tool's own artifacts:
   applied to each new upstream copy and never forced.
 
 Each module's `notes` field says what was validated on real data and what was checked only on
-synthetic files. The LEXIS modules, extensions included, are under the LEXIS Licence ([LICENSE.md](LICENSE.md)); the
-ALEAPP and iLEAPP modules, and the parts of their code a LEXIS module reproduces, keep the licence of their official
-repositories (today MIT, see [NOTICE](NOTICE)). The modules marked *reserved* below decrypt only with an LE licence.
+synthetic files. The LEXIS modules, extensions included, are under the LEXIS License ([LICENSE.md](LICENSE.md)); the
+ALEAPP and iLEAPP modules, and the parts of their code a LEXIS module reproduces, keep the license of their official
+repositories (today MIT, see [NOTICE](NOTICE)). The modules marked *reserved* below decrypt only with an LE license.
 
 ### ALEAPP
 
 | Module | Artifacts |
 | --- | --- |
-| `LEXIS_WhatsApp.py` (replaces `WhatsApp.py`, `whatsAppBusiness.py` and `whatsAppExtended.py`, with `patches/WhatsApp.diff`) | WhatsApp and WhatsApp Business, per app and per Android user, with Account ID and App · Messages with replies, reactions and system events · Contacts · Call Logs · Group Details · Channels · Contact Cards · View Once Media · LID Map · WhatsApp Backups (`msgstore*.db.crypt12/14/15`, decrypted with the key files in the extraction by the reserved module `WAdec_LE`; without an LE licence listed as not decrypted), each read by every artifact of `msgstore.db` · Account Identification · Profile Photos · Recovered Chats · Unattributed Carved Records |
+| `LEXIS_WhatsApp.py` (replaces `WhatsApp.py`, `whatsAppBusiness.py` and `whatsAppExtended.py`, with `patches/WhatsApp.diff`) | WhatsApp and WhatsApp Business, per app and per Android user, with Account ID and App · Messages with replies, reactions and system events · Contacts · Call Logs · Group Details · Channels · Contact Cards · View Once Media · LID Map · WhatsApp Backups (`msgstore*.db.crypt12/14/15`, decrypted with the key files in the extraction by the reserved module `WAdec_LE`; without an LE license listed as not decrypted), each read by every artifact of `msgstore.db` · Account Identification · Profile Photos · Recovered Chats · Unattributed Carved Records |
 | `LEXIS_Carved.py`, `sqlite_carver.py`, `lexis_carving.py` | Deleted records of the messaging apps carved from SQLite (page versions, WAL, free space), in the same tables and chats with recovery columns · `<App> - Unattributed Carved Records` |
 | `LEXIS_WeChatMultiAccount.py`, `base/weChat.py` (removed upstream, kept whole; decrypting `EnMicroMsg.db` is the reserved module `WCdec_LE`, see [Reserved modules](#reserved-modules-le)) | WeChat - Messages · Contacts · Conversations · Account · Calls · Transfers and Red Envelopes · Shared Locations · Moments · Moments Likes and Comments · Group Members; every account on the device, Account ID/Name per message · Recovered Chats · Unattributed Carved Records |
 | `LEXIS_Signal.py` (extends `signalAndroid.py`) | Signal - Messages adds Record Status, Edited At and Edit History · Messages, Calls, Groups, Contacts and Attachments add the people named in Signal's own order (contact name first), Contacts a Profile Name · Message Edits · Stories |
@@ -331,7 +331,7 @@ repositories (today MIT, see [NOTICE](NOTICE)). The modules marked *reserved* be
 | `LEXIS_Gmail.py` (extends `gmailEmails.py`), `LEXIS_HonorEmail.py` (extends `androidEmail.py`), `LEXIS_GoogleMapsGmm.py` (extends `googleMapsGmm.py`), `LEXIS_FirebaseInstallations.py` (extends `firebaseInstallations.py`) | Gmail - App Emails adds Folder, Read, every To, Field 3 Addresses and Source File · Android Email - Messages adds Server Timestamp, Snippet and Attachment Details, deleted records carved · HONOR Email - Accounts (whether a password is stored, never its value) · Google Maps Directions adds Via, Copies, Row IDs, URL Reading and Source File · Firebase Installations adds Auth Token, Refresh Token and Source File |
 | `LEXIS_AllTrails.py` (extends `allTrails.py`), `LEXIS_Skout.py`, `LEXIS_TextNow.py` (extends `textnow.py`) | AllTrails: the public artifacts also on layouts that lack some columns, per Android user, deleted records carved · Map and Track Points · Reviews · Saved Lists · Lifeline Safety Sharing · Lifeline Messages · Log Location Fixes · App Sessions · Preferences · Skout Messages and Users: deleted records carved · Text Now - Call Logs, Messages, Contacts and Conversation Files: stored columns added, deleted records carved · Conversations · Group Members · Blocked Contacts · Caller ID |
 | `LEXIS_SkypeS4l.py`, `LEXIS_Venmo.py` (extends `venmo.py`), `LEXIS_CoverMe.py` (extends `coverMe.py`), `LEXIS_PrivateSmsBox.py` (extends `privateSmsBox.py`) | Skype s4l store (account, messages, call log, conversations, address book, profiles) · Venmo: stored columns and Source File added, deleted records carved · Transaction Searches · CoverMe: the public artifacts with stored columns and Source File, deleted records carved · Vault Logins, Failed Vault Logins, Vault Passwords, Account and Protection Settings, Protection Preferences, Secretary Notices · Private SMS Box - Messages, Call Log and Contacts add Source File, deleted records carved |
-| `LEXIS_CalculatorPlusVault.py` (extends `calculatorPlusVault.py`), `LEXIS_LockedSecretCalculatorVault.py`, `LEXIS_SecretCalculatorPhotoVault.py` (extends `secretCalculatorPhotoVault.py`) | Calculator+ - Hidden Photos and Vault PIN add the decrypted copies, the vault folder and the PIN file of older builds · Hidden Videos · Locked Secret Calculator Vault - Hidden Media and Index Tables (reserved module `LVdec_LE`) · Secret Calculator Photo Vault - File Inventory adds the vault columns · Vault Key · Unlock (on demand) (reserved modules `PVdec_LE` and, in the reader, `VUdec_LE`); without an LE licence listed with a "reserved module" note |
+| `LEXIS_CalculatorPlusVault.py` (extends `calculatorPlusVault.py`), `LEXIS_LockedSecretCalculatorVault.py`, `LEXIS_SecretCalculatorPhotoVault.py` (extends `secretCalculatorPhotoVault.py`) | Calculator+ - Hidden Photos and Vault PIN add the decrypted copies, the vault folder and the PIN file of older builds · Hidden Videos · Locked Secret Calculator Vault - Hidden Media and Index Tables (reserved module `LVdec_LE`) · Secret Calculator Photo Vault - File Inventory adds the vault columns · Vault Key · Unlock (on demand) (reserved modules `PVdec_LE` and, in the reader, `VUdec_LE`); without an LE license listed with a "reserved module" note |
 | `LEXIS_ColorOSCalculator.py` (extends `googleCalculator.py`), `LEXIS_ColorOSFileManager.py` (extends `colorOSFileManager.py`), `LEXIS_ColorOSGallery.py` (extends `colorOSGallery.py`), `LEXIS_OplusDocumentsReader.py` (extends `oplusDocumentsReader.py`) | Calculator - History adds Stored Bytes, also the ColorOS calculator · ColorOS File Manager, ColorOS Gallery and OPPO Documents: Source File added, deleted records carved · File Manager - Privacy Collection Log · Gallery - Search History · OPPO Documents - Recycle Bin |
 | `LEXIS_HonorLogServiceEvents.py`, `LEXIS_HonorMediaLibrary.py` (extends `honorMediaLibrary.py`), `LEXIS_HonorVideoEditor.py` | HONOR - HiView Events and Event Summary · Media Library (Gallery) adds Delete Package, Delete App Name and Row ID, deleted records carved · Gallery Photo Interactions adds Row ID · Video Editor Projects |
 | `LEXIS_GoogleWalletTapAndPay.py` (extends `googleWalletTapAndPay.py`) | Google Wallet (payment methods, cards, transactions and taps, stored value, smart taps, passes) adds Source File, deleted records carved |
@@ -399,27 +399,27 @@ build.ps1                     builds the release
 release/                      build output (ignored by git)
 ```
 
-## Licence
+## License
 
-Two licences, by origin of the code:
+Two licenses, by origin of the code:
 - **ALEAPP and iLEAPP** (the vendored copies, their modules and the code proposed to those projects) follow the
-  licence decided in their official repositories, today MIT. That licence also covers the parts of their code that a
+  license decided in their official repositories, today MIT. That license also covers the parts of their code that a
   LEXIS module reproduces.
 - **LEXIS and the LEXIS modules** (the reader, every file of the `lexis_artifacts` folders except the unchanged
   public copies in `base/`, the extensions and the LEXIS changes to LEAPP files, the analysis views, the
-  documentation) are under the **LEXIS Licence 2.1** ([LICENSE.md](LICENSE.md)). They are free to
+  documentation) are under the **LEXIS License 2.1** ([LICENSE.md](LICENSE.md)). They are free to
   use as provided, for any analysis, the professional work of examiners, companies, public bodies, law enforcement
   and the judiciary included, free to study and to redistribute unchanged and free of charge. They **may not be used
   for commercial purposes without the written authorization of gk-forensics**: building other software or products,
   free or paid, on LEXIS's code or functions, taking them into other products, or reselling them. Changes for one's
   own use (a fix, a module adapted to a case) are allowed as long as the modified version is not distributed, and
   the modules of an analysis can be handed to the parties and the court.
-- **The reserved modules (LE)** need an LE licence as well ([LICENSE-LE.md](LICENSE-LE.md), see
+- **The reserved modules (LE)** need an LE license as well ([LICENSE-LE.md](LICENSE-LE.md), see
   [Reserved modules](#reserved-modules-le)).
 
-Authorizations and LE licences: [info@gk-forensics.com](mailto:info@gk-forensics.com),
-[gk-forensics.com](https://gk-forensics.com). Third-party components keep their own licences ([NOTICE](NOTICE)).
-Versions published earlier keep the licence they were published with.
+Authorizations and LE licenses: [info@gk-forensics.com](mailto:info@gk-forensics.com),
+[gk-forensics.com](https://gk-forensics.com). Third-party components keep their own licenses ([NOTICE](NOTICE)).
+Versions published earlier keep the license they were published with.
 
 ## Contact
 
@@ -433,7 +433,7 @@ LEXIS is built on the **LEAPP project by Alexis Brignoni and its contributors** 
 - [ALEAPP](https://github.com/abrignoni/ALEAPP)
 - [iLEAPP](https://github.com/abrignoni/iLEAPP)
 
-Each vendored tool keeps its own licence and third-party components, such as
+Each vendored tool keeps its own license and third-party components, such as
 mister_skinnylegs in ALEAPP and the Unified Log parser in iLEAPP, in its folder.
 
 Thanks to everyone who helped, and the tools we suggest next to LEXIS (UFADE, iCloudKitExtractor):
@@ -454,10 +454,10 @@ Thanks to everyone who helped, and the tools we suggest next to LEXIS (UFADE, iC
 
 ### Other projects
 
-These projects were studied for features. Code was ported only where the licence allows, with attribution. The other features were
+These projects were studied for features. Code was ported only where the license allows, with attribution. The other features were
 reimplemented from the idea only.
 
-| Project | Licence | What it contributed |
+| Project | License | What it contributed |
 | --- | --- | --- |
 | [MVT – Mobile Verification Toolkit](https://github.com/mvt-project/mvt) | MVT License 1.1 | Idea only: STIX2 indicator matching, root/jailbreak heuristics, security-settings checks, iOS stores (WebKit, addaily, Global Preferences, Shortcuts, Analytics-Journal) |
 | [mvt-indicators](https://github.com/mvt-project/mvt-indicators) | — | Indicator feed format (files are loaded by the examiner, nothing is downloaded) |
@@ -485,7 +485,7 @@ Carried inside the exe (the full notices are in [NOTICE](NOTICE)):
 - [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) (Apache-2.0), [Leptonica](https://github.com/DanBloomberg/leptonica) (BSD-2) and the [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) models (Apache-2.0), from the [Tesseract NuGet package](https://github.com/charlesw/tesseract).
 - [FFmpeg](https://github.com/FFmpeg/FFmpeg) 9.0.2 (LGPL-2.1+, built without GPL or non-free parts by `tools/ffmpeg/build.sh`).
 - The SILK decoder from [kn007/silk-v3-decoder](https://github.com/kn007/silk-v3-decoder) (MIT; SILK SDK © Skype Limited, BSD-style), for WeChat voice messages.
-- ALEAPP and iLEAPP run on an embedded Python runtime ([PSF licence](https://docs.python.org/3/license.html)) packaged with [PyInstaller](https://github.com/pyinstaller/pyinstaller) (GPL-2.0 with the bootloader exception).
+- ALEAPP and iLEAPP run on an embedded Python runtime ([PSF license](https://docs.python.org/3/license.html)) packaged with [PyInstaller](https://github.com/pyinstaller/pyinstaller) (GPL-2.0 with the bootloader exception).
 
 Downloaded or queried only when the examiner asks for it:
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) from its GitHub releases, and the OpenAI Whisper models (MIT) in ggml format from [ggerganov/whisper.cpp on Hugging Face](https://huggingface.co/ggerganov/whisper.cpp), each file kept only if its SHA-256 matches the published one.
