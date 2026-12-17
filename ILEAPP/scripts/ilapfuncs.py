@@ -8,6 +8,7 @@ import io
 import json
 import math
 import nska_deserialize
+import ntpath
 import os
 import atexit
 import plistlib
@@ -25,7 +26,6 @@ from pathlib import Path
 from urllib.parse import quote
 import scripts.artifact_report as artifact_report
 from scripts.context import Context
-from scripts.version_info import leapp_name  # pylint: disable=unused-import  # re-exported
 
 # new location for modules imported for backward compatibility
 # existing functions that are moved should leave a commented out def line
@@ -62,12 +62,15 @@ from functools import wraps
 # LEAPP version unique imports
 import binascii
 from PIL import Image
+import heicreader
 
+from html import escape as _html_escape
 from scripts.html_safe import esc, safe_local_path
 from scripts.lavafuncs import lava_process_artifact, lava_insert_sqlite_data, lava_iter_artifact_rows, \
     lava_get_media_item, \
     lava_insert_sqlite_media_item, lava_insert_sqlite_media_references, lava_get_media_references, \
-    lava_get_full_media_info, lava_update_record_count, bind_dates_as_text, _python_text
+    lava_get_full_media_info, lava_update_record_count, bind_dates_as_text, _python_text, \
+    lava_blank_invalid_media_refs
 
 os.path.basename = lru_cache(maxsize=None)(os.path.basename)
 
@@ -142,6 +145,12 @@ class GuiWindow:
     # when it finishes. Tk is not thread-safe: while this is set, nothing below may touch a
     # widget, so progress and log lines are handed to the GUI's poller instead.
     message_queue = None
+    # stop_requested is set by the GUI: crunch_artifacts reads it before each artifact, as a
+    # thread cannot be interrupted safely. stopped says that it did stop, with artifacts left.
+    stop_requested = False
+    stopped = False
+    # The wall clock time crunch_artifacts logs and reports, for the GUI to show the same one
+    run_time = ''
 
     @staticmethod
     def end_worker_run():
@@ -152,6 +161,8 @@ class GuiWindow:
         that does not go through logfunc raises AttributeError on a queue that is gone.
         '''
         GuiWindow.message_queue = None
+        GuiWindow.stop_requested = GuiWindow.stopped = False
+        GuiWindow.run_time = ''
         sys.stdout.write = _console_write
 
     @staticmethod
@@ -219,6 +230,20 @@ def screen_log_session(func):
     return wrapped
 
 
+def _html_text(value):
+    """Escape a value for HTML element text. Quotes stay as they are, so the log files
+    still read and search the same; a value placed in an attribute goes through esc()."""
+    return _html_escape(str(value), quote=False)
+
+
+def _html_log_line(value):
+    """A run log message as HTML: escaped, with the spaces it starts with and every run of
+    two or more spaces kept as non-breaking spaces, which a browser would otherwise
+    collapse, so an indented line stays indented and the columns of a table line stay
+    apart. A single space between words stays a normal space, where a long line can wrap."""
+    return re.sub(r'^ +| {2,}', lambda run: '&nbsp;' * len(run.group()), _html_text(value))
+
+
 def logfunc(message=""):
     def redirect_logs(string):
         _console_write(string)
@@ -240,7 +265,7 @@ def logfunc(message=""):
 
     if OutputParameters.screen_output_file_path:
         _screen_log.write(OutputParameters.screen_output_file_path,
-                          message + '<br>' + OutputParameters.nl)
+                          _html_log_line(message) + '<br>' + OutputParameters.nl)
     else:
         _screen_log.write('', '')
     print(message)
@@ -338,6 +363,41 @@ def _resolve_media_source(source_path):
         return extraction_path, file_info, file_info.source_path
     return extraction_path, None, Context.get_relative_path(source_path)
 
+# LAVA 2026.1.0 and 2026.1.1 show a media item of type image/heic as "This file could not be
+# shown" (media.cannot_display in RenderMedia.jsx): its viewer cannot decode HEIC.
+_HEIC_MIME_TYPES = ('image/heic', 'image/heif')
+_heic_unavailable_logged = False
+
+
+def _heic_to_viewable(source):
+    '''
+    Decode a HEIC or HEIF image with heicreader and encode it as JPEG, or as PNG when it has
+    transparency, which JPEG cannot hold.
+    Args:
+        source: A file path, or the image's bytes.
+    Returns:
+        (bytes, mime type, extension), or None when the image could not be decoded.
+    '''
+    global _heic_unavailable_logged  # pylint: disable=global-statement
+    try:
+        image = heicreader.to_pil(source)
+    except heicreader.Unavailable as ex:
+        # Said once per run, not once per image: every HEIC would fail the same way.
+        if not _heic_unavailable_logged:
+            logfunc(f'HEIC images are attached as they are: heicreader is not available ({ex})')
+            _heic_unavailable_logged = True
+        return None
+    except (heicreader.HeicReaderError, OSError, ValueError) as ex:
+        logfunc(f'HEIC image could not be converted for display, the original is attached instead: {ex}')
+        return None
+    buffer = io.BytesIO()
+    if image.mode == 'RGBA':
+        image.save(buffer, format='PNG')
+        return buffer.getvalue(), 'image/png', '.png'
+    image.save(buffer, format='JPEG', quality=90)
+    return buffer.getvalue(), 'image/jpeg', '.jpg'
+
+
 def _check_in_media(media_id, source_path, is_embedded, name, media_data=None, converted_file_path=None, force_type=None,
                     force_extension=None, force_creation_date=None, force_modification_date=None):
     '''
@@ -409,9 +469,22 @@ def _check_in_media(media_id, source_path, is_embedded, name, media_data=None, c
             else:
                 media_item.updated_at = 0
 
+        # An image sniffed as image/heic, or forced by the caller as image/heic or image/heif,
+        # is attached as a JPEG copy (PNG when it has transparency) so the report can show it.
+        # The original stays in the evidence copy, and the media's source path still names it.
+        # A caller that passed its own converted file, or forced another type, is left as it
+        # asked.
+        converted_data = None
+        if not converted_file_path and media_item.mimetype in _HEIC_MIME_TYPES:
+            converted = _heic_to_viewable(media_data if is_embedded else str(file_to_copy))
+            if converted is not None:
+                converted_data, media_item.mimetype, suffix = converted
+
         # 1. Create the canonical media file
         canonical_media_path = Path(output_params.media_folder).joinpath(media_id).with_suffix(suffix)
-        if is_embedded:
+        if converted_data is not None:
+            canonical_media_path.write_bytes(converted_data)
+        elif is_embedded:
             canonical_media_path.write_bytes(media_data)
         else:
             try:
@@ -451,12 +524,19 @@ def check_in_media(file_path, name="", converted_file_path=False, force_type=Non
     Returns:
         The media reference ID or None.
     '''
-    extraction_path = Context.get_source_file_path(file_path)
-    if not extraction_path:
-        logfunc(f'No matching file found for "{file_path}"')
-        return None
-
-    file_info = Context.get_seeker().file_infos.get(extraction_path)
+    # A file the seeker staged is checked in as itself, whether or not the current artifact's
+    # files_found lists it. An artifact that stages a file with its own seeker search would
+    # otherwise get no media, or, when files_found holds another file of the same name, have
+    # the media identified by that other file's evidence path.
+    seeker = Context.get_seeker()
+    extraction_path = os.fspath(file_path)
+    file_info = seeker.file_infos.get(extraction_path)
+    if not file_info:
+        extraction_path = Context.get_source_file_path(file_path)
+        if not extraction_path:
+            logfunc(f'No matching file found for "{file_path}"')
+            return None
+        file_info = seeker.file_infos.get(extraction_path)
     if file_info:
         media_id = hashlib.sha1(f"{file_info.source_path}".encode()).hexdigest()
         # Only the type sniffer reads media_data for a file on disk, and it looks at no more
@@ -674,6 +754,7 @@ def artifact_processor(func):
         description = artifact_info.get('description', '')
         icon = artifact_info.get('artifact_icon', '')
         html_columns = artifact_info.get('html_columns', [])
+        multiline_columns = artifact_info.get('multiline_columns', ())
 
         output_types = artifact_info.get('output_types', ['html', 'tsv', 'timeline', 'lava', 'kml'])
         is_lava_only = 'lava_only' in output_types
@@ -753,6 +834,12 @@ def artifact_processor(func):
 
                 # Check if headers contains a 'media' type
                 media_header_info = get_media_header_info(data_headers)
+                if media_header_info and not is_artifact_result:
+                    # Streamed rows are checked as they are written to LAVA
+                    checked_list = list(lava_blank_invalid_media_refs(data_list, media_header_info, artifact_name))
+                    if html_data_list is data_list:
+                        html_data_list = checked_list
+                    data_list = txt_data_list = checked_list
                 needs_text_or_html_data = any(
                     check_output_types(output_type, output_types)
                     for output_type in ('html', 'tsv', 'timeline', 'kml')
@@ -760,7 +847,15 @@ def artifact_processor(func):
                 if media_header_info and needs_text_or_html_data:
                     html_columns.extend([data_headers[idx][0] for idx in media_header_info])
                     if not is_artifact_result:
-                        html_data_list, txt_data_list = get_data_list_with_media(media_header_info, data_list)
+                        if html_data_list is data_list:
+                            html_data_list, txt_data_list = get_data_list_with_media(media_header_info, data_list)
+                        else:
+                            # The module returned its own HTML rows (#1202). Build the HTML
+                            # output from those, so its formatting survives, and the text
+                            # outputs from the plain rows. Media cells resolve the same way
+                            # in both; a value that is not a reference leaves the cell empty.
+                            html_data_list, _ = get_data_list_with_media(media_header_info, html_data_list)
+                            _, txt_data_list = get_data_list_with_media(media_header_info, data_list)
 
                 table_name = None
                 object_columns = None
@@ -792,6 +887,7 @@ def artifact_processor(func):
                         column_map,
                         async_write=getattr(data_list, 'async_write', False),
                         queue_size=getattr(data_list, 'queue_size', 5000),
+                        label=artifact_name,
                     )
                     if is_artifact_result:
                         data_list.set_row_count(inserted_count)
@@ -824,6 +920,7 @@ def artifact_processor(func):
                         output_rows(html_output=True) if is_artifact_result else html_data_list,
                         source_path,
                         html_no_escape=html_columns,
+                        html_multiline=multiline_columns,
                         row_count=inserted_count if is_artifact_result else None,
                         full_data_locations=full_data_locations)
                     report.end_artifact_report()
@@ -1024,7 +1121,14 @@ def get_plist_file_content(file_path):
         with open(file_path, 'rb') as file:
             plist_content = plistlib.load(file)
             if isinstance(plist_content, dict) and plist_content.get('$archiver', '') == 'NSKeyedArchiver':
-                return nska_deserialize.deserialize_plist(file_path)
+                # Decode the bytes from the handle already open. deserialize_plist(file_path)
+                # opened the file a second time and never closed it, which leaked a handle
+                # per keyed archive read (a ResourceWarning under -X dev) and, on Windows,
+                # held the temporary copy of a stream open while the finally below tried to
+                # delete it. _deserialize_nska is also what get_plist_content uses, so the
+                # dependency's console noise is dropped on this path too.
+                file.seek(0)
+                return _deserialize_nska(file.read())
             return plist_content
     except FileNotFoundError:
         logfunc(f"Error: Plist file not found at {file_path}")
@@ -1074,7 +1178,15 @@ def get_sqlite_db_path(path):
         elif path_str.startswith('\\\\'):       # UNC path
             remainder = '\\UNC' + path_str[1:]
         else:                                   # normal path
-            remainder = path_str
+            # \\?\ turns off Windows path parsing, so it only works in front of
+            # a full path with a drive. Resolve a relative one (admin\test\x.db,
+            # \x.db or C:x.db) against the current directory first, or SQLite
+            # cannot open it.
+            drive, rest = ntpath.splitdrive(path_str)
+            if drive and rest.startswith('\\'):
+                remainder = path_str
+            else:
+                remainder = ntpath.abspath(path_str)
         # Encode special URI characters (e.g. '#', space) so SQLite doesn't
         # treat them as fragment delimiters or query separators. Keep ':' safe
         # so the drive letter is preserved; separators are now all backslashes.
@@ -1085,6 +1197,23 @@ def get_sqlite_db_path(path):
 def _is_appledouble(path):
     """True for a macOS AppleDouble sidecar (._<name>), which holds another file's metadata."""
     return os.path.basename(path).startswith('._')
+
+
+_SAVED_SYSDIAGNOSE = re.compile(r'_sysdiagnose\.tar(\.gz)?$')
+
+
+def is_sysdiagnose_archive(path):
+    """True for the name of a finished sysdiagnose tar archive.
+
+    Two names are read: one holding sysdiagnose_ (sysdiagnose_<date>_<platform>_<model>_<build>.tar.gz)
+    and one ending in _sysdiagnose.tar.gz (<prefix>_sysdiagnose.tar.gz; on the one corpus archive named so,
+    the prefix is the device identifier). _sysdiagnose.tar, uncompressed, is accepted too, though no
+    artifact glob declares it. An IN_PROGRESS_ archive is not finished and is not read.
+    """
+    name = os.path.basename(str(path))
+    if 'IN_PROGRESS_' in name or '.tar' not in name:
+        return False
+    return 'sysdiagnose_' in name or bool(_SAVED_SYSDIAGNOSE.search(name))
 
 
 def get_sysdiagnose_files(files_found, target, text_mode=True, encoding='utf-8'):
@@ -1108,7 +1237,7 @@ def get_sysdiagnose_files(files_found, target, text_mode=True, encoding='utf-8')
         match_standalone = target.search(filename) if is_regex else (target == filename)
 
         # Ensure it's not a tar file being falsely processed as standalone
-        if match_standalone and not ("sysdiagnose_" in filename and ".tar" in filename):
+        if match_standalone and not is_sysdiagnose_archive(filename):
             try:
                 mode = 'r' if text_mode else 'rb'
                 kwargs = {'encoding': encoding, 'errors': 'replace'} if text_mode else {}
@@ -1118,7 +1247,7 @@ def get_sysdiagnose_files(files_found, target, text_mode=True, encoding='utf-8')
                 print(f"Error reading standalone file {file_path}: {e}")
 
         # 2. Sysdiagnose archive match
-        elif "sysdiagnose_" in filename and "IN_PROGRESS_" not in filename and (".tar" in filename):
+        elif is_sysdiagnose_archive(filename):
             try:
                 with tarfile.open(file_path, 'r:*') as tar:
                     for member in tar.getmembers():
@@ -1142,12 +1271,60 @@ def get_sysdiagnose_files(files_found, target, text_mode=True, encoding='utf-8')
             except (tarfile.TarError, EOFError, OSError) as e:
                 print(f"Error processing archive {file_path}: {e}")
 
+def get_sqlite_db_uri_query(path):
+    '''Return the URI query for a read-only open of the SQLite file at path.
+
+    A database in WAL mode (header bytes 18 and 19 both 2) with no -wal beside
+    it can only be read as the database file alone. For such a file SQLite
+    either refuses a mode=ro open (Apple's SQLite 3.54.0, at the first
+    statement) or creates an empty -wal and a -shm beside it, and a -wal staged
+    there later is then written under another name. immutable=1 reads the file
+    alone and creates neither. It is used only when there is no -wal and no
+    -journal beside the file, because it ignores both, and the open is logged.'''
+    path = str(path)
+    try:
+        with open(path, 'rb') as db_file:
+            header = db_file.read(20)
+    except OSError:
+        return 'mode=ro'
+    if (header[:16] == b'SQLite format 3\x00' and header[18:20] == b'\x02\x02'
+            and not os.path.exists(path + '-wal')
+            and not os.path.exists(path + '-journal')):
+        logfunc(f'{path} is in WAL mode and no -wal is beside it. Opened read-only '
+                'with immutable=1, which reads the database file alone.')
+        return 'mode=ro&immutable=1'
+    return 'mode=ro'
+
+SQLITE_SIDECAR_SUFFIXES = ('-wal', '-shm', '-journal')
+
+
+def is_sqlite_sidecar(path):
+    """True for the -wal, -shm or -journal file SQLite keeps beside a database.
+
+    A path pattern such as '*/Foo.sqlite*' also matches these files. A sidecar is not a
+    database: queried on its own it raises sqlite3.DatabaseError ('file is not a database').
+    open_sqlite_db_readonly reads the -wal and -shm through the database itself, and
+    sqlite_wal.WalStates finds the log at <database>-wal on disk, so neither needs the sidecar
+    in the list an artifact loops over.
+
+    Use it where an artifact picks the files it will open. Leave the 'paths' patterns
+    alone: the seeker stages a sidecar only because the pattern matches it.
+    """
+    return str(path).lower().endswith(SQLITE_SIDECAR_SUFFIXES)
+
+
+def sqlite_databases(files_found):
+    """The found files that are not SQLite sidecars, as strings, in their original order."""
+    return [str(f) for f in files_found if not is_sqlite_sidecar(f)]
+
+
 def open_sqlite_db_readonly(path):
     '''Opens a sqlite db in read-only mode, so original db (and -wal/journal are intact)'''
     try:
         if path:
+            query = get_sqlite_db_uri_query(path)
             path = get_sqlite_db_path(path)
-            with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as db:
+            with sqlite3.connect(f"file:{path}?{query}", uri=True) as db:
                 return db
     except sqlite3.OperationalError as e:
         logfunc(f"Error with {path}:")
@@ -1158,26 +1335,84 @@ def attach_sqlite_db_readonly(path, db_name):
     '''Return the query to attach a sqlite db in read-only mode.
     path: str --> Path of the SQLite DB to attach
     db_name: str --> Name of the SQLite DB in the query'''
+    query = get_sqlite_db_uri_query(path)
     path = get_sqlite_db_path(path)
-    return  f'''ATTACH DATABASE "file:{path}?mode=ro" AS {db_name}'''
+    return f'''ATTACH DATABASE "file:{path}?{query}" AS {db_name}'''
+
+class SqliteRecords:
+    """The rows of one query, read as the caller iterates.
+
+    Closes its cursor and connection when the rows run out, when a read fails,
+    on close(), and when the object is dropped. `description` is the cursor's.
+    """
+    def __init__(self, db, cursor):
+        self._db = db
+        self._cursor = cursor
+        self.description = cursor.description
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._cursor is None:
+            raise StopIteration
+        try:
+            return next(self._cursor)
+        except BaseException:
+            # StopIteration ends the rows; a read error still reaches the caller.
+            self.close()
+            raise
+
+    def close(self):
+        """Release the cursor and the connection. Safe to call more than once."""
+        cursor, db = self._cursor, self._db
+        self._cursor = self._db = None
+        try:
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if db is not None:
+                db.close()
+
+    def __del__(self):
+        try:
+            self.close()
+        except sqlite3.Error:
+            pass
+
 
 def get_sqlite_db_records(path, query, attach_query=None):
+    """Run a query and return its rows as a SqliteRecords, or [] when it fails.
+
+    The query runs here, not on first iteration. The connection is closed once
+    the rows are exhausted; a caller that keeps the result and stops early
+    should call close() or use contextlib.closing.
+    """
     db = open_sqlite_db_readonly(path)
-    if db:
+    if db is None:
+        return []
+    cursor = None
+    try:
         db.row_factory = sqlite3.Row  # For fetching columns by name
+        cursor = db.cursor()
+        if attach_query:
+            cursor.execute(attach_query)
+        cursor.execute(query)
+        records = SqliteRecords(db, cursor)
+        db = cursor = None
+        return records
+    except sqlite3.DatabaseError as e:
+        logfunc(f"Error with {path}:")
+        logfunc(f" - {str(e)}")
+    finally:
         try:
-            cursor = db.cursor()
-            if attach_query:
-                cursor.execute(attach_query)
-            cursor.execute(query)
-            # records = cursor.fetchall()
-            # NOTE: we return the cursor directly, to be iterated by the caller
-            #   to keep it as a generator
-            return cursor
-        except sqlite3.DatabaseError as e:
-            logfunc(f"Error with {path}:")
-            logfunc(f" - {str(e)}")
+            if cursor is not None:
+                cursor.close()
+        finally:
+            if db is not None:
+                db.close()
     return []
+
 
 def does_column_exist_in_db(path, table_name, col_name):
     '''Checks if a specific col exists'''
@@ -1268,21 +1503,128 @@ def _null_out_column(query, reference):
     '''Replace one column reference with NULL, keeping the output column name.
 
     A bare NULL renames the output column, and artifacts read rows by name, so
-    where the reference is a select item in its own right it becomes
-    "NULL AS <name>". Inside an expression the enclosing alias already names the
-    column and a plain NULL is correct.
+    where the reference is a bare select item at depth zero or directly inside
+    a subquery (such as a derived table or CTE body whose innermost enclosing
+    "(" begins with SELECT, or begins with WITH and has seen a SELECT at that
+    depth) it becomes "NULL AS <name>". Inside a function call or other
+    parenthesized expression the enclosing alias already names the column and
+    a plain NULL is correct. So is any reference past the select list at its
+    depth (in FROM, WHERE, GROUP BY, HAVING, ORDER BY or LIMIT), where SQLite
+    does not allow an alias. WINDOW is left out: SQLite also accepts it as a
+    name, and a window definition is always inside parentheses.
+    Names may hold "$", and the FROM of IS [NOT] DISTINCT FROM is part of a
+    comparison, so neither ends the select list.
     '''
     name = reference.split('.')[-1].strip('"[]`')
     pattern = re.compile(r'(?<![\w.])' + re.escape(reference) + r'\b'
                          r'(?P<tail>\s*(?:,|$)|\s+(?i:FROM)\b)?')
+    select_keyword = re.compile(r'SELECT\b', re.IGNORECASE)
+    with_keyword = re.compile(r'WITH\b', re.IGNORECASE)
+    clause_keywords = {'SELECT', 'FROM', 'WHERE', 'GROUP', 'HAVING', 'ORDER', 'LIMIT'}
+    query_len = len(query)
+    # Each open "(" is [position, has seen SELECT, last clause keyword at its depth].
+    open_parens = []
+    top_clause = [None]
+    prev_word = [None]
+    scan_pos = 0
+
+    def in_select_list(end):
+        nonlocal scan_pos
+        i = scan_pos
+        while i < end:
+            ch = query[i]
+            if ch in ("'", '"', '`', '[', '(', ')'):
+                prev_word[0] = None
+            if ch in ("'", '"', '`'):
+                i += 1
+                while i < query_len:
+                    if query[i] == ch:
+                        i += 1
+                        if i < query_len and query[i] == ch:
+                            i += 1
+                            continue
+                        break
+                    i += 1
+            elif ch == '[':
+                i += 1
+                while i < query_len and query[i] != ']':
+                    i += 1
+                if i < query_len:
+                    i += 1
+            elif ch == '-' and i + 1 < query_len and query[i + 1] == '-':
+                i += 2
+                while i < query_len and query[i] != '\n':
+                    i += 1
+            elif ch == '/' and i + 1 < query_len and query[i + 1] == '*':
+                i += 2
+                while i + 1 < query_len and not (query[i] == '*' and query[i + 1] == '/'):
+                    i += 1
+                i = min(query_len, i + 2)
+            elif ch == '(':
+                open_parens.append([i, False, None])
+                i += 1
+            elif ch == ')':
+                if open_parens:
+                    open_parens.pop()
+                i += 1
+            elif ch.isalnum() or ch == '_':
+                start = i
+                while i < query_len and (query[i].isalnum() or query[i] in '_$'):
+                    i += 1
+                word = query[start:i].upper() if query[start:i].isascii() else ''
+                after_distinct = prev_word[0] == 'DISTINCT'
+                prev_word[0] = word
+                if (i <= end and word in clause_keywords
+                        and not (word == 'FROM' and after_distinct)
+                        and (start == 0 or query[start - 1] != '.')):
+                    frame = open_parens[-1] if open_parens else None
+                    if frame is None:
+                        top_clause[0] = word
+                    else:
+                        frame[2] = word
+                        if word == 'SELECT':
+                            frame[1] = True
+            else:
+                if not ch.isspace():
+                    prev_word[0] = None
+                i += 1
+        scan_pos = i
+        if not open_parens:
+            return top_clause[0] in (None, 'SELECT')
+        open_pos, has_select, clause = open_parens[-1]
+        if clause not in (None, 'SELECT'):
+            return False
+        pos = open_pos + 1
+        while pos < end:
+            if query[pos].isspace():
+                pos += 1
+            elif query[pos] == '-' and pos + 1 < end and query[pos + 1] == '-':
+                pos += 2
+                while pos < end and query[pos] != '\n':
+                    pos += 1
+            elif query[pos] == '/' and pos + 1 < end and query[pos + 1] == '*':
+                pos += 2
+                while pos + 1 < end and not (query[pos] == '*' and query[pos + 1] == '/'):
+                    pos += 1
+                pos = min(end, pos + 2)
+            else:
+                break
+        keyword = select_keyword.match(query, pos)
+        if keyword is not None and keyword.end() <= end:
+            return True
+        keyword = with_keyword.match(query, pos)
+        return keyword is not None and keyword.end() <= end and has_select
 
     def replace(match):
         tail = match.group('tail')
         if tail is None:
             return 'NULL'
+        if not in_select_list(match.start()):
+            return f'NULL{tail}'
         return f'NULL AS {name}{tail}'
 
     return pattern.sub(replace, query)
+
 
 def does_view_exist_in_db(path, table_name):
     '''Checks if a table with specified name exists in an sqlite db'''
@@ -1311,7 +1653,7 @@ def tsv(report_folder, data_headers, data_list, tsvname, source_file=None):  # p
     else:
         os.makedirs(tsv_report_folder)
     
-    with open(os.path.join(tsv_report_folder, tsvname + '.tsv'), 'a', encoding='utf-8-sig') as tsvfile:
+    with open(os.path.join(tsv_report_folder, tsvname + '.tsv'), 'a', encoding='utf-8-sig', newline='') as tsvfile:
         tsv_writer = csv.writer(tsvfile, delimiter='\t')
         tsv_writer.writerow(data_headers)
         
@@ -1345,7 +1687,8 @@ def timeline(report_folder, tlactivity, data_list, data_headers):
         db.commit()
     
     for entry in data_list:
-        entry = [str(field) for field in entry]
+        # None is written blank, as the HTML and TSV show it, not as the text 'None'.
+        entry = ['' if field is None else str(field) for field in entry]
         
         data_dict = dict(zip(data_headers, entry))
 
@@ -1355,6 +1698,45 @@ def timeline(report_folder, tlactivity, data_list, data_headers):
 
     db.commit()
     db.close()
+
+def _kml_zero(value):
+    '''Whether a coordinate is zero: a number equal to 0, or text that reads as one.'''
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value == 0
+    if isinstance(value, str):
+        try:
+            return float(value) == 0
+        except ValueError:
+            return False
+    return False
+
+
+def _kml_number(value):
+    '''Whether a coordinate is a number from -180 to 180, or text that reads as one.'''
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return False
+    try:
+        return -180 <= float(value) <= 180
+    except ValueError:
+        return False
+
+
+def _kml_has_point(lat, lon):
+    '''Whether a row is plotted. A zero coordinate is a point on the equator or the prime
+    meridian, plotted when the other coordinate is a number (or text that reads as one) and
+    not also zero: apps commonly write 0, 0, as numbers or as text, when they have no fix.
+    Other rows are plotted when both coordinates are set, as before. Blank, None and
+    boolean coordinates are left out.'''
+    if isinstance(lat, bool) or isinstance(lon, bool):
+        return False
+    if _kml_zero(lat):
+        return _kml_number(lon) and not _kml_zero(lon)
+    if _kml_zero(lon):
+        return _kml_number(lat)
+    return bool(lat and lon)
+
 
 def kmlgen(report_folder, kmlactivity, data_list, data_headers):
     if 'Longitude' not in data_headers or 'Latitude' not in data_headers:
@@ -1367,7 +1749,7 @@ def kmlgen(report_folder, kmlactivity, data_list, data_headers):
         lon = modifiedDict['Longitude']
         lat = modifiedDict['Latitude']
         times_header = "Timestamp"
-        if lat and lon:
+        if _kml_has_point(lat, lon):
             pnt = kml.newpoint()
             times = modifiedDict.get('Timestamp','N/A')
             if times == 'N/A':
@@ -1493,18 +1875,18 @@ def utf8_in_extended_ascii(input_string, *, raise_on_unexpected=False):
 def write_device_info():
     with open(OutputParameters.screen_output_file_path_devinfo, 'a', encoding='utf8') as b:
         for category, values in identifiers.items():
-            b.write('<b>--- <u>' + category + ' </u>---</b><br>' + OutputParameters.nl)
+            b.write('<b>--- <u>' + _html_text(category) + ' </u>---</b><br>' + OutputParameters.nl)
             b.write('<ul>' + OutputParameters.nl)
             for label, data in values.items():
                 if isinstance(data, list):
                     # Handle multiple values
-                    b.write('<li><b>' + label + ':</b><ul>' + OutputParameters.nl)
+                    b.write('<li><b>' + _html_text(label) + ':</b><ul>' + OutputParameters.nl)
                     for item in data:
-                        b.write(f'<li>{item["value"]} <span title="{item["source_file"]}" style="cursor:help"><i>(Source: {item["artifact"]})</i></span></li>' + OutputParameters.nl)
+                        b.write(f'<li>{_html_text(item["value"])} <span title="{esc(str(item["source_file"]))}" style="cursor:help"><i>(Source: {_html_text(item["artifact"])})</i></span></li>' + OutputParameters.nl)
                     b.write('</ul></li>' + OutputParameters.nl)
                 else:
                     # Handle single value
-                    b.write(f'<li><b>{label}:</b> {data["value"]} <span title="{data["source_file"]}" style="cursor:help"><i>(Source: {data["artifact"]})</i></span></li>' + OutputParameters.nl)
+                    b.write(f'<li><b>{_html_text(label)}:</b> {_html_text(data["value"])} <span title="{esc(str(data["source_file"]))}" style="cursor:help"><i>(Source: {_html_text(data["artifact"])})</i></span></li>' + OutputParameters.nl)
             b.write('</ul>' + OutputParameters.nl)
 
 def device_info(category, label, value, source_file=""):
@@ -1651,10 +2033,57 @@ def convert_human_ts_to_utc(ts):  #This is for timestamp in human form
     else:
         return ts
 
+# NSDate.distantPast and NSDate.distantFuture as Cocoa seconds, read from Foundation on
+# macOS. Notes attachments and cached X users hold distantPast; what each app means by it is
+# not established. Converted, they read as dates in 1968 and 1972, so they are reported blank
+# like an absent date. The source file in data/ keeps the stored value.
+COCOA_DISTANT_PAST = -63114076800
+COCOA_DISTANT_FUTURE = 63113904000
+
+# Python's earliest datetime, 0001-01-01 00:00:00 UTC, as Cocoa seconds. Foundation and Python
+# date the same instant two days apart there: Foundation shows distantPast as 0001-01-01 and
+# this value as 0001-01-03 (read with NSDateFormatter, Gregorian calendar, UTC, on macOS). The
+# values strictly between the two are dates Foundation shows as 0001-01-01 and 0001-01-02 and
+# datetime cannot hold. webkit_timestampsconv and get_birthdate report those blank, like
+# distantPast, instead of raising; the first five distinct values in a process are logged, and
+# the source file in data/ keeps every one. convert_cocoa_core_data_ts_to_utc is unchanged: it
+# still returns 1968-01-12 for them, because it reads the sum as milliseconds.
+COCOA_DATETIME_MIN = -63113904000
+_UNREPRESENTABLE_COCOA_LOG_LIMIT = 5
+_unrepresentable_cocoa_logged = set()
+
+
+def _is_unrepresentable_cocoa_year_one(seconds, helper):
+    """True, after logging it, for Cocoa seconds strictly between distantPast and datetime.min."""
+    try:
+        inside = COCOA_DISTANT_PAST < seconds < COCOA_DATETIME_MIN
+    except TypeError:
+        return False
+    if not inside:
+        return False
+    shown = repr(seconds)
+    if shown not in _unrepresentable_cocoa_logged and \
+            len(_unrepresentable_cocoa_logged) <= _UNREPRESENTABLE_COCOA_LOG_LIMIT:
+        _unrepresentable_cocoa_logged.add(shown)
+        if len(_unrepresentable_cocoa_logged) > _UNREPRESENTABLE_COCOA_LOG_LIMIT:
+            logfunc(f'{helper}: more Cocoa times fall before 0001-01-01 UTC; not logging the rest')
+        else:
+            logfunc(f'{helper}: Cocoa time {shown} is 0001-01-01 or 0001-01-02 in Foundation\'s '
+                    'calendar, before the earliest date Python can hold; reported blank')
+    return True
+
 def convert_cocoa_core_data_ts_to_utc(cocoa_core_data_ts):
+    if cocoa_core_data_ts in (COCOA_DISTANT_PAST, COCOA_DISTANT_FUTURE):
+        return ''
     if cocoa_core_data_ts:
-        unix_timestamp = cocoa_core_data_ts + 978307200
-        return convert_unix_ts_to_utc(unix_timestamp)
+        # Scale to seconds before adding the epoch offset. Added first, the offset was in
+        # seconds while the value was not, and a millisecond, microsecond or nanosecond
+        # value then came out about 31 years early, read as Unix time. Only positive values
+        # from 10**11 (milliseconds from March 2004) are scaled, so NSDate.distantPast and
+        # distantFuture, stored in seconds at about 6.3 * 10**10, keep their earlier path.
+        if cocoa_core_data_ts >= 10**11:
+            cocoa_core_data_ts = convert_unix_ts_in_seconds(cocoa_core_data_ts)
+        return convert_unix_ts_to_utc(cocoa_core_data_ts + 978307200)
     else:
         return cocoa_core_data_ts
 
@@ -1706,9 +2135,26 @@ def convert_ts_int_to_timezone(time, time_offset):
     return timezone_time
 
 def webkit_timestampsconv(webkittime):
-    unix_timestamp = webkittime + 978307200
-    finaltime = datetime.fromtimestamp(unix_timestamp, tz=timezone.utc)
-    return finaltime
+    # Same sentinel contract as convert_cocoa_core_data_ts_to_utc: the exact values
+    # NSDate.distantPast and distantFuture are reported blank. A real date stored as exactly
+    # 4001-01-01 00:00:00 UTC is the same value as distantFuture and is blanked too. distantPast
+    # is 0000-12-30 in Python's proleptic Gregorian calendar (Foundation calls it 0001-01-01),
+    # two days before datetime.min, so it used to raise ValueError.
+    if webkittime in (COCOA_DISTANT_PAST, COCOA_DISTANT_FUTURE):
+        return ''
+    # Accepts Cocoa seconds (since 2001-01-01 UTC) as an int or float; bool counts as an int.
+    # The value is added to the epoch rather than passed to datetime.fromtimestamp, which
+    # depends on the platform's gmtime (on Windows it fails before 1970 and after the year
+    # 3000), so every platform returns the same UTC-aware datetime. A finite number whose
+    # result a datetime cannot hold, inf, -inf and nan raise ValueError, except a value between
+    # distantPast and datetime.min (see COCOA_DATETIME_MIN), which is reported blank and logged.
+    # Other types, such as None, str and bytes, raise TypeError, as before.
+    try:
+        return _UNIX_EPOCH_UTC + timedelta(seconds=webkittime + 978307200)
+    except OverflowError as exc:
+        if _is_unrepresentable_cocoa_year_one(webkittime, 'webkit_timestampsconv'):
+            return ''
+        raise ValueError(str(exc)) from exc
 
 def convert_ts_human_to_utc(ts): #This is for timestamp in human form
     if '.' in ts:
@@ -1755,17 +2201,27 @@ def convert_plist_date_to_utc(plist_date):
         return plist_date
 
 def get_birthdate(date):
+    if date is None or date in (COCOA_DISTANT_PAST, COCOA_DISTANT_FUTURE):
+        return ''  # absent or NSDate sentinel, reported blank as in convert_cocoa_core_data_ts_to_utc
     cocoa_epoch = datetime(2001, 1, 1, tzinfo=timezone.utc) # Create our own epoch to avoid gmtime() errors in fromtimestamp().
-    utc_date = cocoa_epoch + timedelta(seconds=date)
+    try:
+        utc_date = cocoa_epoch + timedelta(seconds=date)
+    except OverflowError:
+        # between distantPast and datetime.min: blank and logged (see COCOA_DATETIME_MIN)
+        if _is_unrepresentable_cocoa_year_one(date, 'get_birthdate'):
+            return ''
+        raise
     return utc_date.strftime('%d %B %Y') if utc_date.year != 1604 else utc_date.strftime('%d %B')
 
 def get_birthdate_from_unix_ts(date):
     utc_date = convert_unix_ts_to_utc(date)
+    if not isinstance(utc_date, datetime):
+        return utc_date
     return utc_date.strftime('%d %B %Y') if utc_date.year != 1604 else utc_date.strftime('%d %B')
 
 def convert_bytes_to_unit(size):
     if size:
-        for unit in ['bytes', 'KB', 'MB', 'GB']:
+        for unit in ['bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB']:
             if size < 1024.0:
                 return f"{size:3.1f} {unit}"
             size /= 1024.0

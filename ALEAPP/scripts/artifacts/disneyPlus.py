@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "Read from the bookmarks table of the app's db_offline_bookmarks database. "
                  "occurredOn is Unix milliseconds. playhead and runtime are media offsets "
                  "rather than timestamps and are reported both as stored and formatted; the "
@@ -31,19 +31,20 @@ __artifacts_v2__ = {
         "artifact_icon": "player-play"
     },
     "disneyplus_last_played": {
-        "name": "Disney+ - Last Played Item",
+        "name": "Disney+ - Bookmarks Handshake Values",
         "description": "Parses the bookmarksHandshake preference values of the Disney+ Android app.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-19",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "Read from the bookmarksHandshake keys of the app's default shared "
                  "preferences file. Each value is a JSON object naming a media id, a content "
                  "id, a series id, a content identifier type and a timestamp in Unix "
                  "milliseconds. On the one tested sample there was one bookmarksHandshake "
                  "key without a series identifier and one whose name carried a series "
-                 "identifier; what event writes each is not established. On the one tested "
+                 "identifier; what event writes each is not established, so a row is not shown "
+                 "to be the last item played. On the one tested "
                  "sample the content id of the key without a series identifier was "
                  "also present in the resume points table, which is a recorded link rather "
                  "than a correlation, and the two keys held identical values. "
@@ -61,7 +62,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "Read from the recentSearches key of RecentSearchSharedPref. The value is a "
                  "JSON object keyed by profile id, so a term is attributable to the profile "
                  "that holds it. Each entry carries the search term together with a content "
@@ -82,7 +83,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "Read from the BAM_SDK_STORAGE shared preferences file. The session state "
                  "value records when the access context was generated, when it expires, the "
                  "service region, the token type, an attempts value and a lastFailure time "
@@ -112,7 +113,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "Key and value pairs from the app's own shared preferences files: the "
                  "default file, BAMPLAYER, AnalyticsSharedPrefs and Conviva. On the one "
                  "tested sample these carried playback preferences, an install referrer, a "
@@ -122,8 +123,8 @@ __artifacts_v2__ = {
                  "and the value is a thirteen digit integer; on the one tested sample the app "
                  "backgrounded key resolved to within a second of the most recent resume "
                  "point write, which is what supports reading it as milliseconds. The "
-                 "bookmarksHandshake keys of the same file are reported by the Last Played "
-                 "Item artifact instead of here. Third party software development kit "
+                 "bookmarksHandshake keys of the same file are reported by the Bookmarks "
+                 "Handshake Values artifact instead of here. Third party software development kit "
                  "preference files that sit in the same directory are not read by this "
                  "artifact. Field mapping was done against one private sample from a single "
                  "device; no sample data is recorded for it.",
@@ -139,16 +140,17 @@ __artifacts_v2__ = {
         "description": "Summarises the cached streaming requests of the Disney+ Android app.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-19",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "One row per media identifier, summarising the request URLs recorded in the "
                  "app's sdk-cache entries for the media delivery hosts. The individual "
                  "manifest fetches are counted rather than listed, because an examiner cannot "
                  "act on each one. On the one tested sample every one of them carried the "
                  "same media identifier and the same ~did, ~aid and ~kid values. The first "
-                 "value of each is reported under Device ID, Account ID and Key ID, names "
-                 "taken from the parameter letters and not from a source. The cache "
+                 "value of each is reported under ~did (as stored), ~aid (as stored) and ~kid "
+                 "(as stored), headers that carry the parameter names; what each "
+                 "identifies is not established. The cache "
                  "directory still holds each entry. The exp= values are read as Unix "
                  "seconds. What they mark is not sourced; the earliest and latest are "
                  "reported as stored values and are not event times. A cached request "
@@ -167,7 +169,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "One row per cached trickplay index. The sdk-cache entries whose content "
                  "type is application/bif hold a Base Index Frames file: an eight byte "
                  "signature, a declared image count, a declared timestamp multiplier and an "
@@ -197,7 +199,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "One row per cached content service response, giving the endpoint, the "
                  "availability region the response was served for and the number of titles it "
                  "carries. The titles themselves are deliberately not enumerated: on the one "
@@ -231,7 +233,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "One row per image store rather than one per file. On the tested sample the "
                  "images were service supplied artwork for catalogue titles and avatars and no "
                  "user created image was found, so enumerating each file would fill the report "
@@ -264,7 +266,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Disney+",
+        "category": "Music, Video & News",
         "notes": "Each file under files/dustv2 is one queued telemetry event in CloudEvents "
                  "form. The event time and the invocation start time are ISO 8601 strings "
                  "carrying their own offset and are reported with that offset preserved. The "
@@ -900,7 +902,7 @@ def disneyplus_playback_requests(context):
     data_headers = (
         ('Earliest Token Expiry', 'datetime'), ('Latest Token Expiry', 'datetime'),
         'Media ID', 'Manifest Requests', 'Trickplay Index Requests', 'Other Requests',
-        'Device ID', 'Account ID', 'Key ID', 'Request Form', 'Delivery Hosts',
+        '~did (as stored)', '~aid (as stored)', '~kid (as stored)', 'Request Form', 'Delivery Hosts',
         'Source File')
     return data_headers, data_list, source_path
 

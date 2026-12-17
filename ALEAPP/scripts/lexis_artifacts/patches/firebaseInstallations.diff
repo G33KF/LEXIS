@@ -1,0 +1,58 @@
+--- a/scripts/artifacts/firebaseInstallations.py
++++ b/scripts/lexis_artifacts/LEXIS_FirebaseInstallations.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/firebaseInstallations.py (ALEAPP upstream 21f72e2a) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "firebaseInstallations": {
+         "name": "Firebase Installations",
+@@ -18,7 +20,8 @@
+         },
+         "notes": "One row per PersistedInstallation.<key>.json file; the duplicate storage views of one "
+                  "file are read once and a second Android user's file adds its own row. Package is the "
+-                 "app folder holding the files folder of the file and Android User the user whose storage "
++                 "app folder holding the files or no_backup folder of the file and Android User the user whose "
++                 "storage "
+                  "holds it, both taken from the evidence path. Firebase App Name and Firebase App ID are "
+                  "the two base64 parts of the file name decoded; the Firebase project number is the second "
+                  "part of the App ID. Installation ID, Status, Registration Error and Expires In are the "
+@@ -26,9 +29,10 @@
+                  "TokenCreationEpochInSecs read as Unix seconds in UTC by the device clock; 0 is shown "
+                  "blank, and a value that is not a number or is out of range is shown blank and logged. "
+                  "Token Expires (server) is the exp claim of the AuthToken JWT, Unix seconds set by the "
+-                 "Firebase server. The AuthToken and RefreshToken values are not reported: they are "
+-                 "credentials of the app's Firebase installation, not of a user account, and the JWT "
+-                 "claims (appId, exp, fid, projectNumber) repeat the other columns. On the public images in "
++                 "Firebase server. Auth Token and Refresh Token are the AuthToken and RefreshToken "
++                 "values as stored, credentials of the app's Firebase installation, not of a user account; "
++                 "the JWT claims (appId, exp, fid, projectNumber) repeat the other columns. Source File is "
++                 "the file's path in the extraction. On the public images in "
+                  "sample_data exp equalled TokenCreationEpochInSecs plus ExpiresInSecs within 4 seconds on "
+                  "418 of the 419 rows with a token; a gap mixes the device clock with any delay before the "
+                  "SDK recorded the creation time. FisError was "
+@@ -85,14 +89,14 @@
+ def firebaseInstallations(context):
+     data_headers = (('Token Created', 'datetime'), 'Android User', ('Token Expires (server)', 'datetime'), 'Package',
+                     'Firebase App Name', 'Firebase App ID', 'Installation ID', 'Status (as stored)',
+-                    'Registration Error', 'Expires In (seconds)')
++                    'Registration Error', 'Expires In (seconds)', 'Auth Token', 'Refresh Token', 'Source File')
+     data_list, sources = [], []
+     for file_found in unique_files(context):
+         file_found = str(file_found)
+         relative = context.get_relative_path(file_found).replace('\\', '/')
+         parts = relative.split('/')
+         name = parts[-1]
+-        package = parts[-3] if len(parts) >= 3 and parts[-2] == 'files' else ''
++        package = parts[-3] if len(parts) >= 3 and parts[-2] in ('files', 'no_backup') else ''
+         try:
+             with open(file_found, encoding='utf-8') as f:
+                 d = json.load(f)
+@@ -109,6 +113,7 @@
+             created = ''
+         data_list.append((created, android_user(relative), _server_expiry(d.get('AuthToken', '')), package,
+                           _b64(app_name), _b64(app_id), d.get('Fid', ''), d.get('Status', ''),
+-                          d.get('FisError', ''), d.get('ExpiresInSecs', '')))
++                          d.get('FisError', ''), d.get('ExpiresInSecs', ''), d.get('AuthToken', ''),
++                          d.get('RefreshToken', ''), relative))
+         sources.append(file_found)
+     return data_headers, data_list, '\n'.join(sources)

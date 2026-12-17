@@ -8,7 +8,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Read from the app's GraphQL record cache under Library/gqlData, where a record "
                  "keyed on the video id and ending in '.bookmark' carries position and "
                  "lastModified. Two key spellings were seen across the app versions tested, "
@@ -41,7 +41,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Read from QUERY_ROOT.account.profiles.<n> records under Library/gqlData. "
                  "Created At is an ISO 8601 string carrying its own UTC designator; it is "
                  "converted to a UTC date and time with any fraction of a second dropped. The Lock "
@@ -75,7 +75,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Values are drawn from QUERY_ROOT.account records under Library/gqlData and from "
                  "the app preference file com.netflix.Netflix.plist. Member Since and the other "
                  "ISO 8601 values carry their own UTC designator; each is converted to a UTC date "
@@ -102,33 +102,29 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": '2026-10-07',
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Read from records whose __typename is PinotContinueWatchingEntityTreatment under Library/gqlData. The record's displayString is reported as stored under the heading displayString (as stored); that the app displayed it is not established. These rows are cached records, so an entry records what the cache held rather than an individual playback event; the Netflix - Playback Bookmarks artifact carries the stored positions and their times. No timestamp is stored on the row itself. The same entry is cached by more than one section and more than one file, so rows identical across every reported field are collapsed to one and the Cache Entries Holding This Row column gives the number that held it. No sample_data is recorded for this artifact; the samples it was tested on are not named here, so figures in these notes cannot be tied to a corpus key. This header correction preserves the existing _blank rendering: missing or JSON null displayString becomes an empty string; other decoded native values are not changed. Existing grouping uses the first five native fields, excludes the source path, counts matching occurrences and keeps the first source path; native equality can group zero and False together. No per-occurrence or cross-container source association repair is included. Original artifact contribution/research attribution: @mattiaepi (Mattia Epifani), Claude. Historical sample statements above remain recorded and were not revalidated by this header correction.",
         "paths": ('*/Library/gqlData/*gql*.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "player-play",
     },
     "netflix_titles": {
         "name": "Netflix - Titles With An Interaction Signal",
         "description": "Titles the Netflix app cached for which the same extraction also holds a "
                        "stored playback position or a Continue Watching entry, with the kind of "
-                       "record named on each row. A third kind, cached stream data, is coded but "
-                       "is not reached, because the artifact's paths do not include "
-                       "Library/Caches/br/ch"
-                       ".",
+                       "record named on each row.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "The GraphQL cache holds title records the app fetched; a cached title record is "
                  "not by itself evidence of a choice by a person, so the raw catalogue is not "
                  "reported. A title appears here only when the same extraction also carries a "
                  "stored playback position for it or a Continue Watching entry, and the "
-                 "Interaction Signal column names which. The code also tests for cached stream "
-                 "data under the video id, but the artifact's declared paths match only "
-                 "Library/gqlData, so that test is given no stream files and no row is reported on "
-                 "that basis. The artifact name and the column say 'interaction signal'; a record "
+                 "Interaction Signal column names which. Cached stream data under "
+                 "Library/Caches/br/ch is not read by this artifact and is not used as a basis "
+                 "for a row; the Netflix - Cached Stream Data artifact reports it. The artifact name and the column say 'interaction signal'; a record "
                  "of either kind is what the cache held and does not establish that a person "
                  "interacted with the title. The run log records how many cached title records "
                  "were read and how many carried a signal. Even with a signal, presence does not "
@@ -138,7 +134,7 @@ __artifacts_v2__ = {
                  "sample_data is recorded for this artifact; the samples it was tested on are not "
                  "named here, so figures in these notes cannot be tied to a corpus key.",
         "paths": ('*/Library/gqlData/*gql*.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "movie",
     },
     "netflix_log_events": {
@@ -150,7 +146,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Rows of logblobs_table in Documents/brl-dedicated/brl.sqlite. The entry_data "
                  "blob is encrypted; on the samples tested the blob is a 16 byte IV, one byte "
                  "giving the count of trailing zero pad bytes, then AES-128-CBC ciphertext, and "
@@ -184,7 +180,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Rows of the store table in Documents/sqlstore/store.sqlite3. The value blob is "
                  "encrypted with the same envelope and derivation keys that the Netflix - Log "
                  "Events notes describe. The domain and value_key columns are stored in the same "
@@ -226,7 +222,7 @@ __artifacts_v2__ = {
                  "corpus key.",
         "paths": ('*/Documents/sqlstore/store.sqlite3*',
                   '*/Library/Preferences/__com.netflix.derivationkeyprovider.localPersistanceSuiteName.plist'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "lock",
     },
     "netflix_network_observations": {
@@ -238,7 +234,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Summarised from the last_observed table in Documents/sqlstore/store.sqlite3, "
                  "which is stored unencrypted. Keys take the form <metric>-<interface>[-<index>], "
                  "and the interface segment is reported as stored; values seen in the samples "
@@ -254,7 +250,7 @@ __artifacts_v2__ = {
                  "was tested on are not named here, so figures in these notes cannot be tied to a "
                  "corpus key.",
         "paths": ('*/Documents/sqlstore/store.sqlite3*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "network",
     },
     "netflix_stream_segments": {
@@ -266,7 +262,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Files under Library/Caches/br/ch/<videoId>/. The directory name is read as the "
                  "video id; how many directory names equalled a video id held under "
                  "Library/gqlData was not counted here. Each video id is given the title of the "
@@ -298,7 +294,7 @@ __artifacts_v2__ = {
                  "in these notes cannot be tied to a corpus key.",
         "paths": ('*/Library/Caches/br/ch/*',
                   '*/Library/gqlData/*gql*.db*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "file-download",
     },
     "netflix_subtitle_tracks": {
@@ -310,7 +306,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "WebVTT files under Library/Caches/br/ch/<videoId>/, identified by their "
                  "leading bytes because the file names carry no extension. The directory name "
                  "is read as the video id; how many directory names equalled a video id held under "
@@ -329,7 +325,7 @@ __artifacts_v2__ = {
                  "notes cannot be tied to a corpus key.",
         "paths": ('*/Library/Caches/br/ch/*',
                   '*/Library/gqlData/*gql*.db*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "badge-cc",
     },
     "netflix_preferences": {
@@ -342,7 +338,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Netflix",
+        "category": "Music, Video & News",
         "notes": "Read from Library/Preferences/com.netflix.Netflix.plist. Keys are reported "
                  "with their stored names so a reader can go back to the file. Date valued keys "
                  "are written as date and time text. Keys named Message-myProfile-<guid>, "
@@ -357,7 +353,7 @@ __artifacts_v2__ = {
                  "was tested on are not named here, so figures in these notes cannot be tied to a "
                  "corpus key.",
         "paths": ('*/Library/Preferences/com.netflix.Netflix.plist',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "settings",
     },
 }
@@ -980,18 +976,11 @@ def netflix_titles(context):
 
     The GraphQL cache holds whatever the service composed onto a page, so the raw
     catalogue is mostly not evidence of user interest. Only titles carrying a stored
-    playback position, a Continue Watching entry, or cached stream data are reported.
+    playback position or a Continue Watching entry are reported.
     """
     data_list, rows = [], []
     source_paths = set()
     files_found = context.get_files_found()
-
-    cached = {p for p in _files(files_found, lambda x: '/Library/Caches/br/ch/' in x)}
-    with_media = set()
-    for path in cached:
-        segs = path.replace('\\', '/').split('/Library/Caches/br/ch/', 1)[1].split('/')
-        if segs:
-            with_media.add(segs[0])
 
     total_cached = 0
     for db_path in _gql_databases(files_found):
@@ -1015,8 +1004,6 @@ def netflix_titles(context):
                 signals.append('playback position')
             if video_id in continues:
                 signals.append('continue watching')
-            if video_id in with_media:
-                signals.append('cached stream data')
             if not signals:
                 continue
             rows.append((video_id, title, entity_type, ', '.join(signals),

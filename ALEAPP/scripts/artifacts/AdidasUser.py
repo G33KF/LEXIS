@@ -4,9 +4,9 @@ __artifacts_v2__ = {
         "description": "Parses the userProperty key and value rows of the Adidas Running app's user.db into one row.",
         "author": "Fabian Nunes {fabiannunes12@gmail.com}, @AlexisBrignoni, Codex",
         "creation_date": "2023-03-24",
-        "last_update_date": "2026-10-04",
+        "last_update_date": "2026-12-08",
         "requirements": "Python 3.7 or higher",
-        "category": "Adidas-Running",
+        "category": "Health & Fitness",
         "notes": "The lastV3SessionSyncAtLocalTime column holds that key's value as stored, as text. "
                  "The key name says local time; the unit and the zone of the value are not "
                  "established, so it is not converted. The My Fitness Pal, Garmin Connect and Polar "
@@ -26,7 +26,7 @@ __artifacts_v2__ = {
 import datetime
 
 from scripts.html_safe import esc
-from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly
+from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly, sqlite_databases
 
 
 def _ms_to_utc(value):
@@ -39,8 +39,7 @@ def _ms_to_utc(value):
 def get_adidas_user(context):
     files_found = context.get_files_found()
     logfunc("Processing data for Adidas User")
-    files_found = [x for x in files_found if not str(x).endswith('-journal')]
-    source_path = str(files_found[0])
+    source_path = sqlite_databases(files_found)[0]
     db = open_sqlite_db_readonly(source_path)
     cursor = db.cursor()
     cursor.execute('''
@@ -88,7 +87,7 @@ def get_adidas_user(context):
     # fetch it and disclose the examination to the service. Report the URL as
     # escaped text instead; the evidence is preserved, nothing is fetched.
     image_html = esc(image) if image else ''
-    data_list = [(user_id, name, height, weight, country, gender, email, created_at, image_html, my_fitness_pal, garmin_connect, polar, last_sync)]
+    data_list = [(created_at, last_sync, user_id, name, height, weight, country, gender, email, image_html, my_fitness_pal, garmin_connect, polar)]
 
-    data_headers = ('ID', 'Name', 'Height', 'Weight', 'Country', 'Gender', 'Email', ('Created At', 'datetime'), 'Image', 'My Fitness Pal', 'Garmin Connect', 'Polar', 'lastV3SessionSyncAtLocalTime')
+    data_headers = (('Created At', 'datetime'), 'lastV3SessionSyncAtLocalTime', 'ID', 'Name', 'Height', 'Weight', 'Country', 'Gender', 'Email', 'Image', 'My Fitness Pal', 'Garmin Connect', 'Polar')
     return data_headers, data_list, source_path

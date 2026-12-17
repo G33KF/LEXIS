@@ -8,7 +8,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-20",
         "last_update_date": "2026-10-07",
         "requirements": "none",
-        "category": "Fitbit",
+        "category": "Health & Fitness",
         "notes": "One row per recorded point. Each point is joined to its session through the location "
                  "group the record names, so a point linked to a session carries the name and start time "
                  "of that session, and both are blank for a point that is not. The timestamp is stored as "
@@ -46,7 +46,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-20",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Fitbit",
+        "category": "Health & Fitness",
         "notes": "One row per logged session. Start Time uses the same eight byte big endian double "
                  "of seconds since the 2001 Apple epoch as the location points. Last Modified is "
                  "read as a plain number of seconds since the same epoch; these notes record no "
@@ -80,12 +80,18 @@ __artifacts_v2__ = {
                        "time and value of each.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude, Codex",
         "creation_date": "2026-08-20",
-        "last_update_date": "2026-10-04",
+        "last_update_date": "2026-12-15",
         "requirements": "none",
-        "category": "Fitbit",
+        "category": "Health & Fitness",
         "notes": "One row per sample. Unlike the location and session times in the same database, "
-                 "these are stored as ISO text and are reported verbatim in a text column, "
-                 "without assigning UTC to a reading with no zone. Resolution is the "
+                 "these are stored as ISO text with no zone; ZDATETIME (as stored) keeps that "
+                 "text and Timestamp reads it as UTC. The zone is measured, not sourced: on "
+                 "iphone11_ios17 the samples that fall inside the "
+                 "7 exercise sessions of the same week, whose start times are stored in UTC, have "
+                 "a median of 113 beats and 25.8 samples a minute when the text is read as UTC, "
+                 "and a median of 90 or less and 11.7 samples a minute or fewer at every other "
+                 "whole-hour offset from -12 to +12. Text that does not parse leaves "
+                 "Timestamp blank. Resolution is the "
                  "value the record carries and is reported as stored. A sample carries no "
                  "coordinates, and which device produced it is not recorded in the columns read "
                  "here. On the iOS 17.3 image (iphone11_ios17) the samples were dense, 56,282 of "
@@ -113,7 +119,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-20",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Fitbit",
+        "category": "Health & Fitness",
         "notes": "One row per row of ZFBACTIVITYSTAT2. Day is read as the eight byte form the "
                  "session start times use, or as a plain number of seconds since the 2001 Apple "
                  "epoch when it is not in that form, and is shown as UTC; whether the stored value "
@@ -182,6 +188,22 @@ def _from_cocoa(seconds):
 
 
 
+
+
+def _naive_iso_as_utc(value):
+    '''ZMANAGEDHEARTRATE.ZDATETIME text (no zone) read as UTC, or '' when it does not parse.
+
+    The zone is measured against the UTC exercise session times; see the artifact notes.
+    '''
+    if not isinstance(value, str):
+        return ''
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return ''
+    if parsed.tzinfo is not None:
+        return parsed.astimezone(timezone.utc)
+    return parsed.replace(tzinfo=timezone.utc)
 
 
 def _text(value):
@@ -316,13 +338,14 @@ def fitbit_ios_heart_rate(context):
         for stamp, value, resolution, identifier in _rows(
                 source_path,
                 'SELECT ZDATETIME, ZVALUE, ZRESOLUTION, ZID FROM ZMANAGEDHEARTRATE'):
-            data_list.append((_text(stamp), _text(value),
+            data_list.append((_naive_iso_as_utc(stamp), _text(stamp), _text(value),
                               _text(resolution), _text(identifier)))
 
-    data_list.sort(key=lambda r: str(r[0]), reverse=True)
+    data_list.sort(key=lambda r: r[1], reverse=True)
 
     data_headers = (
-        'Timestamp (as stored)', 'Heart Rate', 'Resolution (as stored)', 'Record ID',
+        ('Timestamp', 'datetime'), 'ZDATETIME (as stored)', 'Heart Rate',
+        'Resolution (as stored)', 'Record ID',
     )
     return data_headers, data_list, '\n'.join(sources)
 

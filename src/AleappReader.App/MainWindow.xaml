@@ -14,73 +14,104 @@
     </Window.InputBindings>
 
     <DockPanel>
+        <!-- Menu by function (Task 65); the toolbar under it keeps only what is used most -->
+        <Menu DockPanel.Dock="Top" Background="{StaticResource ChromeBrush}" Padding="4,1">
+            <Menu.Resources>
+                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}"><Setter Property="Foreground" Value="{StaticResource TextBrush}"/></Style>
+                <Style x:Key="Top" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}"><Setter Property="Foreground" Value="{StaticResource ChromeTextBrush}"/></Style>
+                <Style x:Key="Soon" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                    <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                    <Setter Property="IsEnabled" Value="False"/>
+                    <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+                    <Setter Property="ToolTip" Value="{local:T 'In development: not available yet'}"/>
+                </Style>
+            </Menu.Resources>
+            <MenuItem Header="{local:T '_File'}" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'Open LEAPP folder…'}" Command="{Binding OpenCaseCommand}" InputGestureText="Ctrl+O" ToolTip="{local:T 'Open a report folder (Ctrl+O)'}"/>
+                <MenuItem Header="{local:T 'Open LEXIS file…'}" Command="{Binding OpenCaseFileCommand}" ToolTip="{local:T 'Open a LEXIS case (.lexiscase), a case archive or portable case (.zip), or a _lava_data.lava file'}"/>
+                <MenuItem Header="{local:T 'Recent'}" ItemsSource="{Binding RecentCases}">
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            <Setter Property="Header" Value="{Binding}"/>
+                            <!-- a TextBlock: a path's "_" is not read as an access key -->
+                            <Setter Property="HeaderTemplate"><Setter.Value><DataTemplate><TextBlock Text="{Binding}"/></DataTemplate></Setter.Value></Setter>
+                            <Setter Property="Command" Value="{Binding DataContext.OpenRecentCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                            <Setter Property="CommandParameter" Value="{Binding}"/>
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="{local:T 'Close case'}" Command="{Binding CloseCaseCommand}" ToolTip="{local:T 'Close the open case'}"/>
+                <Separator/>
+                <MenuItem Header="{local:T 'Exit'}" Click="Exit_Click"/>
+            </MenuItem>
+            <MenuItem Header="{local:T '_Analyze'}" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'New extraction…'}" Command="{Binding NewExtractionCommand}" ToolTip="{local:T 'Run ALEAPP (Android) or iLEAPP (iPhone) on an extraction'}"/>
+            </MenuItem>
+            <MenuItem Header="{local:T '_Report'}" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'Portable case…'}" Command="{Binding PortableCaseCommand}" ToolTip="{local:T 'Create a single zip with the case and this reader'}"/>
+                <MenuItem Header="{local:T 'Export Data…'}" Style="{StaticResource Soon}"/>
+                <MenuItem Header="{local:T 'Export history'}" Command="{Binding ShowExportsCommand}" ToolTip="{local:T 'Where this session exported data to: every export, when, from which device, to which file or folder'}"/>
+            </MenuItem>
+            <MenuItem Header="{local:T '_Verify'}" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'Verify this report'}" Style="{StaticResource Soon}"/>
+                <MenuItem Header="{local:T 'Verify package or portable case…'}" Command="{Binding VerifyPackageCommand}" ToolTip="{local:T 'Check a portable case zip against its SHA256SUMS.txt and signature, without opening it'}"/>
+            </MenuItem>
+            <MenuItem Header="{local:T '_Case'}" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'Case manager…'}" Command="{Binding InvestigationCaseCommand}" ToolTip="{local:T 'Create an investigation case from the report open, or edit the selected one (its devices, their names and order)'}"/>
+                <MenuItem Header="{local:T 'New case'}" Command="{Binding NewInvestigationCaseCommand}" ToolTip="{local:T 'A new investigation case, beside the ones open (Open file opens one more)'}"/>
+                <Separator/>
+                <MenuItem Header="{local:T 'Export analysis state…'}" Command="{Binding ExportAnalysisStateCommand}" ToolTip="{local:T 'Save the selected device tags and notes to a .lexisstate file, to load them onto a new parsing of the same extraction'}"/>
+                <MenuItem Header="{local:T 'Import analysis state…'}" Command="{Binding ImportAnalysisStateCommand}" ToolTip="{local:T 'Load a .lexisstate file onto this parsing: tags and notes matched by hash, added without replacing any'}"/>
+            </MenuItem>
+            <MenuItem Header="{local:T '_Tools'}" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'Plugins'}" Style="{StaticResource Soon}"/>
+                <MenuItem Header="{local:T 'LE plugins…'}" Click="Plugins_Click" ToolTip="{local:T 'Reserved modules (LE)'}"/>
+                <MenuItem Header="{local:T 'Offline maps…'}" Click="OfflineMaps_Click"/>
+                <MenuItem Header="{local:T 'Settings…'}" Click="Settings_Click" ToolTip="{local:T 'Settings: tags and their shortcuts'}"/>
+            </MenuItem>
+            <MenuItem Header="{local:T 'AI ana_lysis'}" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'Device AI analysis…'}" Command="{Binding AnalyzeWithAiCommand}" IsEnabled="{Binding Enabled, Source={x:Static local:AiState.Instance}}" ToolTipService.ShowOnDisabled="True"
+                          ToolTip="{local:T 'AI on the current device: thematic review of every chat, image classification, transcription, Claude CLI. Off until set up in AI settings'}"/>
+                <MenuItem Header="{local:T 'Unparsed data analysis'}" Command="{Binding OpenUnparsedCommand}" ToolTipService.ShowOnDisabled="True" ToolTip="{local:T 'The stores no parser read on the selected device, and the AI parsing of them'}"/>
+                <Separator/>
+                <MenuItem Header="{local:T 'AI settings…'}" Command="{Binding OpenAiSettingsCommand}" ToolTip="{local:T 'AI settings: model servers, models, Claude CLI, review themes'}"/>
+            </MenuItem>
+            <MenuItem Header="?" Style="{StaticResource Top}">
+                <MenuItem Header="{local:T 'About LEXIS'}" Command="{Binding AboutCommand}"/>
+            </MenuItem>
+        </Menu>
         <!-- Toolbar -->
         <Border DockPanel.Dock="Top" Background="{StaticResource ChromeBrush}" Padding="6,5"><ScrollViewer Style="{StaticResource HeaderScroll}">
             <local:HeaderPanel>
                 <WrapPanel Orientation="Horizontal">
-                    <TextBlock Text="&#xE7C3;" Style="{StaticResource Icon}" Foreground="#7FB8FF" FontSize="20" Margin="4,0,6,0"/>
+                    <TextBlock Text="&#xE7C3;" Style="{StaticResource Icon}" Foreground="{StaticResource ChromeAccentBrush}" FontSize="20" Margin="4,0,6,0"/>
                     <StackPanel VerticalAlignment="Center" Margin="0,0,14,0">
-                        <TextBlock Text="LEXIS" Foreground="White" FontSize="15" FontWeight="SemiBold" LineHeight="16" LineStackingStrategy="BlockLineHeight"/>
-                        <TextBlock Text="LEAPP READER" Foreground="#7FB8FF" FontSize="8.5" FontWeight="SemiBold"/>
+                        <TextBlock Text="LEXIS" Foreground="{StaticResource ChromeTextBrush}" FontSize="15" FontWeight="SemiBold" LineHeight="16" LineStackingStrategy="BlockLineHeight"/>
+                        <TextBlock Text="LEAPP READER" Foreground="{StaticResource ChromeAccentBrush}" FontSize="8.5" FontWeight="SemiBold"/>
                     </StackPanel>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenCaseCommand}" ToolTip="Open a report folder (Ctrl+O)">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text=" Open folder"/></StackPanel>
+                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenCaseCommand}" ToolTip="{local:T 'Open a report folder (Ctrl+O)'}">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE838;"/><TextBlock Text="{local:T ' Open folder'}"/></StackPanel>
                     </Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenCaseFileCommand}" ToolTip="Open a _lava_data.lava file or a portable case zip">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;"/><TextBlock Text=" Open file"/></StackPanel>
-                    </Button>
-                    <Menu Background="Transparent" VerticalAlignment="Center">
-                        <MenuItem Header="Recent" Foreground="White" ItemsSource="{Binding RecentCases}">
-                            <MenuItem.ItemContainerStyle>
-                                <Style TargetType="MenuItem">
-                                    <Setter Property="Foreground" Value="Black"/>
-                                    <Setter Property="Header" Value="{Binding}"/>
-                                    <Setter Property="Command" Value="{Binding DataContext.OpenRecentCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
-                                    <Setter Property="CommandParameter" Value="{Binding}"/>
-                                </Style>
-                            </MenuItem.ItemContainerStyle>
-                        </MenuItem>
-                    </Menu>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding CloseCaseCommand}" ToolTip="Close the open case">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE711;"/><TextBlock Text=" Close case"/></StackPanel>
-                    </Button>
-                    <Rectangle Width="1" Fill="{StaticResource ChromeLightBrush}" Margin="8,2"/>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewExtractionCommand}" ToolTip="Run ALEAPP (Android) or iLEAPP (iPhone) on an extraction">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE768;"/><TextBlock Text=" Analyze new extraction"/></StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding PortableCaseCommand}" ToolTip="Create a single zip with the case and this reader">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7B8;"/><TextBlock Text=" Portable case"/></StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding VerifyPackageCommand}" ToolTip="Check a portable case zip against its SHA256SUMS.txt and signature, without opening it">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE9D5;"/><TextBlock Text=" Verify package"/></StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding ShowExportsCommand}" ToolTip="Where this session exported data to: every export, when, from which device, to which file or folder">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE81C;"/><TextBlock Text=" Exports"/></StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding InvestigationCaseCommand}" ToolTip="Create an investigation case from the report open, or edit the selected one (its devices, their names and order)">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8EA;"/><TextBlock Text=" Investigation case"/></StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewInvestigationCaseCommand}" ToolTip="A new investigation case, beside the ones open (Open file opens one more)">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE710;"/>
+                    <Button Style="{StaticResource ToolButton}" Command="{Binding NewExtractionCommand}" ToolTip="{local:T 'Run ALEAPP (Android) or iLEAPP (iPhone) on an extraction'}">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE768;"/><TextBlock Text="{local:T ' Analyze new extraction'}"/></StackPanel>
                     </Button>
                     <Border IsEnabled="{Binding Enabled, Source={x:Static local:AiState.Instance}}">
                     <Button Style="{StaticResource ToolButton}" Command="{Binding AnalyzeWithAiCommand}" ToolTipService.ShowOnDisabled="True"
-                            ToolTip="AI on the current device: thematic review of every chat, image classification, transcription, Claude CLI. Off until set up in AI settings">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE945;"/><TextBlock Text=" AI analysis"/></StackPanel>
+                            ToolTip="{local:T 'AI on the current device: thematic review of every chat, image classification, transcription, Claude CLI. Off until set up in AI settings'}">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE945;"/><TextBlock Text="{local:T ' AI analysis'}"/></StackPanel>
                     </Button>
                     </Border>
                 </WrapPanel>
                 <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="8,0">
-                    <TextBlock Text="Time zone" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource MutedBrush}"/>
-                    <ComboBox Width="170" ToolTip="Display time zone for every date. Stored values are not changed" ItemsSource="{Binding Zones}" SelectedItem="{Binding Zone}" DisplayMemberPath="DisplayName" VerticalAlignment="Center"/>
+                    <TextBlock Text="{local:T 'Time zone'}" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource ChromeMutedBrush}"/>
+                    <ComboBox Width="170" ToolTip="{local:T 'Display time zone for every date. Stored values are not changed'}" ItemsSource="{Binding Zones}" SelectedItem="{Binding Zone}" DisplayMemberPath="DisplayName" VerticalAlignment="Center"/>
                     <TextBox x:Name="SearchInput" Width="190" Margin="10,0,0,0" Style="{StaticResource SearchBox}" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                             ToolTip="Search every artifact (Enter): a b (both), a | b (either), -a (not), &quot;exact phrase&quot;, /regex/. Ctrl+F: the open view's filter, or this box" IsEnabled="{Binding HasCase}">
+                             ToolTip="{local:T 'Search every artifact (Enter): a b (both), a | b (either), -a (not), &quot;exact phrase&quot;, /regex/. Ctrl+F: the open view\'s filter, or this box'}" IsEnabled="{Binding HasCase}">
                         <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding SearchCommand}"/></TextBox.InputBindings>
                     </TextBox>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding SearchCommand}" ToolTip="Search every artifact"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;"/></Button>
-                    <Button Style="{StaticResource ToolButton}" Click="Settings_Click" ToolTip="Settings: tags and their shortcuts"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;"/></Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding OpenAiSettingsCommand}" ToolTip="AI settings: model servers, models, Claude CLI, review themes"><TextBlock Style="{StaticResource Icon}" Text="&#xE945;"/></Button>
-                    <Button Style="{StaticResource ToolButton}" Command="{Binding AboutCommand}" ToolTip="About LEXIS"><TextBlock Style="{StaticResource Icon}" Text="&#xE946;"/></Button>
+                    <Button Style="{StaticResource ToolButton}" Command="{Binding SearchCommand}" ToolTip="{local:T 'Search every artifact'}"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;"/></Button>
+                    <Button Style="{StaticResource ToolButton}" Click="Settings_Click" ToolTip="{local:T 'Settings: tags and their shortcuts'}"><TextBlock Style="{StaticResource Icon}" Text="&#xE713;"/></Button>
                 </WrapPanel>
             </local:HeaderPanel>
         </ScrollViewer></Border>
@@ -93,9 +124,11 @@
         <!-- Status bar -->
         <Border DockPanel.Dock="Bottom" Background="{StaticResource ChromeBrush}" Padding="8,3">
             <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Stop'}" Command="{Binding StopAnalysisCommand}"
+                        Visibility="{Binding Analysing, Converter={StaticResource Vis}}" Margin="6,0" Padding="6,0"/>
                 <ProgressBar DockPanel.Dock="Right" Width="120" Height="10" IsIndeterminate="{Binding Busy}"
                              Visibility="{Binding Busy, Converter={StaticResource Vis}}"/>
-                <TextBlock Text="{Binding Status}" Foreground="#C9D3E0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
+                <TextBlock Text="{Binding Status}" Foreground="{StaticResource ChromeMutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Status}"/>
             </DockPanel>
         </Border>
 
@@ -112,7 +145,7 @@
             <!-- Collapse / reopen the navigation tree -->
             <Border Grid.Column="0" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
                 <Button x:Name="TreeToggle" VerticalAlignment="Top" Margin="0,4" Padding="4,6" Background="Transparent" BorderThickness="0"
-                        Cursor="Hand" Click="TreeToggle_Click" ToolTip="Hide the navigation panel" AutomationProperties.Name="Toggle navigation panel">
+                        Cursor="Hand" Click="TreeToggle_Click" ToolTip="{local:T 'Hide the navigation panel'}" AutomationProperties.Name="{local:T 'Toggle navigation panel'}">
                     <TextBlock x:Name="TreeToggleGlyph" Style="{StaticResource Icon}" Text="&#xE76B;" FontSize="11"/>
                 </Button>
             </Border>
@@ -120,16 +153,18 @@
             <!-- Navigation tree -->
             <!-- No sideways scrolling: the panel keeps the width it is given and a long title trims instead of
                  widening the rows, which the default item template (header in an Auto column) would let it do. -->
-            <TreeView x:Name="Tree" Grid.Column="1" ItemsSource="{Binding Nodes}" BorderThickness="0" Background="White"
+            <TreeView x:Name="Tree" Grid.Column="1" ItemsSource="{Binding Nodes}" BorderThickness="0" Background="{StaticResource SurfaceBrush}"
                       SelectedItemChanged="Tree_SelectedItemChanged" Padding="2,4" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       AllowDrop="True" ContextMenuOpening="Tree_ContextMenuOpening" PreviewMouseLeftButtonDown="Tree_PreviewMouseLeftButtonDown"
                       PreviewMouseMove="Tree_PreviewMouseMove" DragOver="Tree_DragOver" Drop="Tree_Drop">
                 <TreeView.ContextMenu><ContextMenu/></TreeView.ContextMenu>
                 <TreeView.ItemContainerStyle>
-                    <Style TargetType="TreeViewItem">
+                    <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
                         <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
                         <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}"/>
                         <Setter Property="Padding" Value="1,2"/>
+                        <!-- Modern (Fluent) puts 2 px between items, where a click reaches no row (Task 150) -->
+                        <Setter Property="Margin" Value="0"/>
                         <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
                         <Setter Property="Template">
                             <Setter.Value>
@@ -140,7 +175,8 @@
                                                 <ColumnDefinition Width="16"/>
                                                 <ColumnDefinition Width="*"/>
                                             </Grid.ColumnDefinitions>
-                                            <ToggleButton x:Name="Expander" Focusable="False" ClickMode="Press"
+                                            <!-- the whole column takes the click: Fluent's ToggleButton style would shrink it to the 8 px glyph (Task 150) -->
+                                            <ToggleButton x:Name="Expander" Focusable="False" ClickMode="Press" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                                                           IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}">
                                                 <ToggleButton.Template>
                                                     <ControlTemplate TargetType="ToggleButton">
@@ -185,7 +221,7 @@
                     <HierarchicalDataTemplate DataType="{x:Type vm:NodeViewModel}" ItemsSource="{Binding Children}">
                         <DockPanel x:Name="row" LastChildFill="True">
                             <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" Foreground="{StaticResource AccentBrush}" Width="20" FontSize="13"/>
-                            <Border DockPanel.Dock="Right" Background="#EEF2F7" CornerRadius="8" Padding="6,0" Margin="6,0,0,0"
+                            <Border DockPanel.Dock="Right" Background="{StaticResource ChipBrush}" CornerRadius="8" Padding="6,0" Margin="6,0,0,0"
                                     Visibility="{Binding CountText, Converter={StaticResource Vis}}">
                                 <TextBlock Text="{Binding CountText}" FontSize="11" Foreground="{StaticResource MutedBrush}"/>
                             </Border>
@@ -193,7 +229,11 @@
                                     Visibility="{Binding Color, Converter={StaticResource Vis}}"/>
                             <Image DataContext="{Binding Device}" Style="{StaticResource PlatformIcon}" Margin="0,0,5,0"
                                    Visibility="{Binding Converter={StaticResource Vis}}"/>
-                            <TextBlock x:Name="title" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"/>
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding LockGlyph}" Foreground="{Binding LockBrush}"
+                                       FontFamily="{StaticResource IconFont}" FontSize="12" Margin="4,0,0,0" LayoutTransform="{DynamicResource IconScale}" VerticalAlignment="Center"
+                                       Visibility="{Binding IsVault, Converter={StaticResource Vis}}"
+                                       ToolTip="{local:T 'Encrypted vault'}"/>
+                            <TextBlock x:Name="title" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Tip}"/>
                         </DockPanel>
                         <HierarchicalDataTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsEmpty}" Value="True">
@@ -219,13 +259,13 @@
                             <Setter Property="ContextMenu">
                                 <Setter.Value>
                                     <ContextMenu>
-                                        <MenuItem Header="Close" InputGestureText="Ctrl+W" IsEnabled="{Binding PlacementTarget.DataContext.CanClose, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                        <MenuItem Header="{local:T 'Close'}" InputGestureText="Ctrl+W" IsEnabled="{Binding PlacementTarget.DataContext.CanClose, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   Command="{Binding PlacementTarget.Tag.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
-                                        <MenuItem Header="Close others"
+                                        <MenuItem Header="{local:T 'Close others'}"
                                                   Command="{Binding PlacementTarget.Tag.CloseOtherTabsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
-                                        <MenuItem Header="Close all"
+                                        <MenuItem Header="{local:T 'Close all'}"
                                                   Command="{Binding PlacementTarget.Tag.CloseOtherTabsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
                                     </ContextMenu>
                                 </Setter.Value>
@@ -243,7 +283,7 @@
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="12" Margin="0,0,5,0" Foreground="{StaticResource AccentBrush}"/>
                                 <TextBlock Text="{Binding Header}" MaxWidth="220" TextTrimming="CharacterEllipsis" ToolTip="{Binding Header}" VerticalAlignment="Center"/>
-                                <Button Background="Transparent" BorderThickness="0" Padding="3,1" Margin="6,0,0,0" Cursor="Hand" ToolTip="Close"
+                                <Button Background="Transparent" BorderThickness="0" Padding="3,1" Margin="6,0,0,0" Cursor="Hand" ToolTip="{local:T 'Close'}"
                                         Visibility="{Binding CanClose, Converter={StaticResource Vis}}" CommandParameter="{Binding}"
                                         Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=TabControl}}">
                                     <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="9"/>
@@ -272,41 +312,52 @@
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                             Visibility="{Binding HasCase, Converter={StaticResource Vis}, ConverterParameter=invert}">
                     <TextBlock Text="&#xE838;" Style="{StaticResource Icon}" FontSize="56" Foreground="{StaticResource BorderBrush}" HorizontalAlignment="Center"/>
-                    <TextBlock Text="No case open" FontSize="18" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" Margin="0,10"/>
+                    <TextBlock Text="{local:T 'No case open'}" FontSize="18" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" Margin="0,10"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource AccentButton}" Content="Open ALEAPP / iLEAPP report…" Command="{Binding OpenCaseCommand}"/>
-                        <Button Style="{StaticResource FlatButton}" Content="Run new extraction…" Command="{Binding NewExtractionCommand}"/>
+                        <Button Style="{StaticResource AccentButton}" Content="{local:T 'Open ALEAPP / iLEAPP report…'}" Command="{Binding OpenCaseCommand}"/>
+                        <Button Style="{StaticResource FlatButton}" Content="{local:T 'Run new extraction…'}" Command="{Binding NewExtractionCommand}"/>
                     </StackPanel>
                 </StackPanel>
             </Grid>
             <GridSplitter Grid.Column="4" Width="4" HorizontalAlignment="Stretch" Background="{StaticResource BorderBrush}"/>
 
             <!-- Details pane -->
-            <DockPanel Grid.Column="5" Background="White" DataContext="{Binding Details}">
+            <DockPanel Grid.Column="5" Background="{StaticResource SurfaceBrush}" DataContext="{Binding Details}">
                 <Border DockPanel.Dock="Top" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="10,8"
                         Visibility="{Binding Title, Converter={StaticResource Vis}}">
+                <DockPanel>
+                <!-- the chat, person or contact shown: its picture, else its initials, as the chat list draws it -->
+                <Grid DockPanel.Dock="Left" Width="48" Height="48" Margin="0,0,10,0" VerticalAlignment="Top" ToolTip="{Binding Avatar.Name}"
+                      Visibility="{Binding AvatarText, Converter={StaticResource Vis}}">
+                    <Ellipse Fill="{StaticResource AccentBrush}" Opacity="0.25"/>
+                    <TextBlock Text="{Binding AvatarText}" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="17" FontWeight="SemiBold"/>
+                    <Ellipse Visibility="{Binding Avatar, Converter={StaticResource Vis}}">
+                        <Ellipse.Fill><ImageBrush ImageSource="{Binding Avatar, Converter={StaticResource MediaImage}, ConverterParameter=96}" Stretch="UniformToFill"/></Ellipse.Fill>
+                    </Ellipse>
+                </Grid>
                 <StackPanel>
-                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource ChromeBrush}"/>
+                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"/>
                     <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
                     <Button Style="{StaticResource FlatButton}" HorizontalAlignment="Left" Margin="0,6,0,0" Command="{Binding OpenSourceCommand}"
-                            Visibility="{Binding Source, Converter={StaticResource Vis}}" ToolTip="Open the record in its artifact table">
-                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;"/><TextBlock Text=" Open record in its table"/></StackPanel>
+                            Visibility="{Binding Source, Converter={StaticResource Vis}}" ToolTip="{local:T 'Open the record in its artifact table'}">
+                        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;"/><TextBlock Text="{local:T ' Open record in its table'}"/></StackPanel>
                     </Button>
                     <WrapPanel Margin="0,4,0,0" Visibility="{Binding HasSources, Converter={StaticResource Vis}}">
                         <Button Style="{StaticResource FlatButton}" Command="{Binding ExportSourcesCommand}"
-                                ToolTip="Save verified copies of the source file(s) from the extraction, with -wal/-shm, SHA256SUMS.txt and PROVENANCE.txt">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xEDE1;"/><TextBlock Text=" Export data source…"/></StackPanel>
+                                ToolTip="{local:T 'Save verified copies of the source file(s) from the extraction, with -wal/-shm, SHA256SUMS.txt and PROVENANCE.txt'}">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xEDE1;"/><TextBlock Text="{local:T ' Export data source…'}"/></StackPanel>
                         </Button>
                         <Button Style="{StaticResource FlatButton}" Command="{Binding OpenSourceCopyCommand}"
-                                ToolTip="Open a temporary verified copy of the source file with its default app; the evidence is never opened">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text=" Open source copy"/></StackPanel>
+                                ToolTip="{local:T 'Open a temporary verified copy of the source file with its default app; the evidence is never opened'}">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/><TextBlock Text="{local:T ' Open source copy'}"/></StackPanel>
                         </Button>
                         <Button Style="{StaticResource FlatButton}" Command="{Binding ShowInFilesCommand}"
-                                ToolTip="Show the source file in its folder of the Extraction Files view (read-only)">
-                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B7;"/><TextBlock Text=" Show in file system"/></StackPanel>
+                                ToolTip="{local:T 'Show the source file in its folder of the Extraction Files view (read-only)'}">
+                            <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE8B7;"/><TextBlock Text="{local:T ' Show in file system'}"/></StackPanel>
                         </Button>
                     </WrapPanel>
                 </StackPanel>
+                </DockPanel>
                 </Border>
                 <!-- Tag / note -->
                 <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="10,8"
@@ -314,20 +365,20 @@
                     <StackPanel>
                         <DockPanel>
                             <TextBlock Text="&#xE8EC;" Style="{StaticResource Icon}" Foreground="{StaticResource TagBrush}" Margin="0,0,6,0"/>
-                            <TextBlock Text="Tagged" FontWeight="SemiBold" Foreground="{StaticResource TagTextBrush}" DockPanel.Dock="Right"
+                            <TextBlock Text="{local:T 'Tagged'}" FontWeight="SemiBold" Foreground="{StaticResource TagTextBrush}" DockPanel.Dock="Right"
                                        Visibility="{Binding IsTagged, Converter={StaticResource Vis}}"/>
                             <ComboBox IsEditable="True" ItemsSource="{Binding TagChoices}" Text="{Binding Tag, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0"/>
                         </DockPanel>
                         <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" Height="54" Margin="0,6"
-                                 VerticalScrollBarVisibility="Auto" ToolTip="Examiner note"/>
+                                 VerticalScrollBarVisibility="Auto" ToolTip="{local:T 'Examiner note'}"/>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                            <Button Style="{StaticResource FlatButton}" Content="Remove tag" Command="{Binding RemoveTagCommand}"
+                            <Button Style="{StaticResource FlatButton}" Content="{local:T 'Remove tag'}" Command="{Binding RemoveTagCommand}"
                                     Visibility="{Binding IsTagged, Converter={StaticResource Vis}}"/>
-                            <Button Style="{StaticResource AccentButton}" Content="Save tag" Command="{Binding SaveTagCommand}"/>
+                            <Button Style="{StaticResource AccentButton}" Content="{local:T 'Save tag'}" Command="{Binding SaveTagCommand}"/>
                         </StackPanel>
                     </StackPanel>
                 </Border>
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource EmptyText}" Margin="10,40" TextWrapping="Wrap" Text="Select a record to see its details"
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource EmptyText}" Margin="10,40" TextWrapping="Wrap" Text="{local:T 'Select a record to see its details'}"
                            Visibility="{Binding Title, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
                 <!-- the details, and under them the Extraction Files viewer when it is placed there -->
                 <Grid>

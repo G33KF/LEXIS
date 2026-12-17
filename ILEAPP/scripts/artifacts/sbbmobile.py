@@ -6,14 +6,14 @@ __artifacts_v2__ = {
         "creation_date": "2026-03-18",
         "last_update_date": '2026-10-04',
         "requirements": "none",
-        "category": "Travel",
+        "category": "Travel & Vehicles",
         "notes": (
             "ZTIMESTAMP, ZLAT and ZLON are reported as stored without unit or epoch conversion. "
             "Neither unit is sourced or measured here, and no tested image is recorded for this "
             "artifact."
         ),
         "paths": ('*/mobile/Containers/Data/Application/*/Documents/ch.sbb.coredata.searchhistory.sqlite*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "search"
     },
     "sbb_easyride_trips": {
@@ -23,7 +23,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-03-23",
         "last_update_date": '2026-10-04',
         "requirements": "none",
-        "category": "Travel",
+        "category": "Travel & Vehicles",
         "notes": (
             "Rows are built by this artifact, not stored. A ZLOGENTRY message containing "
             "'EasyRide slider on the right, starting check-in process' or 'Fairtiq state update: "
@@ -36,7 +36,7 @@ __artifacts_v2__ = {
             "is reported as stored; its epoch and unit are not established. No tested image is recorded for this artifact."
         ),
         "paths": ('*/mobile/Containers/Data/Application/*/Documents/ch.sbb.coredata.logs.sqlite*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "map"
     },
     "sbb_purchased_tickets": {
@@ -49,21 +49,20 @@ __artifacts_v2__ = {
         "creation_date": "2026-03-24",
         "last_update_date": '2026-10-07',
         "requirements": "none",
-        "category": "Travel",
+        "category": "Travel & Vehicles",
         "notes": (
             (
             'refundState is reported directly as stored; its values do not establish whether a ticket was '
             'refunded. The previous COMPLETE-to-Refunded interpretation had no located source and is not '
             'retained. Valid from and Valid until are reported without conversion; their stored representation, '
             "epoch and unit are not established here. Purchase Time is the first value in the ticket HTML's "
-            'ticketinformationen block, taken by position; its event meaning is not independently verified. The '
-            'date-first projection changes the timeline key from Traveler to Valid from without a date '
-            'conversion. Only the first matching SbbMobile.db is selected by the existing helper. No tested iOS '
+            'ticketinformationen block, taken by position; its event meaning is not independently verified. '
+            'Only the first matching SbbMobile.db is selected by the existing helper. No tested iOS '
             'image is recorded for this artifact. Original contribution credited to jonah.osterwalder@vd.ch.'
         )
         ),
         "paths": ('*/mobile/Containers/Shared/AppGroup/*/SbbMobile.db*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "star"
     }
 }

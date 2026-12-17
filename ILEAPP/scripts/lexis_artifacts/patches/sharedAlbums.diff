@@ -1,0 +1,124 @@
+--- a/scripts/artifacts/sharedAlbums.py
++++ b/scripts/lexis_artifacts/LEXIS_SharedAlbums.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/sharedAlbums.py (ILEAPP upstream 3f3e735e) with the LEXIS changes.
++# It declares the same artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "sharedAlbums": {
+         "name": "iCloud Shared Albums",
+@@ -13,7 +15,9 @@
+                  "obj, read with get_plist_content. Subscribed is subscriptionDate, an archived date, in UTC. Owner and Owner Email are ownerFullName and ownerEmail. Relationship "
+                  "State and Family Shared are reported as stored, their meanings not established. URL is the "
+                  "stored web address, which does not show whether the album was public. Checked on a public "
+-                 "iOS 17.3 full file system image, iphone11_ios17 (5 albums); also seen on a private sample.",
++                 "iOS 17.3 full file system image, iphone11_ios17 (5 albums); also seen on a private sample. "
++                 "LEXIS: Source File is the Model.sqlite each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/MediaStream/albumshare/*/Model.sqlite*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | albumshare Model.sqlite | 5 rows"
+@@ -37,7 +41,9 @@
+                  "albumGUID. Is Mine (as stored) is isMine and State is state, both reported as stored, their "
+                  "meanings not established. An invitation is reported as stored; whether it was accepted is not "
+                  "shown. Checked on a public iOS 17.3 full file system image, iphone11_ios17 (9 members, 2 "
+-                 "invitations).",
++                 "invitations). "
++                 "LEXIS: Source File is the Model.sqlite each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/MediaStream/albumshare/*/Model.sqlite*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | albumshare Model.sqlite | 11 rows"
+@@ -62,7 +68,9 @@
+                  "get_plist_content. Media Types are the distinct mediaAssetType values of "
+                  "its assets list, as stored. The media files are not linked: no stored key tying a post to a "
+                  "file was established. Checked on a public iOS 17.3 full file system image, iphone11_ios17 (44 "
+-                 "posts).",
++                 "posts). "
++                 "LEXIS: Source File is the Model.sqlite each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/MediaStream/albumshare/*/Model.sqlite*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | albumshare Model.sqlite | 44 rows"
+@@ -85,7 +93,9 @@
+                  "no text. Post GUID is assetCollectionGUID, the Post GUID of iCloud Shared Album Posts, and "
+                  "Album GUID and Album are reached through that post. Is Like, Is Caption and Is Mine are "
+                  "reported as stored. Checked on a public iOS 17.3 full file system image, iphone11_ios17 (18 "
+-                 "rows, 3 with text).",
++                 "rows, 3 with text). "
++                 "LEXIS: Source File is the Model.sqlite each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/MediaStream/albumshare/*/Model.sqlite*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | albumshare Model.sqlite | 18 rows"
+@@ -141,7 +151,7 @@
+ @artifact_processor
+ def sharedAlbums(context):
+     data_headers = (('Subscribed', 'datetime'), 'Album GUID', 'Album', 'Owner', 'Owner Email', 'URL',
+-                    'Relationship State (as stored)', 'Family Shared (as stored)')
++                    'Relationship State (as stored)', 'Family Shared (as stored)', 'Source File')
+     data_list, sources = [], []
+     for found, held in _stores(context, 'Albums'):
+         sources.append(found)
+@@ -151,14 +161,15 @@
+             obj = _obj(row[3])
+             data_list.append((_value(obj.get('subscriptionDate')), row[0], row[1],
+                               _value(obj.get('ownerFullName')), _value(obj.get('ownerEmail')), row[2],
+-                              _value(obj.get('relationshipState')), _value(obj.get('familySharedAlbum'))))
++                              _value(obj.get('relationshipState')), _value(obj.get('familySharedAlbum')),
++                              context.get_relative_path(found)))
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 
+ @artifact_processor
+ def sharedAlbumMembers(context):
+     data_headers = (('Subscribed', 'datetime'), 'Person ID', 'Album', 'Album GUID', 'Record', 'Name', 'Email',
+-                    'Is Mine (as stored)', 'State (as stored)')
++                    'Is Mine (as stored)', 'State (as stored)', 'Source File')
+     data_list, sources = [], []
+     for found, held in _stores(context, 'AccessControls', 'Invitations'):
+         sources.append(found)
+@@ -172,14 +183,16 @@
+                 obj = _obj(row[2])
+                 data_list.append((_value(obj.get('subscriptionDate')), _value(obj.get('personID')),
+                                   albums.get(row[0]) or row[0], row[0], record, _value(obj.get('fullName')), row[1],
+-                                  _value(obj.get('isMine')), _value(obj.get('state'))))
++                                  _value(obj.get('isMine')), _value(obj.get('state')),
++                                  context.get_relative_path(found)))
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 
+ @artifact_processor
+ def sharedAlbumPosts(context):
+     data_headers = (('Batch Date', 'datetime'), ('Photo Date (as stored)', 'datetime'), 'Post GUID', 'Album',
+-                    'Album GUID', 'Name', 'Email', 'Is Mine (as stored)', 'File Name', 'Media Types (as stored)')
++                    'Album GUID', 'Name', 'Email', 'Is Mine (as stored)', 'File Name', 'Media Types (as stored)',
++                    'Source File')
+     data_list, sources = [], []
+     for found, held in _stores(context, 'AssetCollections'):
+         sources.append(found)
+@@ -194,14 +207,15 @@
+             data_list.append((_mac(row[2]), _mac(row[3]),
+                               row[0], albums.get(row[1]) or row[1], row[1], _value(obj.get('fullName')),
+                               _value(obj.get('email')), _value(obj.get('isMine')), _value(obj.get('fileName')),
+-                              ', '.join(kinds)))
++                              ', '.join(kinds), context.get_relative_path(found)))
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 
+ @artifact_processor
+ def sharedAlbumComments(context):
+     data_headers = (('Time', 'datetime'), 'Post GUID', 'Album', 'Album GUID', 'Name', 'Email', 'Comment',
+-                    'Is Like (as stored)', 'Is Caption (as stored)', 'Is Mine (as stored)')
++                    'Is Like (as stored)', 'Is Caption (as stored)', 'Is Mine (as stored)',
++                    'Source File')
+     data_list, sources = [], []
+     for found, held in _stores(context, 'Comments'):
+         sources.append(found)
+@@ -215,5 +229,5 @@
+             album = posts.get(row[1]) or ''
+             data_list.append((_mac(row[0]), row[1], albums.get(album) or album, album,
+                               _value(obj.get('fullName')), _value(obj.get('email')), _value(obj.get('content')),
+-                              _value(obj.get('isLike')), row[2], row[3]))
+-    return data_headers, data_list, '\n'.join(sources)
++                              _value(obj.get('isLike')), row[2], row[3], context.get_relative_path(found)))
++    return data_headers, data_list, '\n'.join(sources)

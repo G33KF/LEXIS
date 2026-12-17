@@ -2,18 +2,20 @@ __artifacts_v2__ = {
     "uber_account": {
         "name": "Uber - Account",
         "description": "Parses the Uber client file (name, phone, email, user id). City, client "
-                       "status time and the targetLocationSynced coordinates are added only when "
-                       "those sibling files have been copied out beside it; this artifact's own "
-                       "path pattern does not match them. What the coordinates record is not "
-                       "established.",
+                       "status time and the targetLocationSynced coordinates are read from the "
+                       "city, clientStatus and targetLocationSynced files beside it, where "
+                       "present. What the coordinates record is not established.",
         "author": "Django Faiola",
         "creation_date": "2024-05-30",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-12-07",
         "requirements": "none",
-        "category": "Uber",
+        "category": "Travel & Vehicles",
         "notes": "",
         "paths": (
             '*/Library/Application Support/PersistentStorage/BootstrapStore/RealtimeRider.StreamModelKey/client',
+            '*/Library/Application Support/PersistentStorage/BootstrapStore/RealtimeRider.StreamModelKey/city',
+            '*/Library/Application Support/PersistentStorage/BootstrapStore/RealtimeRider.StreamModelKey/clientStatus',
+            '*/Library/Application Support/PersistentStorage/BootstrapStore/RealtimeRider.StreamModelKey/targetLocationSynced',
         ),
         "output_types": "all",
         "artifact_icon": "user",
@@ -29,7 +31,7 @@ __artifacts_v2__ = {
         "creation_date": "2024-05-30",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Uber",
+        "category": "Travel & Vehicles",
         "notes": "",
         "paths": (
             '*/Library/Application Support/PersistentStorage/BootstrapStore/RealtimeRider.StreamModelKey/eyeball',
@@ -48,12 +50,12 @@ __artifacts_v2__ = {
         "creation_date": "2024-05-30",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Uber",
+        "category": "Travel & Vehicles",
         "notes": "",
         "paths": (
             '*/Library/Application Support/PersistentStorage/BootstrapStore/RealtimeRider.StreamModelKey/eyeball',
         ),
-        "output_types": "all",
+        "output_types": ['html', 'tsv', 'lava', 'kml'],
         "artifact_icon": "map-pin",
         "sample_data": {
             "felix_ios17": "iOS 17.6.1 | Uber - Request a ride 3.629.10000 | 1 row",
@@ -66,12 +68,12 @@ __artifacts_v2__ = {
         "creation_date": "2024-05-30",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Uber",
+        "category": "Travel & Vehicles",
         "notes": "",
         "paths": (
             '*/Library/Application Support/PersistentStorage/Store/PaymentFoundation.PaymentStreamModelKey/profiles',
         ),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "credit-card",
         "sample_data": {
             "dexter_ios18": "iOS 18.3.2 | Uber - Request a ride 3.688.10004 | 2 rows",
@@ -81,12 +83,15 @@ __artifacts_v2__ = {
     "uber_searched_rides": {
         "name": "Uber - Place Search Hits",
         "description": "Parses the hits table of database.db joined to its place rows.",
-        "author": "Django Faiola",
+        "author": "Django Faiola, @AlexisBrignoni, Claude",
         "creation_date": "2024-05-30",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-12-15",
         "requirements": "none",
-        "category": "Uber",
-        "notes": "",
+        "category": "Travel & Vehicles",
+        "notes": "Timestamp is hits.timestamp_ms read as seconds since 1970 (UTC), despite the "
+                 "column name: on the one tested row (felix_ios17) the stored value has 10 "
+                 "digits and equals place.timestamp_ms of the joined place row. What event it "
+                 "records is not established. timestamp_ms (as stored) keeps the value.",
         "paths": ('*/Documents/database.db*',),
         "output_types": "all",
         "artifact_icon": "search",
@@ -94,28 +99,35 @@ __artifacts_v2__ = {
             "dexter_ios18": "iOS 18.3.2 | Uber - Request a ride 3.688.10004 | 0 rows",
             "felix_ios17": "iOS 17.6.1 | Uber - Request a ride 3.629.10000 | 1 row",
             "otto_ios17": "iOS 17.5.1 | Uber - Request a ride 3.627.10000 | 0 rows",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
         }
     },
     "uber_cached_locations": {
         "name": "Uber - Cached Locations",
         "description": "Parses cached locations from database.db.",
-        "author": 'Django Faiola, @AlexisBrignoni, Codex',
+        "author": 'Django Faiola, @AlexisBrignoni, Codex, Claude',
         "creation_date": "2024-05-30",
-        "last_update_date": '2026-10-04',
+        "last_update_date": '2026-12-15',
         "requirements": "none",
-        "category": "Uber",
-        "notes": "timestamp_ms is place.timestamp_ms reported as raw text, Type is "
-                 "payload.personalPayload.labelType, Name is location.addressLine1 and Address is "
-                 "location.fullAddress from the place_result JSON. What event timestamp_ms "
-                 "records is not established. Both this artifact and Uber - Places preserve that value without epoch "
-                 "conversion because its unit is not established.",
+        "category": "Travel & Vehicles",
+        "notes": "Timestamp is place.timestamp_ms read as seconds since 1970 (UTC), despite the "
+                 "column name, and timestamp_ms (as stored) keeps the stored value beside it. On "
+                 "the 8 place rows of the 4 tested images that hold this database every value has "
+                 "10 digits. On the 3 of them whose accelerator table has rows (dexter_ios18, "
+                 "felix_ios17, otto_ios17) it falls within two minutes of that table's "
+                 "update_timestamp_ms (10 digits) and last_modified_ms (13 digits, milliseconds), "
+                 "and on felix_ios17 it equals hits.timestamp_ms. What event timestamp_ms records "
+                 "is not established. Type is payload.personalPayload.labelType, Name is "
+                 "location.addressLine1 and Address is location.fullAddress from the "
+                 "place_result JSON.",
         "paths": ('*/Documents/database.db*',),
-        "output_types": "all",
+        "output_types": ['html', 'tsv', 'lava', 'kml'],
         "artifact_icon": "map",
         "sample_data": {
             "dexter_ios18": "iOS 18.3.2 | Uber - Request a ride 3.688.10004 | 2 rows",
             "felix_ios17": "iOS 17.6.1 | Uber - Request a ride 3.629.10000 | 1 row",
             "otto_ios17": "iOS 17.5.1 | Uber - Request a ride 3.627.10000 | 1 row",
+            "belkactf6_tar": "iOS 16.3 | 4 rows",
         }
     },
     "uber_ur_locations": {
@@ -125,7 +137,7 @@ __artifacts_v2__ = {
         "creation_date": "2024-05-30",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Uber",
+        "category": "Travel & Vehicles",
         "notes": "",
         "paths": ('*/Documents/ur_message.db*',),
         "output_types": "all",
@@ -139,16 +151,17 @@ __artifacts_v2__ = {
         "name": "Uber - Metadata LevelDB",
         "description": "Reads records keyed UBLocationNode.__DEFAULT_INDEX from the __METADATA "
                        "LevelDB store and reports the location plist they hold. The path pattern "
-                       "matches only the store's .ldb files, so records still in its .log file "
-                       "are not seen unless that file is copied out by other means. Neither "
-                       "registered corpus in sample_data produced a row.",
+                       "matches the files of the store folder, so the .ldb tables and the .log "
+                       "file are both read. The sample_data counts were recorded when only the "
+                       ".ldb files were matched, and neither registered corpus produced a row "
+                       "then.",
         "author": "Django Faiola",
         "creation_date": "2024-05-30",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Uber",
+        "category": "Travel & Vehicles",
         "notes": "",
-        "paths": ('*/Library/Application Support/com.ubercab.UberClient/__METADATA/*.ldb',),
+        "paths": ('*/Library/Application Support/com.ubercab.UberClient/__METADATA/*',),
         "output_types": "all",
         "artifact_icon": "database",
         "sample_data": {
@@ -160,7 +173,8 @@ __artifacts_v2__ = {
 
 import os
 import json
-import scripts.ccl_leveldb
+from datetime import datetime, timedelta, timezone
+import scripts.vendor.ccl.ccl_leveldb
 from scripts.ilapfuncs import (
     logfunc,
     artifact_processor,
@@ -210,6 +224,18 @@ def _first_sqlite_db_with_table(context, table_name):
 
 
 # --- Helper Functions ---
+def _unix_seconds_to_utc(value):
+    """database.db timestamp_ms columns hold whole seconds since 1970 despite their name
+    (measured on every tested image). Anything that is not an integer stays blank here and
+    is kept in the as-stored column where the artifact has one."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return ''
+    try:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=value)
+    except OverflowError:
+        return ''
+
+
 def format_location(location, values, item, key,
                     sep_split: str = chr(29), sep_item=' ', sep_key=': ', sep_val=', ', sep_items='; ',
                     group_kv=True, brackets='()') -> str:
@@ -240,7 +266,7 @@ def format_location(location, values, item, key,
 
 @artifact_processor
 def uber_account(context):
-    source_path = get_file_path(context.get_files_found(), '*client')
+    source_path = get_file_path(context.get_files_found(), 'client')
 
     if not source_path:
         return (), [], ''
@@ -264,14 +290,21 @@ def uber_account(context):
     # 2. Process sibling files 'city', 'clientStatus', 'targetLocationSynced'
     base_dir = os.path.dirname(source_path)
 
-    json_data = _load_json_file(os.path.join(base_dir, 'city'))
+    def _sibling(name):
+        sibling_path = os.path.join(base_dir, name)
+        if not os.path.isfile(sibling_path):
+            return None
+        loaded = _load_json_file(sibling_path)
+        return loaded if isinstance(loaded, dict) else None
+
+    json_data = _sibling('city')
     if json_data:
         row[8] = json_data.get('cityId')
         row[9] = json_data.get('cityName')
         row[10] = json_data.get('currencyCode')
         row[11] = json_data.get('timezone')
 
-    json_data = _load_json_file(os.path.join(base_dir, 'clientStatus'))
+    json_data = _sibling('clientStatus')
     if json_data:
         meta = json_data.get('meta')
         if meta:
@@ -279,22 +312,23 @@ def uber_account(context):
             if ts_ms:
                 row[12] = convert_unix_ts_to_utc(ts_ms)
 
-    json_data = _load_json_file(os.path.join(base_dir, 'targetLocationSynced'))
+    json_data = _sibling('targetLocationSynced')
     if json_data:
         row[13] = json_data.get('latitude')
         row[14] = json_data.get('longitude')
 
     if any(row):
-        data_list.append(tuple(row))
+        # row[12], the client status time, leads the output
+        data_list.append((row[12], *row[:12], *row[13:]))
 
     data_headers = (
+        ('Client Status Last Modified', 'datetime'),
         'First name', 'Last name',
         ('Mobile phone', 'phonenumber'),
         'Email', 'Share code',
         'Profile picture url', 'Profile type',
         'Country code', 'City ID', 'City',
         'Currency code', 'Timezone',
-        ('Client Status Last Modified', 'datetime'),
         'Latitude', 'Longitude',
         'Last payment profile ID', 'User ID'
     )
@@ -420,14 +454,14 @@ def uber_searched_rides(context):
     db_records = get_sqlite_db_records(source_path, query)
     data_list = []
     for row in db_records:
-        ts = convert_unix_ts_to_utc(int(row[2]) / 1000) if row[2] else ''
+        ts = _unix_seconds_to_utc(row[2])
 
         location = format_location('', row[0], 'hits', '_id')
         location = format_location(location, row[1], 'place', '_id')
 
-        data_list.append((ts, row[3], row[4], row[5], row[6], row[7], location))
+        data_list.append((ts, row[2], row[3], row[4], row[5], row[6], row[7], location))
 
-    data_headers = (('Timestamp', 'datetime'), 'Tag', 'Title', 'Address', 'Latitude', 'Longitude', 'Location')
+    data_headers = (('Timestamp', 'datetime'), 'timestamp_ms (as stored)', 'Tag', 'Title', 'Address', 'Latitude', 'Longitude', 'Location')
     return data_headers, data_list, context.get_relative_path(source_path)
 
 # --- Artefacto 6: Cached Locations ---
@@ -457,12 +491,12 @@ def uber_cached_locations(context):
     data_list = []
 
     for row in db_records:
-        ts = str(row[1]) if row[1] is not None else ''
+        stored = str(row[1]) if row[1] is not None else ''
         location = format_location('', row[0], 'place', '_id')
 
-        data_list.append((ts, row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], location))
+        data_list.append((_unix_seconds_to_utc(row[1]), stored, row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], location))
 
-    data_headers = ('timestamp_ms (as stored)', 'Type', 'Tag', 'Name', 'Address', 'Latitude', 'Longitude', 'Categories', 'Uber ID', 'Location')
+    data_headers = (('Timestamp', 'datetime'), 'timestamp_ms (as stored)', 'Type', 'Tag', 'Name', 'Address', 'Latitude', 'Longitude', 'Categories', 'Uber ID', 'Location')
     return data_headers, data_list, context.get_relative_path(source_path)
 
 
@@ -525,12 +559,15 @@ def uber_metadata_leveldb(context):
 
     ldb_dirs = set()
     for f in files_found:
-        if '__METADATA' in str(f):
-            ldb_dirs.add(os.path.dirname(str(f)))
+        f = str(f)
+        if os.path.isdir(f):
+            continue
+        if os.path.basename(os.path.dirname(f)) == '__METADATA':
+            ldb_dirs.add(os.path.dirname(f))
 
     for ldb_path in ldb_dirs:
         try:
-            leveldb_records = scripts.ccl_leveldb.RawLevelDb(ldb_path)
+            leveldb_records = scripts.vendor.ccl.ccl_leveldb.RawLevelDb(ldb_path)
             for record in leveldb_records.iterate_records_raw():
                 if record.user_key.decode() != 'UBLocationNode.__DEFAULT_INDEX':
                     continue

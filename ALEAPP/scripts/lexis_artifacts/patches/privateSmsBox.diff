@@ -1,0 +1,35 @@
+--- a/scripts/artifacts/privateSmsBox.py
++++ b/scripts/lexis_artifacts/LEXIS_PrivateSmsBox.py
+@@ -158,7 +158,7 @@
+             continue
+         finally:
+             db.close()
+-        data_list.extend(convert(row, (android_user(relative), app)) for row in rows)
++        data_list.extend(convert(row, (android_user(relative), app)) + (relative,) for row in rows)  # LEXIS: Source File
+     return data_list, '\n'.join(sources)
+ 
+ 
+@@ -185,7 +185,7 @@
+                     'Attachment', 'MMS Content Type', 'Media Size', 'Message ID', 'SIM Subscription (as stored)',
+                     'Network (as stored)', 'Row ID', 'Conversation Key')
+     data_list, source = _read(context, 'smshistory', _SMS, _message)
+-    return data_headers, data_list, source
++    return data_headers + ('Source File',), data_list, source
+ 
+ 
+ @artifact_processor
+@@ -193,7 +193,7 @@
+     data_headers = (('Time', 'datetime'), 'Android User', 'App', 'Time (as stored)', 'Number',
+                     'Call Block Type (as stored)', 'SMS Block Type (as stored)', 'Row ID')
+     data_list, source = _read(context, 'callhistory', _CALLS, _call)
+-    return data_headers, data_list, source
++    return data_headers + ('Source File',), data_list, source
+ 
+ 
+ @artifact_processor
+@@ -202,4 +202,4 @@
+                     'Call Block Type (as stored)', 'Draft', 'Note', 'Photo (as stored)', 'Network Status (as stored)',
+                     'Row ID')
+     data_list, source = _read(context, 'usermaster', _CONTACTS, _contact)
+-    return data_headers, data_list, source
++    return data_headers + ('Source File',), data_list, source

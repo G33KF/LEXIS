@@ -52,6 +52,8 @@ def build(folder):
                'msg_box INTEGER, sub_id INTEGER)')
     db.execute('CREATE TABLE part (_id INTEGER PRIMARY KEY, mid INTEGER, seq INTEGER, ct TEXT, cl TEXT, _data TEXT, text TEXT)')
     db.execute('CREATE TABLE addr (_id INTEGER PRIMARY KEY, msg_id INTEGER, address TEXT, type INTEGER)')
+    db.execute('CREATE TABLE threads (_id INTEGER PRIMARY KEY, recipient_ids TEXT)')
+    db.executemany('INSERT INTO threads VALUES (?, ?)', [(1, '3'), (2, '4 5')])
     db.commit()
     db.close()
     db = sqlite3.connect(telephony)
@@ -72,14 +74,26 @@ class TestSmsSim(unittest.TestCase):
             carved = _load('LEXIS_Carved')
             with patch.object(carved.carving, 'logfunc'):
                 headers, rows, _ = carved.get_sms_mms.__wrapped__(Context(files))
-            self.assertEqual(tuple(headers[-5:]), ('Recovered',) + sms_sim.HEADERS)
-            sims = {r[4]: r[-4:] for r in rows}
+            # the recovery columns (spec 2026-11-03, column contract) come before the SIM columns
+            self.assertEqual(tuple(headers[-10:]), carved.carving.RECOVERY + sms_sim.HEADERS)
+            sims = {r[4]: r[-5:-1] for r in rows}
+            kinds = {r[4]: r[-1] for r in rows}
+            # thread 1 records one recipient, thread 2 two
+            self.assertEqual(kinds, {'first sim': 'Private', 'second sim': 'Private', 'no sim recorded': 'Group',
+                                     'unknown subscription': 'Group'})
             self.assertEqual(sims['first sim'], ('+391110000001', 'Work', '8939000000000000001', 1))
             # no number: the ICCID names the card, the carrier its name
             self.assertEqual(sims['second sim'], ('8939000000000000002', 'Carrier B', '8939000000000000002', 2))
             self.assertEqual(sims['no sim recorded'], ('', '', '', ''))
             self.assertEqual(sims['unknown subscription'], ('Subscription 7', '', '', 7))
             self.assertIn(sms_sim.TELEPHONY, carved.__artifacts_v2__['get_sms_mms']['paths'])
+            # the combined artifact names each row's table in Source Table (ROWS reads it by position)
+            with patch.object(carved.carving, 'logfunc'):
+                headers, rows, _ = carved.get_sms_mms_combined.__wrapped__(Context(files))
+            names = [h[0] if isinstance(h, tuple) else h for h in headers]
+            self.assertEqual(names.index('Source Table'), 17)
+            sims = {r[4]: r[-5:-1] for r in rows}
+            self.assertEqual(sims['first sim'], ('+391110000001', 'Work', '8939000000000000001', 1))
 
     def test_ambiguous_sub_id_left_blank(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -93,13 +107,17 @@ class TestSmsSim(unittest.TestCase):
             db.close()
             row = (None, None, 'Received', '+15550000001', 'first sim', 1, 1, None, 1, None, 0)
             _, rows, used = sms_sim.with_sim('get_sms_mms', [mmssms, other, telephony], ('h',) * 11, [row])
-            self.assertEqual(rows[0][-4:], ('', '', '', ''))
+            self.assertEqual(rows[0][-5:], ('', '', '', '', 'Private'))
             self.assertEqual(used, [telephony])
+
+    def test_chat_type_blank_when_unknown_or_ambiguous(self):
+        self.assertEqual(sms_sim.chat_type(set()), '')
+        self.assertEqual(sms_sim.chat_type({0}), '')
+        self.assertEqual(sms_sim.chat_type({1, 2}), '')
 
     def test_sms_artifacts_without_a_chat_view_get_one(self):
         views = _load('LEXIS_SmsViews')
-        self.assertEqual(views.__artifacts_v2__['smsbackuprestore_messages']['data_views']['conversation']
-                         ['conversationDiscriminatorColumn'], 'Number')
+        self.assertNotIn('smsbackuprestore_messages', views.__artifacts_v2__)  # upstream declares its own view now
         self.assertEqual(views.__artifacts_v2__['recoveredSms']['data_views']['conversation']['directionSentValue'], '2')
         self.assertEqual(views.recoveredSms.__name__, 'recoveredSms')
 

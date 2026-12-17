@@ -6,9 +6,9 @@ __artifacts_v2__ = {
                        "reboot), on images whose iOS version is 17 or later",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-06-23",
-        "last_update_date": "2026-10-04",
+        "last_update_date": "2026-10-10",
         "requirements": "none",
-        "category": "Mobile Installation Logs",
+        "category": "Installed Apps",
         "notes": "Timestamps are reported as written in the log, which carries no timezone marker; "
                  "the time zone is not established, so the timestamps are reported as text. Type is a label this artifact assigns from a phrase in the line; "
                  "'Update' and 'Parallel Update' mark a line that says a patch update was "
@@ -17,20 +17,20 @@ __artifacts_v2__ = {
                  "line after its prefix. Both capitalization forms of Install successful for "
                  "are matched, and Delta, Parallel and ParallelWithArchives patch attempts "
                  "are included. Nothing is reported when the image's iOS version reads as "
-                 "earlier than 17. Apps - Historical Combined reads the same logs without these "
+                 "earlier than 17 or when no iOS version has been read. Apps - Historical Combined reads the same logs without these "
                  "limits.",
         "paths": ('*/mobile_installation.log.*',),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "package",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
-            "dexter_ios18": "iOS 18.3.2 | 700 rows",
+            "dexter_ios18": "iOS 18.3.2 | 765 rows",
             "felix_ios17": "iOS 17.6.1 | 697 rows",
             "fsfull002_ios17": "iOS 17.1 | 714 rows",
-            "hc_ios18_7": "iOS 18.7.8 | 408 rows",
+            "hc_ios18_7": "iOS 18.7.8 | 412 rows",
             "iphone11_ios17": "iOS 17.3 | 416 rows",
             "iphone12_ios18": "iOS 18.7 | 681 rows",
-            "iphone14plus_ios18": "iOS 18.0 | 960 rows",
+            "iphone14plus_ios18": "iOS 18.0 | 979 rows",
             "otto_ios17": "iOS 17.5.1 | 714 rows",
             "abe_ios16": "iOS 16.5 | 0 rows",
             "felix23_ios16": "iOS 16.5 | 0 rows",
@@ -45,12 +45,12 @@ __artifacts_v2__ = {
         "description": "Reboot events from mobile_installation.log (iOS 17+)",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-06-23",
-        "last_update_date": "2026-10-04",
+        "last_update_date": "2026-10-10",
         "requirements": "none",
-        "category": "Mobile Installation Logs",
+        "category": "Installed Apps",
         "notes": "Timestamps are reported as written in the log, which carries no timezone marker; "
                  "the time zone is not established, so the timestamps are reported as text. Nothing is reported when the image's iOS version reads as earlier "
-                 "than 17.",
+                 "than 17 or when no iOS version has been read.",
         "paths": ('*/mobile_installation.log.*',),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "refresh",
@@ -78,7 +78,7 @@ import re
 
 from packaging import version
 
-from scripts.ilapfuncs import artifact_processor, iOS
+from scripts.ilapfuncs import artifact_processor, iOS, logfunc
 
 _MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -125,11 +125,20 @@ def _line_splitting(line):
     return timestamp, notice.strip()
 
 
+def _ios_17_or_later():
+    """False below iOS 17, and when no iOS version has been read yet."""
+    ios_version = iOS.get_version()
+    if not ios_version:
+        logfunc("No iOS version had been read when this artifact ran, mobile installation logs were not read")
+        return False
+    return version.parse(ios_version) >= version.parse("17")
+
+
 def _parse(context):
     """Return (rows, source) where rows are (timestamp_no_zone, type, notice, source_rel); iOS 17+ only."""
     rows = []
     sources = []
-    if version.parse(iOS.get_version()) < version.parse("17"):
+    if not _ios_17_or_later():
         return rows, ''
     for file_found in context.get_files_found():
         file_found = str(file_found)
@@ -149,12 +158,12 @@ def _parse(context):
                         rows.append((values[0], desc, values[1], rel))
                     break
 
-    return rows, ', '.join(sources)
+    return rows, '\n'.join(sources)
 
 
 def _add_rows(context, add_row):
     """Add (timestamp_no_zone, type, notice, source_rel) rows; iOS 17+ only."""
-    if version.parse(iOS.get_version()) < version.parse("17"):
+    if not _ios_17_or_later():
         return
     for file_found in context.get_files_found():
         file_found = str(file_found)

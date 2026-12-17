@@ -1,0 +1,85 @@
+--- a/scripts/artifacts/honorMediaLibrary.py
++++ b/scripts/lexis_artifacts/LEXIS_HonorMediaLibrary.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/honorMediaLibrary.py with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "honorMediaLibrary": {
+         "name": "HONOR - Media Library (Gallery)",
+@@ -26,7 +28,9 @@
+                  "gallery_data.db held it empty, and most rows stored both coordinates as 0. No public "
+                  "test image holds an HONOR gallery. Not reported: t_geo_knowledge, face, the "
+                  "image_classify_info, image_collection, video_highlight_info and ai_sync tables, and "
+-                 "garbage_album.",
++                 "garbage_album. LEXIS: Delete Package (as stored) and Delete App Name (as stored) are the "
++                 "delete_package and delete_app_name columns, meaning not established, empty on every row of the "
++                 "private sample; Row ID is _id.",
+         "paths": ('*/com.hihonor.medialibrary/databases/gallery.db*',
+                   '*/com.hihonor.photos/databases/medialibrary.db*',
+                   '*/com.hihonor.photos/databases/gallery.db*',
+@@ -55,7 +59,7 @@
+                  "column a database lacks is reported empty. Source File is the database a row was read from. "
+                  "Seen on a private sample: both tables held rows, last_visit_time held 13-digit values, "
+                  "and edit_count and share_count were 0 on every row. No public test image holds an HONOR gallery. Not "
+-                 "reported: browser_behaviour_tag_collect and visionAnalyse.db.",
++                 "reported: browser_behaviour_tag_collect and visionAnalyse.db. LEXIS: Row ID is _id.",
+         "paths": ('*/com.hihonor.medialibrary/databases/gallery.db*',
+                   '*/com.hihonor.photos/databases/medialibrary.db*',
+                   '*/com.hihonor.photos/databases/gallery.db*',
+@@ -137,7 +141,10 @@
+         END                                     AS recycled,
+         NULLIF(recycledTime, 0)                 AS recycled_timestamp,
+         sourcePath                              AS source_file_path,
+-        sourceFileName                          AS source_file_name
++        sourceFileName                          AS source_file_name,
++        delete_package,
++        delete_app_name,
++        _id                                     AS row_id
+     FROM gallery_media
+     '''
+ 
+@@ -169,6 +176,9 @@
+                 record[16],                         #source_file_path
+                 record[17],                         #source_file_name
+                 database,
++                record[18],                         #delete_package
++                record[19],                         #delete_app_name
++                record[20],                         #row_id
+             ))
+         if len(data_list) > before:
+             source_paths.append(source_path)
+@@ -193,6 +203,9 @@
+         'Source File Path',
+         'Source File Name',
+         'Source DB',
++        'Delete Package (as stored)',
++        'Delete App Name (as stored)',
++        'Row ID',
+     )
+     return data_headers, data_list, '\n'.join(source_paths)
+ 
+@@ -204,7 +217,7 @@
+ 
+     query = '''
+     SELECT last_visit_time, _data, visit_count, visit_time, zoom_big_count, edit_count, share_count,
+-        visit_count_offen, is_favourite, hash
++        visit_count_offen, is_favourite, hash, _id
+     FROM {table}
+     '''
+ 
+@@ -218,7 +231,7 @@
+         for table in tables:
+             records = get_sqlite_db_records(source_path, null_absent_columns(source_path, query.format(table=table)))
+             for record in records:
+-                data_list.append((to_utc(record[0], 1000),) + tuple(record[1:10]) + (table, database))
++                data_list.append((to_utc(record[0], 1000),) + tuple(record[1:10]) + (table, database, record[10]))
+         if len(data_list) > before:
+             source_paths.append(source_path)
+ 
+@@ -235,5 +248,6 @@
+         'Hash (as stored)',
+         'Counter Table',
+         'Source File',
++        'Row ID',
+     )
+     return data_headers, data_list, '\n'.join(source_paths)

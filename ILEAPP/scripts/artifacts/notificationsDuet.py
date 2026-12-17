@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-23",
         "last_update_date": "2026-06-24",
         "requirements": "none",
-        "category": "Notifications",
+        "category": "Device Activity",
         "notes": "Column names other than the SEGB fields are this artifact's labels for numbered "
                  "protobuf fields and are not taken from a published schema: Notification Time is "
                  "field 1.1, GUID 1.2, Title 1.3, Subtitle 1.4, Body 1.5, Bundle ID 1.8, Optional "
@@ -99,8 +99,9 @@ def get_notificationsDuet(context):
                 person_info = p1.get('20')
                 if isinstance(person_info, list):
                     person_info = ', '.join(person_info)
-                data_list.append((segb_time, webkit_timestampsconv(p1.get('1')),
-                                  webkit_timestampsconv(protostuff.get('3')), record.state.name,
+                # an NSDate sentinel converts to ''; kept as None, as in the Deleted rows
+                data_list.append((segb_time, webkit_timestampsconv(p1.get('1')) or None,
+                                  webkit_timestampsconv(protostuff.get('3')) or None, record.state.name,
                                   p1.get('2'), p1.get('3'), p1.get('4'), p1.get('5'), p1.get('8'),
                                   p1.get('12'), p1.get('10'), p1.get('13'), person_info,
                                   protostuff.get('4'), filename, record.data_start_offset))
@@ -109,4 +110,4 @@ def get_notificationsDuet(context):
                                   None, None, None, None, None, None, filename,
                                   record.data_start_offset))
 
-    return data_headers, data_list, ', '.join(sources)
+    return data_headers, data_list, '\n'.join(sources)

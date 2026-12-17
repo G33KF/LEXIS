@@ -1,0 +1,70 @@
+--- a/scripts/artifacts/appleWeather.py
++++ b/scripts/lexis_artifacts/LEXIS_AppleWeather.py
+@@ -1,9 +1,10 @@
++# LEXIS copy of scripts/artifacts/appleWeather.py (ILEAPP upstream 3f3e735e) with the LEXIS changes.
+ __artifacts_v2__ = {
+     "weatherFetchHistory": {
+         "name": "Weather - Last Fetch by Coordinate",
+         "description": "Rows of the lastFetch table in the Weather app's weather-data.db: one row "
+                        "per stored coordinate key with its timestamp and products.",
+-        "author": "@AlexisBrignoni, Claude",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
+         "creation_date": "2026-11-18",
+         "last_update_date": "2026-11-18",
+         "requirements": "none",
+@@ -29,7 +30,10 @@
+                  "17.3) has weather-data.db without a lastFetch table. The other tables of "
+                  "weather-data.db (forecasts, air quality, alerts, news, metadata and others) are "
+                  "not read here; on the iOS 26 images most of them carry latitude and longitude "
+-                 "columns.",
++                 "columns. LEXIS: on a private sample lastFetch has only id, timestamp and products, "
++                 "and every id is two numbers with three decimal places separated by a comma; there "
++                 "Latitude and Longitude are those two numbers, read in that order as on iOS 26, "
++                 "where the id repeats the pair.",
+         "paths": ('*/mobile/Library/Weather/weather-data.db*',),
+         "output_types": "all",
+         "artifact_icon": "cloud",
+@@ -156,8 +160,8 @@
+ import re
+ from datetime import datetime, timedelta, timezone
+ 
+-from scripts.ilapfuncs import (artifact_processor, does_table_exist_in_db, get_sqlite_db_records,
+-                               is_sqlite_sidecar, logfunc)
++from scripts.ilapfuncs import (artifact_processor, does_column_exist_in_db, does_table_exist_in_db,
++                               get_sqlite_db_records, is_sqlite_sidecar, logfunc)
+ 
+ _EPOCH_2001 = datetime(2001, 1, 1, tzinfo=timezone.utc)
+ 
+@@ -200,6 +204,15 @@
+ 
+ def _text(value):
+     return '' if value is None else str(value)
++
++
++def _id_pair(value):
++    """LEXIS: the two numbers of a lastFetch id 'latitude,longitude'; blank when the id is not that pair."""
++    parts = _text(value).split(',')
++    try:
++        return (float(parts[0]), float(parts[1])) if len(parts) == 2 else ('', '')
++    except ValueError:
++        return '', ''
+ 
+ 
+ _LANGUAGE_LOCATION_ID = re.compile(
+@@ -226,10 +239,14 @@
+     data_list, sources = [], []
+     for found in _store(context, 'weather-data.db', 'lastFetch'):
+         sources.append(found)
++        # LEXIS: a lastFetch without latitude and longitude columns (id, timestamp, products) keeps the pair in id
++        paired = does_column_exist_in_db(found, 'lastFetch', 'latitude')
++        pair = 'latitude, longitude' if paired else 'NULL, NULL'
+         for row in get_sqlite_db_records(
+-                found, 'SELECT timestamp, latitude, longitude, products, id FROM lastFetch '
++                found, f'SELECT timestamp, {pair}, products, id FROM lastFetch '
+                        'ORDER BY timestamp'):
+-            data_list.append((_unix(row[0]), row[1], row[2], _text(row[3])))
++            latitude, longitude = (row[1], row[2]) if paired else _id_pair(row[4])
++            data_list.append((_unix(row[0]), latitude, longitude, _text(row[3])))
+     headers = (('Timestamp', 'datetime'), ('Latitude', 'latitude'), ('Longitude', 'longitude'),
+                'Products')
+     return headers, data_list, '\n'.join(sources)

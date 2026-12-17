@@ -46,8 +46,11 @@ public static class SearchRows
 public static class GlobalSearch
 {
     /// <param name="categories">Only the artifacts of these categories (null: all).</param>
+    /// <param name="notSearched">Gets the artifacts that could not be searched (a read error other than a table the case
+    /// lacks), so "no result" is never said of a table that was not read.</param>
     public static IReadOnlyList<SearchHit> Run(CaseSession s, string query, int maxRowsPerArtifact = 200,
-        IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default, IReadOnlyCollection<string>? categories = null)
+        IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default, IReadOnlyCollection<string>? categories = null,
+        ICollection<string>? notSearched = null)
     {
         var hits = new List<SearchHit>();
         var q = SearchQuery.Parse(query);
@@ -65,11 +68,15 @@ public static class GlobalSearch
                     hits.Add(new SearchHit(arts[i], page.Total, page.Columns, page.Rows,
                         q.HasAlternatives ? ArtifactQuery.TermCounts(con, arts[i], query, skip) : q.Terms.Select(_ => page.Total).ToList()));
             }
-            catch (SqliteException) { } // table missing from a partial case: nothing to search there
+            catch (SqliteException e) when (IsMissingTable(e)) { } // table missing from a partial case: nothing to search there
+            catch (SqliteException e) { notSearched?.Add($"{arts[i].Name}: {e.Message}"); }
             progress?.Report((i + 1, arts.Count));
         }
         return hits;
     }
+
+    /// <summary>SQLite's "no such table" (a partial case), as opposed to a table that is there and cannot be read.</summary>
+    public static bool IsMissingTable(SqliteException e) => e.SqliteErrorCode == 1 && e.Message.Contains("no such table", StringComparison.Ordinal);
 
     /// <summary>The hit's records as rows of the results: the first column holding a term with its text around the
     /// term, and the record's first date.</summary>

@@ -33,7 +33,19 @@ public static partial class VideoFrames
 
     /// <summary>The duration of <paramref name="video"/>, read by ffmpeg (which ends with an error without an output: what it prints is what counts).</summary>
     public static async Task<TimeSpan?> DurationOf(string ffmpeg, string video, CancellationToken ct) =>
-        Duration(await WhisperCpp.Run(ffmpeg, ["-nostdin", "-hide_banner", "-i", video], Path.GetTempPath(), WhisperCpp.FfmpegLimit, ct));
+        Duration(await WhisperCpp.Run(ffmpeg, ["-nostdin", "-hide_banner", "-i", video], TempWork.Root, WhisperCpp.FfmpegLimit, ct));
+
+    [GeneratedRegex(@"Stream #\d+:\d+[^:]*: (?:Video|Audio): ([^,\r\n]+)",RegexOptions.CultureInvariant)]
+    private static partial Regex StreamCodec();
+
+    /// <summary>The codecs ffmpeg prints for its input's video and audio streams ("hevc (Main 10) (hvc1 / 0x31637668)",
+    /// "aac (LC) (mp4a / 0x6134706D)"), joined by "; "; null when it prints none.</summary>
+    public static string? Codecs(string ffmpegOutput) => StreamCodec().Matches(ffmpegOutput).Select(m => m.Groups[1].Value.Trim()).ToList()
+        is { Count: > 0 } list ? string.Join("; ", list) : null;
+
+    /// <summary>The codecs of <paramref name="video"/> (<see cref="Codecs"/>), read by ffmpeg.</summary>
+    public static async Task<string?> CodecsOf(string ffmpeg, string video, CancellationToken ct) =>
+        Codecs(await WhisperCpp.Run(ffmpeg, ["-nostdin", "-hide_banner", "-i", video], TempWork.Root, WhisperCpp.FfmpegLimit, ct));
 
     /// <summary>One JPEG per time, at most 1280 px wide, in <paramref name="folder"/>; a frame ffmpeg cannot write is left out.</summary>
     public static async Task<IReadOnlyList<(TimeSpan At, string File)>> Extract(string ffmpeg, string video, IReadOnlyList<TimeSpan> times,

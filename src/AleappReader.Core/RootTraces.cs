@@ -31,6 +31,8 @@ public static class RootTraces
         "/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su", "/system/sbin/su", "/vendor/bin/su",
         "/data/local/su", "/data/local/bin/su", "/data/local/xbin/su", "/system/app/Superuser.apk", "/system/app/SuperSU",
         "/data/adb/magisk", "/data/adb/ksu", "/data/adb/ap", "/cache/.disable_magisk", "/system/xbin/daemonsu",
+        // Magisk's database and modules (Zygisk modules, Shamiko), the KernelSU and APatch daemons, LSPosed, old Magisk's tmpfs
+        "/data/adb/magisk.db", "/data/adb/modules", "/data/adb/ksud", "/data/adb/apd", "/data/adb/lspd", "/sbin/.magisk",
     ];
 
     static readonly string[] IosPaths =
@@ -38,6 +40,10 @@ public static class RootTraces
         "/Applications/Cydia.app", "/Applications/Sileo.app", "/Applications/Zebra.app", "/Library/MobileSubstrate",
         "/usr/lib/libsubstrate.dylib", "/usr/lib/TweakInject", "/var/jb", "/var/lib/apt", "/var/lib/cydia", "/etc/apt",
         "/usr/libexec/cydia", "/.installed_unc0ver", "/.bootstrapped_electra", "/var/binpack",
+        // the Procursus bootstrap's marker, wherever the jailbreak keeps its root (/ or /private/preboot/…/procursus),
+        // Dopamine's marker, checkra1n's loader image, the hooking libraries of libhooker and Substitute
+        "/.procursus_strapped", "/.installed_dopamine", "/var/checkra1n.dmg", "/usr/lib/libhooker.dylib", "/usr/lib/libsubstitute.dylib",
+        "/.cydia_no_stash", "/var/lib/undecimus",
     ];
 
     /// <summary>The traces of one platform (iOS: jailbreak; Android: root), or of both when it is not known.</summary>

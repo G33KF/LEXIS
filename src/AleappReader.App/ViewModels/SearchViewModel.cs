@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Data;
 using Microsoft.Win32;
@@ -11,7 +11,7 @@ namespace AleappReader.App.ViewModels;
 /// <summary>A value of a facet with its number of results; a click shows only those (again: all).</summary>
 public sealed record FacetValue(string Facet, string Value, int Count, bool IsChosen)
 {
-    public string Label => $"{(Value == "" ? "(none)" : Value)} ({Count:N0})";
+    public string Label => $"{(Value == "" ? Core.Loc.T("(none)") : Value)} ({Count:N0})";
 }
 
 public sealed record FacetGroup(string Title, IReadOnlyList<FacetValue> Values);
@@ -56,19 +56,18 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
     /// <summary>The results table's columns that take a condition from their header (Sql = the SearchRow property).</summary>
     public IReadOnlyList<ColumnInfo> ListColumns { get; } =
     [
-        new("Origin", "Origin", null), new("Category", "Category", null), new("Kind", "Artifact / type", null),
-        new("Date", "Date", "datetime"), new("App", "App / module", null), new("Device", "Device", null),
-        new("Where", "Found in", null), new("Snippet", "Text", null), new("Path", "Source", null),
+        new("Origin", Core.Loc.T("Origin"), null), new("Category", Core.Loc.T("Category"), null), new("Kind", Core.Loc.T("Artifact / type"), null),
+        new("Date", Core.Loc.T("Date"), "datetime"), new("App", Core.Loc.T("App / module"), null), new("Device", Core.Loc.T("Device"), null),
+        new("Where", Core.Loc.T("Found in"), null), new("Snippet", Core.Loc.T("Text"), null), new("Path", Core.Loc.T("Source"), null),
     ];
     [ObservableProperty] private string resultFilter = "";
     [ObservableProperty] private int columnFilterCount;
     public bool HasFilters => ColumnFilterCount > 0 || _facets.Count > 0 || ResultFilter != "";
-    public string CountText => Rows.Count == _all.Count ? "" : $"{Rows.Count:N0} of {_all.Count:N0} results shown";
+    public string CountText => Rows.Count == _all.Count ? "" : Core.Loc.T("{0:N0} of {1:N0} results shown", Rows.Count, _all.Count);
     /// <summary>The devices of an investigation case, each searched or not.</summary>
     public IReadOnlyList<DeviceChoice> DeviceChoices { get; }
     public bool IsMulti => _devices.Count > 1;
     public IReadOnlyList<Device> Devices => _devices;
-    [ObservableProperty] private IReadOnlyList<string> history;
     public IReadOnlyList<string> TagChoices => Settings.Current.Tags;
     [ObservableProperty] private string info = "";
     [ObservableProperty] private double progress;
@@ -101,8 +100,7 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
         FileKindChoices = [.. ContentIndex.Kinds.Select(k => new CategoryChoice(k, -1, Rerun))];
         _ready = true;
         if (term != "") { foreach (var d in _devices) d.Session.AddSearch(term); _ = RunAsync(); }
-        else Info = "Type in the search box and press Enter: a b (both), a | b (either), -a (not), \"exact phrase\", /regex/.";
-        history = _devices[0].Session.SearchHistory;
+        else Info = Core.Loc.T("Type in the search box and press Enter: a b (both), a | b (either), -a (not), \"exact phrase\", /regex/.");
     }
 
     [RelayCommand]
@@ -114,22 +112,6 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
         foreach (var c in CategoryChoices) c.IsChecked = on;
         _ready = true;
         if (Term != "") _ = RunAsync();
-    }
-
-    [RelayCommand]
-    void ClearHistory()
-    {
-        foreach (var d in _devices) d.Session.ClearSearchHistory();
-        History = [];
-    }
-
-    /// <summary>Forgets one of the recent searches.</summary>
-    [RelayCommand]
-    void RemoveHistory(string? query)
-    {
-        if (query is null) return;
-        foreach (var d in _devices) d.Session.RemoveSearch(query);
-        History = _devices[0].Session.SearchHistory;
     }
 
     int _run;
@@ -147,22 +129,23 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
         var kinds = FileKindChoices.Where(c => SearchFiles && c.IsChecked).Select(c => c.Category).ToHashSet();
         if (devices.Count == 0 || categories.Count == 0 && kinds.Count == 0 && !SearchAi)
         {
-            Info = devices.Count == 0 ? "Check at least one device to search." : "Check at least one category or kind of file to search.";
+            Info = devices.Count == 0 ? Core.Loc.T("Check at least one device to search.") : Core.Loc.T("Check at least one category or kind of file to search.");
             Running = false;
             _main.SetSearchCount(this, 0, 0);
             return;
         }
         Running = true;
-        Info = $"Searching {Term}…";
+        Info = Core.Loc.T("Searching {0}…", Term);
         var multi = _devices.Count > 1;
         try
         {
             var found = new List<(Device D, IReadOnlyList<SearchHit> Hits)>();
+            var notSearched = new List<string>(); // one device after the other: no concurrent writer
             for (int d = 0; d < devices.Count; d++)
             {
                 var (dev, at) = (devices[d], d);
                 var prog = new Progress<(int Done, int Total)>(p => Progress = 100.0 * (at + (double)p.Done / Math.Max(1, p.Total)) / devices.Count);
-                found.Add((dev, categories.Count == 0 ? [] : await Task.Run(() => GlobalSearch.Run(dev.Session, Term, RowsPerArtifact, prog, ct, categories))));
+                found.Add((dev, categories.Count == 0 ? [] : await Task.Run(() => GlobalSearch.Run(dev.Session, Term, RowsPerArtifact, prog, ct, categories, notSearched))));
                 if (n != _run) return;
             }
             var all = found.SelectMany(f => f.Hits).ToList();
@@ -171,6 +154,8 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
             (_all, _found) = (rows, found); // the report's records shown while the files are read
             ApplyFilter();
             var noExtraction = 0;
+            var contentCut = false; // a device's file parts stopped at RowsPerArtifact: the info line says so
+            var notFull = new List<string>(); // files whose text is not, or only partly, in the search: said, never silent
             foreach (var dev in devices)
             {
                 var label = multi ? dev.Label : "";
@@ -181,12 +166,18 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
                     var prog = new Progress<(int Done, int Total)>(p =>
                     {
                         Progress = 100.0 * p.Done / Math.Max(1, p.Total);
-                        Info = $"Reading the text of the extraction's files{(multi ? " of " + dev.Label : "")}: {p.Done:N0} of {p.Total:N0} (once: it is kept)…";
+                        Info = multi ? Core.Loc.T("Reading the text of the extraction's files of {0}: {1:N0} of {2:N0} (once: it is kept)…", dev.Label, p.Done, p.Total)
+                                   : Core.Loc.T("Reading the text of the extraction's files: {0:N0} of {1:N0} (once: it is kept)…", p.Done, p.Total);
                     });
                     rows = [.. rows, .. await Task.Run(() =>
                     {
                         ContentIndex.Build(store, x, kinds, prog, ct);
-                        return store.Search(Term, kinds, RowsPerArtifact, ct).Select(h => GlobalSearch.Row(h, Term, label))
+                        var hits = store.Search(Term, kinds, RowsPerArtifact + 1, ct); // one more: a cut only when there is more
+                        if (hits.Count > RowsPerArtifact) { contentCut = true; hits = [.. hits.Take(RowsPerArtifact)]; }
+                        notFull.AddRange(store.Files(st => st.StartsWith(TextStore.PartlyRead, StringComparison.Ordinal)
+                                                          || st.StartsWith(TextStore.Unreadable, StringComparison.Ordinal) || st == TextStore.TooLarge)
+                            .Where(f => kinds.Contains(f.Kind)).Select(f => (multi ? dev.Label + ": " : "") + f.Path + " (" + f.Status + ")"));
+                        return hits.Select(h => GlobalSearch.Row(h, Term, label))
                             .Concat(store.Files(st => st.Contains("scanned")).Where(f => kinds.Contains(f.Kind)).Select(f => GlobalSearch.Row(f, label))).ToList();
                     }, ct)];
                 }
@@ -196,19 +187,28 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
             (_all, _found) = (rows, found);
             var cut = all.Count(h => h.Total > h.Rows.Count);
             int Count(string origin) => rows.Count(r => r.Origin == origin);
-            Info = $"{Term}: {all.Sum(h => h.Total):N0} records in {all.Count} artifacts" +
-                   (kinds.Count > 0 ? $" · {Count(SearchRow.FileContent):N0} file parts" + (Count(SearchRow.NeedsOcr) is > 0 and var o ? $" ({o:N0} scanned files need OCR)" : "") : "") +
-                   (kinds.Count > 0 && noExtraction > 0 ? $" · {noExtraction} device(s) without their extraction" : "") +
-                   (SearchAi && Count(SearchRow.AiAnalysis) is > 0 and var ai ? $" · {ai:N0} AI results" : "") +
-                   (cut > 0 ? $" · the first {RowsPerArtifact:N0} of each are listed ({cut} artifacts have more)" : "") +
-                   (multi ? $" of {found.Count(f => f.Hits.Count > 0)} of {devices.Count} devices searched" +
-                            (devices.Count < _devices.Count ? $" ({_devices.Count - devices.Count} left out)" : "") : "") +
-                   (categories.Count < CategoryChoices.Count ? $" · {categories.Count} of {CategoryChoices.Count} categories" : "") +
-                   (SkipTechnical ? " · technical fields excluded" : "");
+            Info = Core.Loc.T("{0}: {1:N0} records in {2} artifacts", Term, all.Sum(h => h.Total), all.Count) +
+                   (kinds.Count > 0 ? " · " + Core.Loc.T("{0:N0} file parts", Count(SearchRow.FileContent)) +
+                                      (contentCut ? " " + Core.Loc.T("(only the first {0:N0} per device are listed)", RowsPerArtifact) : "") + (Count(SearchRow.NeedsOcr) is > 0 and var o ? " " + Core.Loc.T("({0:N0} scanned files need OCR)", o) : "") : "") +
+                   (kinds.Count > 0 && noExtraction > 0 ? " · " + Core.Loc.T("{0} device(s) without their extraction", noExtraction) : "") +
+                   (SearchAi && Count(SearchRow.AiAnalysis) is > 0 and var ai ? " · " + Core.Loc.T("{0:N0} AI results", ai) : "") +
+                   (cut > 0 ? " · " + Core.Loc.T("the first {0:N0} of each are listed ({1} artifacts have more)", RowsPerArtifact, cut) : "") +
+                   (multi ? " " + Core.Loc.T("of {0} of {1} devices searched", found.Count(f => f.Hits.Count > 0), devices.Count) +
+                            (devices.Count < _devices.Count ? " " + Core.Loc.T("({0} left out)", _devices.Count - devices.Count) : "") : "") +
+                   (categories.Count < CategoryChoices.Count ? " · " + Core.Loc.T("{0} of {1} categories", categories.Count, CategoryChoices.Count) : "") +
+                   (SkipTechnical ? " · " + Core.Loc.T("technical fields excluded") : "") +
+                   (notSearched.Count == 0 ? "" : " · " + Core.Loc.T("{0} artifacts NOT searched (read error): {1}", notSearched.Count, string.Join("; ", notSearched.Take(5)))) +
+                   (notFull.Count == 0 ? "" : " · " + Core.Loc.T("{0:N0} files NOT searched in full (unreadable, damaged in part or too large): {1}",
+                       notFull.Count, string.Join("; ", notFull.Take(5)) + (notFull.Count > 5 ? "…" : "")));
             ApplyFilter();
             _main.SetSearchCount(this, all.Count, all.Sum(h => h.Total));
         }
-        catch (OperationCanceledException) { if (n == _run) Info = "Search cancelled."; }
+        catch (OperationCanceledException) { if (n == _run) Info = Core.Loc.T("Search cancelled."); }
+        // the files or the AI results could not be read: what is listed is not the whole answer, and the line says so
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            if (n == _run) Info = Core.Loc.T("Search NOT completed, the results listed are partial: {0}", e.Message);
+        }
         finally { if (n == _run) Running = false; }
     }
 
@@ -277,13 +277,22 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
         {
             string? Side(string suffix) => x.Contains(rel + suffix) ? x.CopyOut(rel + suffix) : null;
             var (db, wal, shm, journal) = await Task.Run(() => (x.CopyOut(rel), Side("-wal"), Side("-shm"), Side("-journal")));
-            if (db is not null) Views.SqliteWindow.Show(db, Path.GetFileName(rel), $"{EvidenceOrigin.DevicePath(rel)} · {row.Where} · in the extraction {EvidenceOrigin.ExtractionName(s)}", wal, shm, journal);
+            if (db is not null) Views.SqliteWindow.Show(db, Path.GetFileName(rel), $"{EvidenceOrigin.DevicePath(rel)} · {row.Where} · " + Core.Loc.T("in the extraction {0}", EvidenceOrigin.ExtractionName(s)), wal, shm, journal);
             return;
         }
-        if (await Task.Run(() => x.CopyOut(rel)) is not { } copy) { Info = $"Could not read {rel}"; return; }
+        if (await Task.Run(() => x.CopyOut(rel)) is not { } copy) { Info = Core.Loc.T("Could not read {0}", rel); return; }
         var m = x.ToMedia(rel, copy);
         if (m.Kind == "file" && !DetailsViewModel.IsPdf(m)) DetailsViewModel.OpenMedia(m);
-        else Views.RecordWindow.ShowMedia(_main, m, null);
+        else Views.RecordWindow.ShowMedia(_main, m, null, session: s);
+    }
+
+    /// <summary>"Open COE on this record": a COE anchored on the record found, on its device.</summary>
+    [RelayCommand]
+    void OpenCoe(SearchRow? row)
+    {
+        if (row?.Artifact is not { } a) return;
+        var s = (_devices.FirstOrDefault(d => d.Label == row.Device) ?? _devices[0]).Session;
+        _main.OpenCoeOnRecord(s, a, row.RowId);
     }
 
     /// <summary>OCR of the selected files of the extraction (scanned PDFs, pictures; the others are left as read).</summary>
@@ -293,14 +302,14 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
     async Task Ocr(System.Collections.IList? rows, OcrJobs.Engine engine)
     {
         var files = rows?.OfType<SearchRow>().Where(r => r.Origin is SearchRow.FileContent or SearchRow.NeedsOcr).DistinctBy(r => (r.Device, r.Path)).ToList() ?? [];
-        if (files.Count == 0) { Info = "Select files of the extraction first (scanned PDFs, pictures)."; return; }
+        if (files.Count == 0) { Info = Core.Loc.T("Select files of the extraction first (scanned PDFs, pictures)."); return; }
         foreach (var g in files.GroupBy(r => r.Device))
             if ((_devices.FirstOrDefault(d => d.Label == g.Key) ?? _devices[0]).Session is { Extraction: { } x } s)
                 await OcrJobs.Run(_main, s, [.. g.Select(r => (r.Path, (Func<string?>)(() => x.CopyOut(r.Path))))], engine);
     }
 
     // the advanced form: composed into the typed syntax, so the search box and history show what ran
-    public static IReadOnlyList<string> Modes { get; } = ["All of the words", "Any of the words", "The exact phrase", "Regular expression"];
+    public static IReadOnlyList<string> Modes { get; } = [Core.Loc.T("All of the words"), Core.Loc.T("Any of the words"), Core.Loc.T("The exact phrase"), Core.Loc.T("Regular expression")];
     public bool AdvOpen => Term == "";
     [ObservableProperty] private string advWords = "";
     [ObservableProperty] private int advMode;
@@ -316,7 +325,7 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
     [RelayCommand]
     void LoadList()
     {
-        var dlg = new OpenFileDialog { Title = "Keyword list (one per line, or separated)", Filter = "Text (*.txt;*.csv)|*.txt;*.csv|All files|*.*" };
+        var dlg = new OpenFileDialog { Title = Core.Loc.T("Keyword list (one per line, or separated)"), Filter = Core.Loc.T("Text") + " (*.txt;*.csv)|*.txt;*.csv|" + Core.Loc.T("All files") + "|*.*" };
         if (dlg.ShowDialog() != true) return;
         try
         {
@@ -336,21 +345,15 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
     void ParseList()
     {
         _advList = _listFile is { } f ? KeywordList.Parse(f.Text, AdvSeparator) : [];
-        AdvListInfo = _listFile is { } g ? $"{_advList.Count} keywords from {g.Name} ({g.Encoding})" : "";
+        AdvListInfo = _listFile is { } g ? Core.Loc.T("{0} keywords from {1} ({2})", _advList.Count, g.Name, g.Encoding) : "";
     }
 
     [RelayCommand]
     void SearchAdvanced()
     {
         var q = SearchQuery.Compose(AdvWords, (SearchQuery.Mode)AdvMode, AdvWhole, AdvExclude, _advList);
-        if (q is null) Info = "Not a valid regular expression.";
+        if (q is null) Info = Core.Loc.T("Not a valid regular expression.");
         else if (q != "") _main.SearchFor(q, _devices);
-    }
-
-    [RelayCommand]
-    void Rerun(string? query)
-    {
-        if (!string.IsNullOrWhiteSpace(query)) _main.SearchFor(query, _devices);
     }
 
     bool NotRunning() => !Running;
@@ -363,7 +366,7 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
         if (parameter is not object[] { Length: 2 } p || p[0] is not string tag) return;
         var chosen = (p[1] as System.Collections.IList)?.OfType<SearchRow>().ToList() is { Count: > 0 } sel ? sel : null;
         Running = true;
-        Info = $"Tagging as {tag}…";
+        Info = Core.Loc.T("Tagging as {0}…", tag);
         try
         {
             var records = chosen is null && !HasFilters
@@ -375,9 +378,9 @@ public partial class SearchViewModel : ObservableObject, IColumnFilters
                   }).Distinct().ToList())
                 : [.. (chosen ?? Rows).Where(r => r.Artifact is not null).Select(r => (r.Artifact!, r.RowId)).Distinct()];
             _main.SetTag(records, tag);
-            Info = $"Tagged {records.Count:N0} records as {tag} in {records.Select(r => r.Item1).Distinct().Count()} artifacts.";
+            Info = Core.Loc.T("Tagged {0:N0} records as {1} in {2} artifacts.", records.Count, tag, records.Select(r => r.Item1).Distinct().Count());
         }
-        catch (Microsoft.Data.Sqlite.SqliteException e) { Info = "Cannot tag: " + e.Message; }
+        catch (Microsoft.Data.Sqlite.SqliteException e) { Info = Core.Loc.T("Cannot tag: {0}", e.Message); }
         finally { Running = false; }
     }
 }

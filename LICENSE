@@ -1,21 +1,239 @@
-MIT License
+Licenza LEXIS / LEXIS Licence
 
-Copyright (c) 2026 gk-forensics
+Versione 2.1 - 10 dicembre 2026. Titolare dei diritti: gk-forensics (autore G33KF), «il titolare».
+Il testo italiano prevale; quello inglese è una traduzione.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+LEXIS presenta in viste di analisi leggibili i dati grezzi delle estrazioni, e con i suoi moduli legge ciò che
+ALEAPP e iLEAPP non coprono.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+In breve: LEXIS si può usare gratuitamente, così come è fornito, per qualsiasi analisi, anche professionale. Senza il
+permesso scritto del titolare è vietato usarne il codice per creare altri software, o appropriarsi delle sue funzioni,
+delle sue viste di analisi e del suo codice per inserirli in altri prodotti o rivenderli. ALEAPP e iLEAPP restano sotto
+la licenza decisa nei loro repository ufficiali (oggi MIT); il codice e i moduli LEXIS, anche quando estendono i loro
+moduli, sono sotto questa licenza.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+LEXIS presents the raw data of extractions in readable analysis views, and with its modules reads what ALEAPP
+and iLEAPP do not cover.
+
+In short: LEXIS may be used free of charge, as provided, for any analysis, professional work included. Without the
+rights holder's written permission it is forbidden to use its code to build other software, or to take its functions,
+analysis views and code into other products or resell them. ALEAPP and iLEAPP stay under the licence decided in their
+official repositories (today MIT); the LEXIS code and modules, also where they extend their modules, are under this
+licence.
+
+=====================================================================================================
+ITALIANO
+=====================================================================================================
+
+1. Oggetto
+
+È "LEXIS" tutto ciò che è distribuito in questo repository e nei pacchetti di LEXIS: il programma eseguibile, il codice
+sorgente, le viste di analisi (il modo in cui LEXIS ordina, collega e presenta i dati grezzi: per applicazione,
+conversazione, persona, tempo e luogo, con i loro testi, le loro regole e il loro aspetto), i moduli LEXIS, i moduli che
+LEXIS scrive, la documentazione, le traduzioni e le immagini. Sono "moduli LEXIS" tutti i file delle cartelle
+ALEAPP/scripts/lexis_artifacts/ e ILEAPP/scripts/lexis_artifacts/ (moduli, funzioni comuni, estensioni della
+sottocartella patches/), tranne le copie invariate di moduli di ALEAPP o di iLEAPP della sottocartella base/; lo sono
+anche, ovunque si trovino, i file la cui prima riga, o la seconda dopo una riga "#!", porta l'avviso
+"# LEXIS module (c) gk-forensics". Un file che nella versione pubblicata dal titolare è un modulo LEXIS resta tale anche
+se viene spostato o se l'avviso viene tolto da una copia. È LEXIS anche ogni sua copia, traduzione o adattamento, e ogni
+porzione che ne riproduce parti protette dal diritto d'autore, in qualunque linguaggio o forma. Fa eccezione solo quanto
+indicato al punto 3.
+
+2. Cosa è consentito, gratuitamente
+
+  a) Usare LEXIS così come è fornito, senza modificarlo, per qualsiasi analisi e per qualsiasi scopo, compresa
+     l'attività professionale di consulenti e periti, quella di aziende ed enti pubblici e quella delle forze
+     dell'ordine e dell'autorità giudiziaria. Sono "così come è fornito" anche i moduli LEXIS usati dentro LEXIS,
+     ALEAPP o iLEAPP, e i moduli che LEXIS scrive dalle ricette validate dall'esaminatore, usati nello stesso modo.
+  b) Leggere e studiare il codice sorgente e la documentazione, e scaricarne o clonarne una copia per farlo.
+  c) Ridistribuire, gratuitamente, copie identiche del repository o di un pacchetto di LEXIS pubblicato dal titolare,
+     con questa licenza e gli avvisi d'autore.
+  d) Fare il fork del repository su GitHub con le funzioni di GitHub, come previsto dalla sezione D.5 dei Termini di
+     servizio di GitHub. Un fork resta soggetto a questa licenza.
+  e) Modificare LEXIS e i moduli che LEXIS scrive per il proprio uso, per esempio per correggerne un errore o
+     adattare un modulo a un caso, senza distribuire la versione modificata; e consegnare i moduli usati in
+     un'analisi, anche modificati, alle parti, ai consulenti e all'autorità del procedimento perché possano
+     verificarla.
+
+Chi usa LEXIS deve conservare questa licenza, gli avvisi d'autore e le informazioni sul regime dei diritti contenute
+nei file.
+
+3. Cosa resta fuori da questa licenza
+
+  a) Le cartelle ALEAPP/ e ILEAPP/ contengono copie di ALEAPP e di iLEAPP di Alexis Brignoni e collaboratori. I file
+     di quei progetti, compresi i loro moduli di artefatto (cartelle scripts/artifacts/), restano sotto la licenza
+     decisa nei loro repository ufficiali (oggi la licenza MIT, il cui avviso va conservato), oppure sotto la licenza
+     indicata per ciascuno nelle cartelle LICENSES/ al loro interno. Il codice LEXIS e i moduli LEXIS definiti al
+     punto 1 restano invece sotto questa licenza, anche quando estendono un modulo di ALEAPP o di iLEAPP, lo caricano
+     come base, ne riproducono parti o modificano un file di quei progetti (le modifiche delle cartelle
+     lexis_patches/): restano sotto la licenza di quei progetti solo le parti riprodotte dai loro file, il cui avviso
+     va conservato, mentre ciò che LEXIS aggiunge o cambia è soggetto a questa licenza.
+  b) Il codice proposto ai progetti ALEAPP e iLEAPP (cartelle ALEAPP_Proposals/ e ILEAPP_Proposals/) è offerto a
+     quei progetti sotto la loro licenza MIT, anche quando corrisponde in tutto o in parte a un modulo LEXIS.
+  c) I componenti di terzi, elencati nel file NOTICE o che portano un proprio avviso di licenza, restano sotto le
+     proprie licenze. Lo stesso vale per le porzioni di codice che altri autori hanno contribuito a LEXIS sotto
+     licenza MIT, elencate nel file NOTICE, per quanto è di loro titolarità.
+
+4. Cosa è vietato senza il permesso scritto del titolare
+
+  a) Usare il codice di LEXIS, o sue parti, per creare un altro software: modificarlo e distribuire la versione
+     modificata, o prenderne codice o moduli, o funzioni riproducendone parti protette, come base di un software
+     nuovo.
+  b) Appropriarsi delle funzioni, delle viste di analisi o del codice di LEXIS per incorporarli, integrarli, collegarli,
+     tradurli o riscriverli, riproducendone parti protette, in un altro prodotto o servizio, gratuito o a pagamento. Per
+     esempio:
+     - un software venduto, concesso in licenza a pagamento o in abbonamento;
+     - un servizio a pagamento, anche cloud o SaaS;
+     - un software distribuito gratuitamente ma usato per vendere altri prodotti o servizi;
+     - un altro strumento forense distribuito ad altri, comprese copie o versioni di ALEAPP o iLEAPP pubblicate o
+       distribuite con moduli LEXIS al loro interno, salvo il codice del punto 3 b). Copiare un modulo LEXIS, senza
+       modificarlo, nella propria installazione di ALEAPP o iLEAPP per eseguirlo resta consentito (punto 2 a).
+  c) Vendere LEXIS o sue parti, o farli pagare in qualsiasi forma, anche come parte di un altro prodotto. Resta
+     consentito farsi pagare il proprio lavoro di analisi svolto con LEXIS (punto 2 a).
+
+Il permesso si chiede al titolare scrivendo a info@gk-forensics.com. Il titolare decide se concederlo, a quali
+condizioni e per quale durata. Il permesso è valido solo se dato per iscritto dal titolare, anche per email da un
+indirizzo @gk-forensics.com, e indica il beneficiario, gli usi autorizzati e la durata. Nessun permesso si presume
+da tolleranza, silenzio o comportamenti concludenti.
+
+5. Avvisi e informazioni sui diritti
+
+È vietato rimuovere o alterare gli avvisi d'autore e le informazioni elettroniche sul regime dei diritti contenute
+in LEXIS (art. 102-quinquies della legge 22 aprile 1941, n. 633; disposizioni analoghe valgono altrove, come
+17 U.S.C. § 1202).
+
+6. Prova dell'origine
+
+LEXIS contiene informazioni che ne permettono l'identificazione anche in copie modificate. Il titolare può usarle
+per dimostrare la provenienza di un file o di una sua porzione.
+
+7. Violazioni
+
+Ogni uso delle parti di LEXIS soggette a questa licenza vietato dal punto 4 e non autorizzato per iscritto dal
+titolare, salvo quanto consentito dalla legge (in particolare dagli artt. 64-ter e 64-quater della legge
+n. 633/1941), viola il diritto d'autore del titolare, che si riserva ogni azione civile e penale. Chi viola questa
+licenza perde anche gli usi consentiti dal punto 2.
+
+8. Versioni precedenti
+
+Questa licenza si applica alle versioni di LEXIS pubblicate a partire dal 5 dicembre 2026 incluso. Le versioni
+pubblicate prima di tale data restano, per chiunque ne ottenga una copia, sotto la licenza con cui furono
+pubblicate: la licenza MIT per il programma LEXIS, la Licenza dei moduli LEXIS 1.0 del 28 novembre 2026 per i moduli
+LEXIS. Le versioni pubblicate dal 5 al 9 dicembre 2026 restano sotto la versione 2.0 di questa licenza. Questa licenza
+non limita l'uso del codice preso da quelle versioni.
+
+9. Garanzia e responsabilità
+
+LEXIS è fornito «così com'è», senza garanzie di alcun tipo. Il titolare non risponde dei danni derivanti dal suo
+uso, nei limiti consentiti dalla legge. I risultati di un'analisi vanno sempre verificati dall'esaminatore sulla
+fonte.
+
+10. Legge applicabile
+
+Legge italiana.
+
+=====================================================================================================
+ENGLISH (translation)
+=====================================================================================================
+
+1. Subject
+
+"LEXIS" is everything distributed in this repository and in the LEXIS packages: the executable program, the source code,
+the analysis views (the way LEXIS orders, links and presents the raw data: by application, conversation, person, time
+and place, with their texts, their rules and their look), the LEXIS modules, the modules LEXIS writes, the
+documentation, the translations and the images. "LEXIS modules" are all the files in the ALEAPP/scripts/lexis_artifacts/
+and ILEAPP/scripts/lexis_artifacts/ folders (modules, shared functions, extensions in the patches/ subfolder), except
+the unchanged copies of ALEAPP or iLEAPP modules in the base/ subfolder; so are, wherever they are, the files whose
+first line, or second after a "#!" line, carries the notice "# LEXIS module (c) gk-forensics". A file that is a LEXIS
+module in the version published by the rights holder stays one even if it is moved or the notice is removed from a copy.
+Every copy, translation or adaptation of LEXIS, and every portion that reproduces copyright-protected parts of it, in
+any language or form, is LEXIS too. The only exceptions are those in point 3.
+
+2. Permitted, free of charge
+
+  a) Using LEXIS as provided, without modifying it, for any analysis and any purpose, including the professional
+     work of examiners and experts, that of companies and public bodies, and that of law enforcement and the
+     judiciary. "As provided" also covers the LEXIS modules used inside LEXIS, ALEAPP or iLEAPP, and the modules
+     LEXIS writes from the recipes the examiner validated, used the same way.
+  b) Reading and studying the source code and the documentation, and downloading or cloning a copy to do so.
+  c) Redistributing, free of charge, identical copies of the repository or of a LEXIS package published by the
+     rights holder, with this licence and the copyright notices.
+  d) Forking the repository on GitHub through GitHub's features, as provided by section D.5 of GitHub's Terms of
+     Service. A fork stays under this licence.
+  e) Modifying LEXIS and the modules LEXIS writes for one's own use, for example to correct an error or adapt a
+     module to a case, without distributing the modified version; and handing the modules used in an analysis,
+     modified or not, to the parties, experts and authorities of the proceedings so they can verify it.
+
+Whoever uses LEXIS must keep this licence, the copyright notices and the rights-management information in the
+files.
+
+3. Not covered by this licence
+
+  a) The ALEAPP/ and ILEAPP/ folders contain copies of ALEAPP and iLEAPP by Alexis Brignoni and contributors. The
+     files of those projects, their artifact modules (scripts/artifacts/ folders) included, stay under the licence
+     decided in their official repositories (today the MIT licence, whose notice must be kept), or under the licence
+     stated for each in the LICENSES/ folders inside them. The LEXIS code and the LEXIS modules defined in point 1
+     stay under this licence instead, also where they extend an ALEAPP or iLEAPP module, load it as their base,
+     reproduce parts of it or change a file of those projects (the changes in the lexis_patches/ folders): only the
+     parts reproduced from those projects' files stay under those projects' licence, whose notice must be kept,
+     while what LEXIS adds or changes is under this licence.
+  b) The code proposed to the ALEAPP and iLEAPP projects (ALEAPP_Proposals/ and ILEAPP_Proposals/) is offered to
+     those projects under their MIT licence, even where it matches a LEXIS module in whole or in part.
+  c) Third-party components, whether listed in the NOTICE file or carrying their own licence notice, stay under
+     their own licences. So do the portions of code other authors contributed to LEXIS under the MIT licence, listed
+     in the NOTICE file, as far as they hold the rights to them.
+
+4. Forbidden without the rights holder's written permission
+
+  a) Using the code of LEXIS, or parts of it, to build other software: modifying it and distributing the modified
+     version, or taking its code or modules, or its functions reproducing protected parts, as the basis of new
+     software.
+  b) Taking the functions, the analysis views or the code of LEXIS to incorporate, integrate, link, translate or rewrite
+     them, reproducing protected parts, into another product or service, free or paid. For example:
+     - software that is sold, licensed for a fee or by subscription;
+     - a paid service, cloud or SaaS included;
+     - software distributed free of charge but used to sell other products or services;
+     - another forensic tool distributed to others, including copies or versions of ALEAPP or iLEAPP published or
+       distributed with LEXIS modules inside, except the code in point 3 b). Copying a LEXIS module, unmodified, into
+       one's own ALEAPP or iLEAPP installation to run it stays permitted (point 2 a).
+  c) Selling LEXIS or parts of it, or charging for them in any form, also as part of another product. Charging for
+     one's own analysis work done with LEXIS stays permitted (point 2 a).
+
+Permission is requested from the rights holder at info@gk-forensics.com. The rights holder decides whether to
+grant it, on what terms and for how long. Permission is valid only if given in writing by the rights holder,
+including by email from an @gk-forensics.com address, and states the beneficiary, the authorised uses and the
+duration. No permission is implied by tolerance, silence or conduct.
+
+5. Notices and rights-management information
+
+Removing or altering the copyright notices or the electronic rights-management information in LEXIS is forbidden
+(Italian Law 633/1941, art. 102-quinquies; similar provisions apply elsewhere, such as 17 U.S.C. § 1202).
+
+6. Proof of origin
+
+LEXIS carries information that identifies it, also in modified copies. The rights holder may use it to show where
+a file, or a portion of it, comes from.
+
+7. Infringement
+
+Any use of the parts of LEXIS subject to this licence forbidden by point 4 and not authorised in writing by the
+rights holder, except as allowed by law (in particular arts. 64-ter and 64-quater of Italian Law 633/1941),
+infringes the rights holder's copyright. The rights holder reserves every civil and criminal remedy. Whoever
+breaches this licence also loses the uses permitted by point 2.
+
+8. Earlier versions
+
+This licence applies to the versions of LEXIS published on or after 5 December 2026. Versions published before
+that date stay, for anyone who obtains a copy, under the licence they were published with: the MIT licence for the
+LEXIS program, the LEXIS Modules Licence 1.0 of 28 November 2026 for the LEXIS modules. Versions published from 5
+to 9 December 2026 stay under version 2.0 of this licence. This licence does not restrict the use of code taken from
+those versions.
+
+9. Warranty and liability
+
+LEXIS is provided "as is", without warranty of any kind. The rights holder is not liable for damages arising from
+its use, to the extent the law allows. Analysis results must always be checked by the examiner against the source.
+
+10. Governing law
+
+Italian law.

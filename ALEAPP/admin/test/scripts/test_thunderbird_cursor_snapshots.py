@@ -36,10 +36,9 @@ class TestThunderbirdCursorSnapshots(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = self.preferences(Path(temp))
             cursor = get_sqlite_db_records(str(path), 'SELECT * FROM preferences_storage')
-            self.assertIsInstance(cursor, sqlite3.Cursor)
+            self.assertNotIsInstance(cursor, list)
             self.assertTrue(list(cursor))
             self.assertEqual(list(cursor), [])
-            cursor.connection.close()
             self.assertEqual(_map_uuid_to_account(str(path)),
                              dict(zip(self.uuids, ['0@example.test', '1@example.test'])))
 
@@ -84,7 +83,7 @@ class TestThunderbirdCursorSnapshots(unittest.TestCase):
             self.assertEqual({row[15] for row in rows}, {'one', 'two'})
             for row in rows:
                 self.assertEqual(row[0:4], (None, None, '1@example.test', 'a\nb'))
-                self.assertEqual(row[9], '&lt;x&gt;<br>body')
+                self.assertEqual(row[9], '<x>\nbody')
                 self.assertEqual(row[16], message.name)
 
 

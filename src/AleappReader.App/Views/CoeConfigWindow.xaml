@@ -1,0 +1,152 @@
+<Window x:Class="AleappReader.App.Views.CoeConfigWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AleappReader.App"
+        Title="{local:T 'Configure COE'}" Height="760" Width="1000" WindowStartupLocation="CenterOwner" Background="{StaticResource PanelBrush}">
+    <Window.Resources>
+        <Style x:Key="Explain" TargetType="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+            <Setter Property="Margin" Value="22,0,0,8"/>
+        </Style>
+        <Style x:Key="Num" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Width" Value="56"/>
+            <Setter Property="Margin" Value="8,0,2,0"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="12">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+            <Button DockPanel.Dock="Right" Content="{local:T 'Cancel'}" IsCancel="True" Padding="12,3" Margin="6,0,0,0"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Apply'}" Command="{Binding ApplyCommand}" IsDefault="True" Padding="12,3"
+                    ToolTip="{local:T 'Everything changed here becomes one new version of the COE'}"/>
+            <Button DockPanel.Dock="Left" Content="{local:T 'Use as default for new COEs'}" Command="{Binding UseTiersAsDefaultCommand}" Padding="8,2"
+                    ToolTip="{local:T 'The types and rules chosen here are where every new COE starts; this COE does not change'}"/>
+            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="10,0" VerticalAlignment="Center"/>
+        </DockPanel>
+        <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="400"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+
+            <!-- Types -->
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="{local:T 'Types of data'}" FontWeight="SemiBold" FontSize="14"/>
+                <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,6"
+                           Text="{local:T 'Primary: a large icon in the views. Secondary: a small icon. Hidden: left out of the views and of the count of events, shown again with the technical events; the anchor and a highlighted record always stay.'}"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding KindRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Lane}" FontWeight="SemiBold" Margin="0,8,0,2"
+                                               Visibility="{Binding FirstOfLane, Converter={StaticResource Vis}}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,1">
+                                        <TextBlock Text="{Binding KindText}" ToolTip="{Binding KindText}" Width="150" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ProposedHidden}" Value="True">
+                                                            <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                                            <Setter Property="Foreground" Value="DarkOrange"/>
+                                                            <Setter Property="ToolTip" Value="{local:T 'The AI proposal shown would hide this type'}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <RadioButton Content="{local:T 'Primary'}" IsChecked="{Binding IsPrimary}" Margin="0,0,8,0"/>
+                                        <RadioButton Content="{local:T 'Secondary'}" IsChecked="{Binding IsSecondary}" Margin="0,0,8,0"/>
+                                        <RadioButton Content="{local:T 'Hidden'}" IsChecked="{Binding IsHidden}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+
+            <!-- Rules -->
+            <DockPanel Grid.Column="2">
+                <TextBlock DockPanel.Dock="Top" Text="{local:T 'Rules that link the events'}" FontWeight="SemiBold" FontSize="14"/>
+                <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,2,0,6"
+                           Text="{local:T 'No rule states an intention: each says only that two records are close in time or place, or share a value. A rule turned off draws no link.'}"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <StackPanel DataContext="{Binding Rules}">
+                            <CheckBox Content="{local:T 'Same contact one after the other'}" IsChecked="{Binding SameParty}"/>
+                            <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links, one after the other, the messages and calls of one phone with the same number, account or group, inside one step of the Story.'}"/>
+
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox Content="{local:T 'In the logs with no message or call'}" IsChecked="{Binding DeletedButLogged}" VerticalAlignment="Center"/>
+                                <TextBox Style="{StaticResource Num}" Text="{Binding DeletedButLoggedSeconds}"/><TextBlock Text="s" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Marks a call, SMS or notification in the phone logs when no message or call of the same app is found within this many seconds before or after it: the communication may have been deleted.'}"/>
+
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox Content="{local:T 'Same place'}" IsChecked="{Binding SamePlace}" VerticalAlignment="Center"/>
+                                <TextBox Style="{StaticResource Num}" Text="{Binding SamePlaceMeters}"/><TextBlock Text="m" VerticalAlignment="Center"/>
+                                <TextBox Style="{StaticResource Num}" Text="{Binding SamePlaceSeconds}"/><TextBlock Text="s" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links a position and an event with a place of the same phone when they are within this distance and this many seconds.'}"/>
+
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox Content="{local:T 'Unlock, app, message'}" IsChecked="{Binding Sequence}" VerticalAlignment="Center"/>
+                                <TextBox Style="{StaticResource Num}" Text="{Binding SequenceSeconds}"/><TextBlock Text="s" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links an unlock or screen on, the app brought to the foreground and a message or call of that app, each within this many seconds of the one before.'}"/>
+
+                            <CheckBox Content="{local:T 'Same file'}" IsChecked="{Binding SameMedia}"/>
+                            <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links two records of the same file: forwarded in two messages, or on two phones (same reference, or same hash of the copy).'}"/>
+
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox Content="{local:T 'Notification, app, reply'}" IsChecked="{Binding CausedBy}" VerticalAlignment="Center"/>
+                                <TextBox Style="{StaticResource Num}" Text="{Binding CausedBySeconds}"/><TextBlock Text="s" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links a notification, its app brought to the foreground and a message sent by that app, each within this many seconds. A read is not recorded and is not covered.'}"/>
+
+                            <CheckBox Content="{local:T 'A subject: the same app also with other contacts'}" IsChecked="{Binding SameAppOtherParties}"/>
+                            <TextBlock Style="{StaticResource Explain}" Text="{local:T 'In a COE on a subject, on a phone that is not the subject’s, the use of the same app in the minutes around is kept; off, its messages and calls with other contacts are left out and counted. On, they are kept too.'}"/>
+                        </StackPanel>
+
+                        <StackPanel Visibility="{Binding IsJoint, Converter={StaticResource Vis}}">
+                            <TextBlock Text="{local:T 'Between phones (a COE of more than one device)'}" FontWeight="SemiBold" Margin="0,4,0,4"/>
+                            <StackPanel DataContext="{Binding Rules}">
+                                <StackPanel Orientation="Horizontal">
+                                    <CheckBox Content="{local:T 'Other side on another phone'}" IsChecked="{Binding OtherSide}" VerticalAlignment="Center"/>
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding OtherSideSeconds}"/><TextBlock Text="s" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links a message or call sent on one phone to the owner of another phone with the one received there from the owner of the first: same kind, within this many seconds, same text for a message.'}"/>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <CheckBox Content="{local:T 'Phones in one place'}" IsChecked="{Binding CoPresent}" VerticalAlignment="Center"/>
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding CoPresentMeters}"/><TextBlock Text="m" VerticalAlignment="Center"/>
+                                    <TextBox Style="{StaticResource Num}" Text="{Binding CoPresentSeconds}"/><TextBlock Text="s" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links positions of two or more phones within this distance and this many seconds of each other.'}"/>
+
+                                <CheckBox Content="{local:T 'Common contact on more phones'}" IsChecked="{Binding CommonParty}"/>
+                                <TextBlock Style="{StaticResource Explain}" Text="{local:T 'Links the first communication with one number, account or group on each device to the first on the next device: the same identifier on both, not proof the events are related'}"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock Text="{local:T 'Story'}" FontWeight="SemiBold" Margin="0,4,0,2"/>
+                        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6"
+                                   Text="{local:T 'How the Story groups the events into steps, and what it shows beside a step when it is close enough.'}"/>
+                        <Grid DataContext="{Binding Rules}">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="{local:T 'Story: a step ends after a gap of (s)'}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Num}" Margin="8,2" Text="{Binding EpisodeGapSeconds}"/>
+                            <TextBlock Grid.Row="1" Text="{local:T 'Story: a stay is within (m)'}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource Num}" Margin="8,2" Text="{Binding StayMeters}"/>
+                            <TextBlock Grid.Row="2" Text="{local:T 'Story: phone woken before a sent message, within (s)'}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource Num}" Margin="8,2" Text="{Binding SupportBeforeSeconds}"/>
+                            <TextBlock Grid.Row="3" Text="{local:T 'Story: notification of a received message, within (s)'}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource Num}" Margin="8,2" Text="{Binding NotificationSeconds}"/>
+                            <TextBlock Grid.Row="4" Text="{local:T 'Story: position of the phone, within (s)'}" VerticalAlignment="Center"/>
+                            <TextBox Grid.Row="4" Grid.Column="1" Style="{StaticResource Num}" Margin="8,2" Text="{Binding PositionSeconds}"/>
+                        </Grid>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>

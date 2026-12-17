@@ -68,11 +68,20 @@ public static partial class CryptoAddresses
 
     static readonly Dictionary<byte, string> Versions = new()
     {
-        [0x00] = "bitcoin", [0x05] = "bitcoin", [0x30] = "litecoin", [0x32] = "litecoin", [0x1E] = "dogecoin", [0x41] = "tron",
+        // 0x05 (addresses in "3") is Bitcoin's pay-to-script-hash and the one Litecoin used before 0x32 ("M")
+        [0x00] = "bitcoin", [0x05] = "bitcoin or litecoin P2SH", [0x30] = "litecoin", [0x32] = "litecoin", [0x1E] = "dogecoin", [0x41] = "tron",
     };
 
-    [GeneratedRegex(@"token|auth|jwt|bearer|session|cookie|signature|secret|nonce|hmac|csrf|api.?key|password|passwd|hash|digest|checksum|fingerprint|cipher|encrypted|salt|\biv\b|uuid|guid", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"token(?!s\b)|auth(?!or)|jwt|bearer|session|cookie|signature|secret|nonce|hmac|csrf|api.?key|password|passwd|hash|digest|checksum|fingerprint|cipher|encrypted|salt|\biv\b|uuid|guid", RegexOptions.IgnoreCase)]
     private static partial Regex SecretName();
+
+    [GeneratedRegex(@"address|wallet|recipient|receiver|sender|pubkey|public.?key|account|indirizzo|portafoglio", RegexOptions.IgnoreCase)]
+    private static partial Regex AddressName();
+
+    /// <summary>A value named as a secret (<see cref="SecretName"/>) whose own name, the last part of its JSON path, does
+    /// not name an address: "session.tokenAddress" names an address, "auth_token" a secret.</summary>
+    static bool NamedSecret(string context) =>
+        SecretName().IsMatch(context) && !AddressName().IsMatch(context.Split('.', '/', '[', ']', ':', '>').LastOrDefault(p => p.Length > 0) ?? "");
 
     [GeneratedRegex(@"solana|\bsol\b|phantom|solflare|solscan|wallet|address|pubkey|public.?key|recipient|receiver|sender|account|deposit|withdraw|indirizzo|portafoglio", RegexOptions.IgnoreCase)]
     private static partial Regex SolanaContext();
@@ -87,14 +96,16 @@ public static partial class CryptoAddresses
     static bool TokenChar(char c) => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '_' or '-' or '.';
 
     /// <summary>True when the match is a token of its own: the run of token characters around it, less a sentence's
-    /// closing full stop, is the match itself.</summary>
-    static bool Standalone(string cell, Match m)
+    /// closing full stop, is the match itself. With <paramref name="urls"/>, also when it is a whole segment of a URL's
+    /// path, as in the page of a block explorer: "scheme://host/address/&lt;address&gt;".</summary>
+    static bool Standalone(string cell, Match m, bool urls = true)
     {
-        int a = m.Index, b = m.Index + m.Length;
+        int a = m.Index, end = m.Index + m.Length, b = end;
         while (a > 0 && TokenChar(cell[a - 1])) a--;
         while (b < cell.Length && TokenChar(cell[b])) b++;
-        while (b > m.Index + m.Length && cell[b - 1] is '.' or '-' or '_') b--;
-        return a == m.Index && b == m.Index + m.Length;
+        while (b > end && cell[b - 1] is '.' or '-' or '_') b--;
+        if (a == m.Index && b == end) return true;
+        return urls && a > 0 && cell[a - 1] == ':' && cell.AsSpan(a).StartsWith("//") && cell[m.Index - 1] == '/' && (b == end || cell[end] == '/');
     }
 
     public const string WalletCollection = "Crypto wallet apps";
@@ -112,8 +123,29 @@ public static partial class CryptoAddresses
         "de.schildbach.wallet", "com.greenaddress.greenbits_android_wallet",
     ];
 
-    public static IndicatorSet WalletApps() =>
-        IndicatorSet.From(WalletPackages.Select(p => new Indicator("app:id", p, WalletCollection, "built-in")));
+    /// <summary>iOS bundle ids of wallet and exchange apps, each one read from its App Store listing (2026-11).</summary>
+    static readonly string[] WalletBundles =
+    [
+        "io.metamask.MetaMask", "com.sixdays.trust", "org.toshi.distribution", "com.vilcsak.bitcoin2", "com.czzhao.binance",
+        "exodus-movement.exodus", "app.phantom", "com.ledger.live", "io.bluewallet.bluewallet", "co.mona.Monaco",
+        "com.rainydayapps.Blockchain", "com.kraken.invest.app", "com.bitpay.wallet", "com.tronlink.hdwallet", "com.kucoin.KuCoin.iOS",
+        "com.bybit.app", "com.okex.OKExAppstoreFull", "im.token.app", "me.rainbow", "com.solflare.mobile", "com.coinomi.wallet",
+        "io.horizontalsystems.bank-wallet", "co.edgesecure.app", "com.livingroomofsatoshi.wallet", "io.blockstream.green",
+        "com.bitcoin.mwallet", "io.trezor.suite",
+    ];
+
+    /// <summary>The Chrome Web Store ids of MetaMask and Phantom: the folder a Chromium browser with extensions keeps
+    /// each wallet's data in.</summary>
+    static readonly string[] WalletExtensions = ["nkbihfbeogaeaoehlefnkodbefgpgknn", "bfnaelmomeimhlpmgjnjophhpkkoljpa"];
+
+    /// <summary>Wallet files by name: Bitcoin Core's (and its forks') wallet, Exodus's encrypted seed.</summary>
+    static readonly string[] WalletFiles = ["wallet.dat", "seed.seco"];
+
+    /// <summary>Wallet and exchange apps of both platforms (an id of the other platform still matches where a record
+    /// names it: a backup, a transfer, a web page), wallet browser extensions and wallet files.</summary>
+    public static IndicatorSet WalletApps() => IndicatorSet.From(
+        WalletPackages.Concat(WalletBundles).Concat(WalletExtensions).Distinct().Select(p => new Indicator("app:id", p, WalletCollection, "built-in"))
+            .Concat(WalletFiles.Select(f => new Indicator("file:name", f, WalletCollection, "built-in"))));
 
     public static IEnumerable<Indicator> Match(string cell) => Match(cell, "");
 
@@ -122,7 +154,7 @@ public static partial class CryptoAddresses
     public static IEnumerable<Indicator> Match(string cell, string context)
     {
         var found = new HashSet<Indicator>();
-        var secret = SecretName().IsMatch(context);
+        var secret = NamedSecret(context);
         var jwt = cell.TrimStart().StartsWith("eyJ", StringComparison.Ordinal) && cell.Count(c => c == '.') >= 2;
         foreach (var phrase in SeedPhrases(cell))
         {
@@ -131,33 +163,67 @@ public static partial class CryptoAddresses
             if (words == 24 || whole || SeedContext().IsMatch(context) || SeedContext().IsMatch(NotLetters().Replace(cell, " ").Replace(phrase, "", StringComparison.OrdinalIgnoreCase)))
                 found.Add(Hit($"BIP-39 seed phrase ({words} words, checksum holds)", phrase));
         }
-        if (secret || jwt) return found; // a value named as a secret holds random bytes, not addresses
-        foreach (var hit in Addresses(cell, context)) found.Add(hit);
+        if (jwt) return found;
+        // a value named as a secret holds random bytes: only the addresses with no checksum can be read in them by chance
+        foreach (var hit in Addresses(cell, context))
+            if (!secret || !hit.Type.Contains("no checksum", StringComparison.Ordinal)) found.Add(hit);
         return found;
     }
 
     static IEnumerable<Indicator> Addresses(string cell, string context)
     {
         var found = new HashSet<Indicator>();
-        foreach (Match m in Base58Token().Matches(cell))
-            if (Base58Check(m.Value, B58) is { Length: 21 } p && Versions.TryGetValue(p[0], out var coin))
-                found.Add(Hit($"{coin} address", m.Value));
-        foreach (Match m in RippleToken().Matches(cell))
-            if (Base58Check(m.Value, Ripple) is [0, ..] and { Length: 21 }) found.Add(Hit("xrp address", m.Value));
-        foreach (Match m in Bech32Token().Matches(cell))
-            if (Bech32(m.Value) is { } hrp && Hrps.TryGetValue(hrp, out var chain)) found.Add(Hit($"{chain} address", m.Value));
-        foreach (Match m in TonToken().Matches(cell))
-            if (TonValid(m.Value)) found.Add(Hit("ton address", m.Value));
-        foreach (Match m in SolanaToken().Matches(cell))
-            if (m.Value.Any(char.IsUpper) && m.Value.Any(char.IsLower) && m.Value.Any(char.IsDigit) && !found.Any(f => f.Value == m.Value)
-                && Standalone(cell, m) && SolanaNamed(cell, m, context) && Base58(m.Value, B58) is { Length: 32 })
-                found.Add(Hit("solana address (no checksum)", m.Value));
-        foreach (Match m in EthereumToken().Matches(cell))
-            if (Eip55(m.Value[2..]) is { } checksummed) found.Add(Hit(checksummed ? "ethereum address" : "ethereum address (no checksum, one case)", m.Value));
-        foreach (Match m in MoneroToken().Matches(cell))
-            if (MoneroValid(m.Value)) found.Add(Hit("monero address", m.Value));
+        // every cell of a case passes here: a token too short for an address is not searched for one. Each address is a
+        // run of letters and digits: bech32 of 14 at least, xrp 25, base58 26, solana 32, ethereum 42 ("0x" and 40), monero 95
+        var run = LongestRun(cell);
+        if (run < 14 && !cell.Contains('Q')) return found;
+        if (run >= 26)
+            foreach (Match m in Base58Token().Matches(cell))
+                if (Base58Check(m.Value, B58) is { Length: 21 } p && Versions.TryGetValue(p[0], out var coin))
+                    found.Add(Hit($"{coin} address", m.Value));
+        if (run >= 25)
+            foreach (Match m in RippleToken().Matches(cell))
+                if (Base58Check(m.Value, Ripple) is [0, ..] and { Length: 21 }) found.Add(Hit("xrp address", m.Value));
+        if (run >= 14)
+            foreach (Match m in Bech32Token().Matches(cell))
+                if (Bech32(m.Value) is { } hrp && Hrps.TryGetValue(hrp, out var chain)) found.Add(Hit($"{chain} address", m.Value));
+        if (cell.Contains("EQ", StringComparison.Ordinal) || cell.Contains("UQ", StringComparison.Ordinal) || cell.Contains("kQ", StringComparison.Ordinal) || cell.Contains("0Q", StringComparison.Ordinal))
+            foreach (Match m in TonToken().Matches(cell))
+                if (TonValid(m.Value)) found.Add(Hit("ton address", m.Value));
+        if (run >= 32)
+            foreach (Match m in SolanaToken().Matches(cell))
+                if (m.Value.Any(char.IsUpper) && m.Value.Any(char.IsLower) && m.Value.Any(char.IsDigit) && !found.Any(f => f.Value == m.Value)
+                    && Standalone(cell, m, urls: false) && SolanaNamed(cell, m, context) && Base58(m.Value, B58) is { Length: 32 })
+                    found.Add(Hit("solana address (no checksum)", m.Value));
+        if (run >= 42 && cell.Contains("0x", StringComparison.OrdinalIgnoreCase))
+            foreach (Match m in EthereumToken().Matches(cell))
+                if (Eip55(m.Value[2..]) is { } checksummed) found.Add(Hit(checksummed ? "ethereum address" : "ethereum address (no checksum, one case)", m.Value));
+        if (run >= 95)
+            foreach (Match m in MoneroToken().Matches(cell))
+                if (MoneroValid(m.Value)) found.Add(Hit("monero address", m.Value));
         // a checksum can still hold by chance inside a long random token: an address is a token of its own
         return found.Where(f => Regex.Matches(cell, Regex.Escape(f.Value)).Any(m => Standalone(cell, m)));
+    }
+
+    /// <summary>The longest run of ASCII letters and digits in the cell.</summary>
+    static int LongestRun(string cell)
+    {
+        int best = 0, n = 0;
+        foreach (var c in cell) best = Math.Max(best, n = char.IsAsciiLetterOrDigit(c) ? n + 1 : 0);
+        return best;
+    }
+
+    /// <summary>The runs of 3 to 8 ASCII letters in the cell, as many as <paramref name="enough"/> at most.</summary>
+    static int Words(string cell, int enough)
+    {
+        int words = 0, n = 0;
+        for (int i = 0; i <= cell.Length; i++)
+        {
+            if (i < cell.Length && char.IsAsciiLetter(cell[i])) { n++; continue; }
+            if (n is >= 3 and <= 8 && ++words == enough) return words;
+            n = 0;
+        }
+        return words;
     }
 
     /// <summary>A word naming a Solana address in the value's name, or within 60 characters of it.</summary>
@@ -174,6 +240,7 @@ public static partial class CryptoAddresses
     /// sixteen random runs of 12 wordlist words passes; the type says the checksum holds, not that a wallet used it.</summary>
     static IEnumerable<string> SeedPhrases(string cell)
     {
+        if (Words(cell, 12) < 12) yield break; // a phrase is 12 wordlist words at least, each of 3 to 8 letters
         var list = Bip39.Value;
         var run = new List<(int Word, string Text, int End)>();
         foreach (Match? m in WordToken().Matches(cell).Append(null))
@@ -336,14 +403,17 @@ public static partial class CryptoAddresses
         }
     }
 
-    /// <summary>The human-readable part when the Bech32 (BIP-173) or Bech32m (BIP-350) checksum holds, else null.</summary>
+    /// <summary>The human-readable part when the checksum holds, else null. Bech32 (BIP-173), but Bech32m (BIP-350) for
+    /// a Bitcoin or Litecoin segwit address whose witness version, its first data character, is not 0: each of the two
+    /// is invalid with the other's checksum.</summary>
     static string? Bech32(string s)
     {
         if (s != s.ToLowerInvariant() && s != s.ToUpperInvariant()) return null; // mixed case is invalid by definition
         s = s.ToLowerInvariant();
         var sep = s.LastIndexOf('1');
         var hrp = s[..sep];
-        var values = hrp.Select(c => c >> 5).Append(0).Concat(hrp.Select(c => c & 31)).Concat(s[(sep + 1)..].Select(c => B32.IndexOf(c)));
+        var data = s[(sep + 1)..].Select(c => B32.IndexOf(c)).ToArray();
+        var values = hrp.Select(c => c >> 5).Append(0).Concat(hrp.Select(c => c & 31)).Concat(data);
         uint chk = 1;
         uint[] gen = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
         foreach (var v in values)
@@ -352,6 +422,6 @@ public static partial class CryptoAddresses
             chk = ((chk & 0x1ffffff) << 5) ^ (uint)v;
             for (int i = 0; i < 5; i++) if (((top >> i) & 1) != 0) chk ^= gen[i];
         }
-        return chk is 1 or 0x2bc830a3 ? hrp : null;
+        return chk == (hrp is "bc" or "tb" or "ltc" && data[0] != 0 ? 0x2bc830a3u : 1u) ? hrp : null;
     }
 }

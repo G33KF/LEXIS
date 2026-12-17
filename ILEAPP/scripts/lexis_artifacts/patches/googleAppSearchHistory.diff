@@ -1,0 +1,66 @@
+--- a/scripts/artifacts/googleAppSearchHistory.py
++++ b/scripts/lexis_artifacts/LEXIS_GoogleAppSearchHistory.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/googleAppSearchHistory.py (ILEAPP upstream d7993962) with the LEXIS changes.
++# It declares the same artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "googleAppSearches": {
+         "name": "Google App - Search History",
+@@ -15,7 +17,9 @@
+                  "within a day of a Google tab start or modification time in the same container. "
+                  "Using 2001 as the epoch gave no matches. Zero times are left blank. "
+                  "User (as stored) is the user column. It was empty in both samples, so an account "
+-                 "cannot be inferred. The run log names missing columns.",
++                 "cannot be inferred. The run log names missing columns. "
++                 "LEXIS: Source File is the searchhistory.db each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": (
+             '*/Library/GoogleMobile/searchhistory.db',
+             '*/Library/GoogleMobile/searchhistory.db-wal',
+@@ -51,7 +55,9 @@
+                  "within a day of a Google tab start or modification time in the same container. "
+                  "Using 2001 as the epoch gave no matches. Zero times are left blank. "
+                  "User (as stored) is the user column. It was empty in both samples, so an account "
+-                 "cannot be inferred. The run log names missing columns.",
++                 "cannot be inferred. The run log names missing columns. "
++                 "LEXIS: Source File is the searchhistory.db each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": (
+             '*/Library/GoogleMobile/searchhistory.db',
+             '*/Library/GoogleMobile/searchhistory.db-wal',
+@@ -89,14 +95,15 @@
+ @artifact_processor
+ def googleAppSearches(context):
+     data_headers = (('Created', 'datetime'), ('Last Accessed', 'datetime'), 'Query', 'Hit Count',
+-                    'Type (as stored)', 'Suggested URL', 'User (as stored)')
++                    'Type (as stored)', 'Suggested URL', 'User (as stored)', 'Source File')
+     data_list, sources = [], []
+     for db in _dbs(context):
+         before = len(data_list)
+         rows = get_sqlite_db_records(db, null_absent_columns(db, '''
+             SELECT created, accessed, query, hitcount, type, suggestnav_url, user
+             FROM search_history ORDER BY created'''))
+-        data_list.extend((_ts(r[0]), _ts(r[1]), r[2], r[3], r[4], r[5] or '', r[6]) for r in rows)
++        data_list.extend((_ts(r[0]), _ts(r[1]), r[2], r[3], r[4], r[5] or '', r[6],
++                          context.get_relative_path(db)) for r in rows)
+         if len(data_list) > before:
+             sources.append(db)
+     return data_headers, data_list, '\n'.join(sources)
+@@ -121,7 +128,7 @@
+ @artifact_processor
+ def googleAppBrowseHistory(context):
+     data_headers = (('Created', 'datetime'), ('Last Accessed', 'datetime'), 'URL', 'Title', 'Hit Count',
+-                    'User (as stored)')
++                    'User (as stored)', 'Source File')
+     data_list, sources = [], []
+     for db in _dbs(context):
+         before = len(data_list)
+@@ -130,7 +137,7 @@
+             FROM browse_history_v2 ORDER BY created'''))
+         for created, accessed, scheme, host, port, path, query, title, hits, user in rows:
+             url = _url(scheme, host, port, path, query)
+-            data_list.append((_ts(created), _ts(accessed), url, title or '', hits, user))
++            data_list.append((_ts(created), _ts(accessed), url, title or '', hits, user, context.get_relative_path(db)))
+         if len(data_list) > before:
+             sources.append(db)
+     return data_headers, data_list, '\n'.join(sources)

@@ -2,7 +2,8 @@
 # Builds ffmpeg.exe (x64, static, LGPL) with only what speech to text and video frames need: decoding Opus, AMR-NB/WB,
 # AAC, ALAC, MP3, Vorbis and FLAC from Ogg, AMR, MP4/M4A, MP3, ADTS, WAV, Matroska/WebM, CAF and FLAC files, resampling,
 # writing WAV; decoding H.264, HEVC, MPEG-4, H.263, VP8, VP9 and MJPEG video from MP4/MOV/3GP, Matroska/WebM and AVI,
-# scaling, writing JPEG frames.
+# scaling, writing JPEG frames; a video Windows' player cannot decode (an iPhone's HEVC) rewritten as MJPEG and PCM in
+# AVI for viewing, turned upright like the phone shows it.
 # Only needed to rebuild it: the result is committed as src/AleappReader.Core/native/ffmpeg.exe.
 # Run in an MSYS2 UCRT64 shell (pacman -S make diffutils mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm):
 #   sh tools/ffmpeg/build.sh
@@ -23,8 +24,8 @@ cd src/FFmpeg-$TAG
   --enable-demuxer=ogg,amr,amrnb,amrwb,mov,mp3,aac,wav,matroska,caf,flac,avi \
   --enable-decoder=opus,amrnb,amrwb,aac,aac_latm,alac,mp3,mp3float,vorbis,flac,pcm_s16le,pcm_s24le,pcm_f32le,pcm_alaw,pcm_mulaw,h264,hevc,mpeg4,h263,vp8,vp9,mjpeg \
   --enable-parser=opus,aac,aac_latm,mpegaudio,vorbis,flac,h264,hevc,mpeg4video,h263,vp8,vp9 \
-  --enable-muxer=wav,image2 --enable-encoder=pcm_s16le,mjpeg \
-  --enable-filter=aresample,aformat,anull,atrim,scale,format,null \
+  --enable-muxer=wav,image2,avi --enable-encoder=pcm_s16le,mjpeg \
+  --enable-filter=aresample,aformat,anull,atrim,scale,format,null,transpose,hflip,vflip \
   --enable-swresample --enable-swscale \
   --extra-ldflags=-static --pkg-config-flags=--static
 make -j"$(nproc)"

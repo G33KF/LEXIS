@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AleappReader.Core;
@@ -9,12 +9,12 @@ public sealed record CategorySummary(string Name, int Artifacts, long Records);
 /// <summary>A category of the report in the overview: its records, its artifacts and the biggest of them.</summary>
 public sealed record ContentTile(string Name, long Records, int Artifacts, IReadOnlyList<ArtifactInfo> Top)
 {
-    public string Counts => $"{Records:N0} records · {Artifacts:N0} artifact{(Artifacts == 1 ? "" : "s")}";
+    public string Counts => Core.Loc.T("{0:N0} records", Records) + " · " + (Artifacts == 1 ? Core.Loc.T("{0:N0} artifact", Artifacts) : Core.Loc.T("{0:N0} artifacts", Artifacts));
 }
 /// <summary>A kind of user content (Messaging, Social Network, Gallery…) with the categories of the report that hold it.</summary>
 public sealed record ContentKind(string Name, IReadOnlyList<ContentTile> Tiles)
 {
-    public string Counts => $"{Tiles.Sum(t => t.Records):N0} records · {Tiles.Count:N0} source{(Tiles.Count == 1 ? "" : "s")}";
+    public string Counts => Core.Loc.T("{0:N0} records", Tiles.Sum(t => t.Records)) + " · " + (Tiles.Count == 1 ? Core.Loc.T("{0:N0} source", Tiles.Count) : Core.Loc.T("{0:N0} sources", Tiles.Count));
     /// <summary>The first sources by name, for the folded header.</summary>
     public string Apps => string.Join(", ", Tiles.Take(4).Select(t => t.Name)) + (Tiles.Count > 4 ? ", …" : "");
 }
@@ -32,7 +32,7 @@ public sealed partial class SummaryViewModel : ObservableObject
     readonly MainViewModel _main;
     readonly UfdInfo? _ufd;
     readonly string _extraction;
-    readonly ExtractionFiles? _files;
+    ExtractionFiles? _files;   // opened off the UI thread: a tar is indexed whole the first time, minutes on a busy disk
     public bool CanHashContent => _files is not null;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(HashContentCommand))] private string contentResult = "";
     /// <summary>The categories with the user's data by kind (Messaging, Social Network…), the biggest first in each.</summary>
@@ -66,15 +66,15 @@ public sealed partial class SummaryViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<Field> ownerGlance = [];
     /// <summary>The tab shown: 0 Overview, 1 Device, 2 SIM cards, 3 Owner and accounts, 4 Users, 5 Report.</summary>
     [ObservableProperty] private int tab;
-    public string SimCount => SimCards.Count == 0 ? "" : $"{SimCards.Count:N0} SIM card{(SimCards.Count == 1 ? "" : "s")} recorded";
+    public string SimCount => SimCards.Count == 0 ? "" : SimCards.Count == 1 ? Core.Loc.T("{0:N0} SIM card recorded", SimCards.Count) : Core.Loc.T("{0:N0} SIM cards recorded", SimCards.Count);
 
     [RelayCommand]
     void ShowTab(string index) => Tab = int.Parse(index, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Each SIM card as its card shows it: the title, the identifiers it has, the sources.</summary>
     public IReadOnlyList<SimCardView> SimCardViews => SimCards.Select(c => new SimCardView(c.Title,
-        new (string Name, string Value)[] { ("Number", c.Number), ("ICCID", c.Iccid), ("IMSI", c.Imsi), ("MCC", c.Mcc), ("MNC", c.Mnc), ("Carrier", c.Carrier),
-            ("Country", c.Country), ("Slot", c.Slot), ("First seen", c.FirstSeen), ("Last seen", c.LastSeen) }
+        new (string Name, string Value)[] { (Core.Loc.T("Number"), c.Number), ("ICCID", c.Iccid), ("IMSI", c.Imsi), ("MCC", c.Mcc), ("MNC", c.Mnc), (Core.Loc.T("Carrier"), c.Carrier),
+            (Core.Loc.T("Country"), c.Country), (Core.Loc.T("Slot"), c.Slot), (Core.Loc.T("First seen"), c.FirstSeen), (Core.Loc.T("Last seen"), c.LastSeen) }
             .Where(f => f.Value != "").Select(f => new Field(f.Name, f.Value)).ToList(), c.Sources.Replace("\n", " · "))).ToList();
 
     partial void OnSimCardsChanged(IReadOnlyList<SimCard> value) { OnPropertyChanged(nameof(SimCount)); OnPropertyChanged(nameof(SimCardViews)); }
@@ -83,7 +83,7 @@ public sealed partial class SummaryViewModel : ObservableObject
     partial void OnAccountCardsChanged(IReadOnlyList<AccountCardView>? value) => UpdateOwnerGlance();
 
     // what names an account in the overview, in this order, one value of each
-    static readonly string[] CoreValues = ["Full name", "Nickname", "Phone", "E-mail", "Username", "UID"];
+    static readonly string[] CoreValues = ["Full name", "Nickname", "Phone", "E-mail", "Username", "UID", "Account"];
 
     /// <summary>The owner and accounts in short: each account card with its name and main identifiers; until the cards are
     /// read, or when there are none, the first values of the account summary's first parts.</summary>
@@ -94,11 +94,11 @@ public sealed partial class SummaryViewModel : ObservableObject
         {
             OwnerGlance = [.. cards.Take(Max).Select(c => new Field(c.Card.Title, string.Join(" · ", CoreValues
                     .Select(l => c.Card.Values.FirstOrDefault(v => v.Label == l)?.Value).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(3)))),
-                .. cards.Count > Max ? [new Field("Other accounts", $"+{cards.Count - Max:N0}")] : Array.Empty<Field>()];
+                .. cards.Count > Max ? [new Field(Core.Loc.T("Other accounts"), $"+{cards.Count - Max:N0}")] : Array.Empty<Field>()];
             return;
         }
         OwnerGlance = (Accounts ?? []).Where(g => g.Count > 0).Take(4)
-            .Select(g => new Field(g.Title, string.Join("\n", g.Rows.Take(3).Select(r => r.Value)) + (g.Count > 3 ? $"\n+{g.Count - 3:N0} more" : ""))).ToList();
+            .Select(g => new Field(g.Title, string.Join("\n", g.Rows.Take(3).Select(r => r.Value)) + (g.Count > 3 ? "\n" + Core.Loc.T("+{0:N0} more", g.Count - 3) : ""))).ToList();
     }
 
     // the overview's identifiers the artifacts can add to: the label, and the label that makes it redundant
@@ -128,7 +128,7 @@ public sealed partial class SummaryViewModel : ObservableObject
 
     partial void OnSelectedAccountChanged(AccountCardView? value) => value?.Show(_main.Details);
     /// <summary>The extraction as the overview shows it: the file, its type and the UFD's details, and the LEAPP that parsed it.</summary>
-    public IReadOnlyList<Field> ExtractionOverview { get; }
+    [ObservableProperty] private IReadOnlyList<Field> extractionOverview = [];
     /// <summary>The last SIM card and the wipe, setup and restore dates (<see cref="DeviceOverview"/>), read after the view opens.</summary>
     [ObservableProperty] private IReadOnlyList<Field> lastSim = [];
     [ObservableProperty] private IReadOnlyList<Field> lifecycle = [];
@@ -139,9 +139,23 @@ public sealed partial class SummaryViewModel : ObservableObject
     /// <summary>The Statistics view in short: who the device exchanged with most and last, when its user was busiest, its positions.</summary>
     [ObservableProperty] private IReadOnlyList<Field> statistics = [];
     readonly CaseSession _s;
+    bool _hashing, _verifying; // the running state itself: the result texts are translated and cannot be compared
 
     [RelayCommand]
     void OpenStatistics() => _main.ShowStatistics(_s);
+
+    /// <summary>The census in one line under EXTRACTION, read off the UI thread: the saved one of this version, or the one the
+    /// opening is making; none without one (no extraction reachable). Neither source faults.</summary>
+    async Task CensusLineAsync(CaseSession s)
+    {
+        IReadOnlyCollection<UnparsedStore>? stores = await Task.Run(() => UnparsedStores.Saved(s)) is { Version: >= UnparsedStores.InventoryVersion } saved
+            ? saved.Stores : AutoJobs.CensusOf(s) is { } opening ? await opening : null;
+        if (stores is not null)
+            ExtractionOverview = [.. ExtractionOverview, new(Core.Loc.T("Census of the stores no module reads"), UnparsedStores.Summary(stores))];
+    }
+
+    [RelayCommand]
+    void OpenUnparsed() => _main.OpenUnparsedOf(_s);
 
     /// <summary>The main identifiers of a device: each label's distinct values, the UFD's first.</summary>
     public static IReadOnlyList<Field> GlanceOf(IReadOnlyList<(string Group, string Name, string Value)> ufd, IReadOnlyList<DeviceFact> facts)
@@ -170,17 +184,25 @@ public sealed partial class SummaryViewModel : ObservableObject
         _ = LoadStatisticsAsync();
         _extraction = EvidenceOrigin.InputPath(s);
         _ufd = UfdInfo.ForExtraction(_extraction);
-        _files = s.Extraction;
+        _ = Task.Run(() => s.Extraction).ContinueWith(t =>
+        {
+            _files = t.IsCompletedSuccessfully ? t.Result : null;
+            OnPropertyChanged(nameof(CanHashContent));
+            HashContentCommand.NotifyCanExecuteChanged();
+        }, TaskScheduler.FromCurrentSynchronizationContext());
         var ufd = _ufd?.Summary() ?? [];
         Field[] Group(string g) => ufd.Where(x => x.Group == g).Select(x => new Field(x.Name, x.Value)).ToArray();
         Device = Group("Device");
-        Extraction = [new("Extraction file", _extraction), new("Extraction type (ALEAPP input)", m.Params.GetValueOrDefault("type") ?? ""), ..Group("Extraction")];
+        Extraction = [new(Core.Loc.T("Extraction file"), _extraction), new(Core.Loc.T("Extraction type (ALEAPP input)"), m.Params.GetValueOrDefault("type") ?? ""), ..Group("Extraction")];
         var leappName = m.IsIos ? "iLEAPP" : "ALEAPP";
-        Extraction = [.. Extraction, new(m.IsIos ? "Keychain" : "Keystore", ExtractionRunner.KeychainLog(s.RootDir) switch
+        // the log names a keychain only when a supplied one fails; one that was read shows in its artifacts
+        var read = ExtractionRunner.KeychainRead(m.Artifacts)
+            .Select(k => Core.Loc.T("Read by {0}: {1} ({2:N0} records in the Keychain artifacts)", leappName, k.Path, k.Records)).ToList();
+        Extraction = [.. Extraction, new(m.IsIos ? Core.Loc.T("Keychain") : Core.Loc.T("Keystore"), (ExtractionRunner.KeychainLog(s.RootDir), read) switch
             {
-                null => $"Not recorded (the report keeps no {leappName} log)",
-                [] => $"None recorded in the {leappName} log",
-                var lines => string.Join("\n", lines),
+                (null, []) => Core.Loc.T("Not recorded (the report keeps no {0} log)", leappName),
+                ([], []) => Core.Loc.T("None recorded in the {0} log", leappName),
+                var (lines, _) => string.Join("\n", read.Concat(lines ?? [])),
             })];
         CaseInfo = Group("Case");
         var withData = m.Artifacts.Where(a => a.RecordCount > 0).ToList();
@@ -190,13 +212,13 @@ public sealed partial class SummaryViewModel : ObservableObject
         var known = Glance.Select(f => (f.Name, f.Value)).ToList();
         var leapp = m.ParserInfo.GetValueOrDefault("leapp_name") ?? "LEAPP";
         FactsSource = facts.Count == 0
-            ? $"The report keeps no device information from {leapp} (_HTML/_Script_Logs/DeviceInfo.html is missing, as in a portable case). The artifacts below hold it."
-            : $"As noted by {leapp} while parsing, each with the artifact it came from. Values as stored, a list or a SIM card one part per line.";
+            ? Core.Loc.T("The report keeps no device information from {0} (_HTML/_Script_Logs/DeviceInfo.html is missing, as in a portable case). The artifacts below hold it.", leapp)
+            : Core.Loc.T("As noted by {0} while parsing, each with the artifact it came from. Values as stored, a list or a SIM card one part per line.", leapp);
         IReadOnlyList<FactGroup> Groups(LeappDeviceInfo.Section sec) => facts.Where(f => LeappDeviceInfo.Of(f.Category, f.Label) == sec)
             .GroupBy(f => f.Category).Select(g => new FactGroup(g.Key, g.ToList())).ToList();
         (DeviceFacts, OwnerFacts, SimFacts) = (Groups(LeappDeviceInfo.Section.Device), Groups(LeappDeviceInfo.Section.Owner), Groups(LeappDeviceInfo.Section.Sim));
         List<ArtifactInfo> Arts(Func<string, bool> pick) => withData.Where(a => pick(a.Name)).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        (LifecycleArtifacts, OwnerArtifacts, SimArtifacts) = (Arts(LeappDeviceInfo.IsLifecycle), Arts(LeappDeviceInfo.IsOwner), Arts(LeappDeviceInfo.IsSim));
+        (LifecycleArtifacts, OwnerArtifacts, SimArtifacts) = (Arts(n => LeappDeviceInfo.IsLifecycle(n) || withData.Any(a => a.Name == n && a.Category.Contains("wipe", StringComparison.OrdinalIgnoreCase))), Arts(LeappDeviceInfo.IsOwner), Arts(LeappDeviceInfo.IsSim));
         _ = Task.Run(() => { using var con = s.OpenDb(); return AccountRoster.Summarize(AccountRoster.Collect(con, withData)); })
             .ContinueWith(t => Accounts = t.IsCompletedSuccessfully ? t.Result : [], TaskScheduler.FromCurrentSynchronizationContext());
         _ = AccountCardView.LoadAsync(s).ContinueWith(t => AccountCards = t.IsCompletedSuccessfully ? t.Result : [], TaskScheduler.FromCurrentSynchronizationContext());
@@ -211,26 +233,39 @@ public sealed partial class SummaryViewModel : ObservableObject
                     SimHistory.Collect(facts, con, withData), profile, DeviceOverview.UserTable(con, withData));
             })
             .ContinueWith(t => { if (t.IsCompletedSuccessfully) (LastSim, Lifecycle, Users, SimCards, Profile, UserTable) = t.Result; }, TaskScheduler.FromCurrentSynchronizationContext());
-        Contents = withData.GroupBy(a => a.Category).Select(g => (Kind: MacroCategories.UserContentKind(g.Key, g), Tile: new ContentTile(g.Key, g.Sum(a => a.RecordCount), g.Count(),
-                g.OrderByDescending(a => a.RecordCount).Take(4).ToList())))
+        // by the app of the rows, as Analyzed Data: WhatsApp Business has its own tile
+        Contents = withData.SelectMany(a => s.PartsByApp(a).Select(p => (A: a, P: p))).GroupBy(x => x.P.App, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Kind: MacroCategories.UserContentKind(g.Key, g.Select(x => x.A)), Tile: new ContentTile(g.Key, g.Sum(x => x.P.Count), g.Count(),
+                g.OrderByDescending(x => x.P.Count).Take(4).Select(x => x.A).ToList())))
             .Where(x => x.Kind is not null).GroupBy(x => x.Kind!)
             .OrderBy(g => MacroCategories.UserContentKinds.ToList().IndexOf(g.Key))
             .Select(g => new ContentKind(g.Key, [.. g.Select(x => x.Tile).OrderByDescending(t => t.Records)])).ToList();
         _ = Task.Run(() => { using var con = s.OpenDb(); return Core.Statistics.Albums(con, withData); })
             .ContinueWith(t => Albums = t.IsCompletedSuccessfully ? t.Result : [], TaskScheduler.FromCurrentSynchronizationContext());
-        ExtractionOverview = [.. Extraction.Where(f => f.Value != ""), new("Parsed by", m.ParsedBy),
-            new("Display time zone", ValueFormatter.Zone.DisplayName)];
+        // the artifacts the run could not finish first, each with the error the run logged
+        var reasons = ExtractionRunner.FailureReasons(s.RootDir);
+        Modules = m.Modules.OrderBy(x => x.Status is "Complete" or "No files found" or "success").ThenBy(x => x.Name).ThenBy(x => x.Artifact)
+            .Select(x => x.Status == "Error" ? x with { Error = reasons?.GetValueOrDefault(x.Artifact) ?? "" } : x).ToList();
+        var failed = Modules.Where(x => x.Status == "Error").Select(x => x.Artifact == "" ? x.Name : x.Artifact).ToList();
+        ExtractionOverview = [.. Extraction.Where(f => f.Value != ""), new(Core.Loc.T("Parsed by"), m.ParsedBy),
+            .. failed.Count > 0 ? [new Field(Core.Loc.T("Artifacts that failed"), Core.Loc.T("{0:N0} (the error of each is under Report, Modules): {1}", failed.Count,
+                string.Join(", ", failed.Take(8)) + (failed.Count > 8 ? " …" : "")))] : Array.Empty<Field>(),
+            .. ExtractionRunner.LexisNotApplied(s.RootDir) is { Count: > 0 } notApplied
+                ? [new Field(Core.Loc.T("LEXIS extensions not applied"), Core.Loc.T("{0:N0} (the public LEAPP module ran instead; the reason of each is in the run log): {1}",
+                    notApplied.Count, string.Join(", ", notApplied.Take(8)) + (notApplied.Count > 8 ? " …" : "")))] : Array.Empty<Field>(),
+            new(Core.Loc.T("Display time zone"), ValueFormatter.Zone.DisplayName)];
+        // the census of the stores no module reads (Task 129), with a link to them (Task 144)
+        _ = CensusLineAsync(s);
         Info =
         [
-            new("Case folder", s.RootDir),
-            new("Processing status", m.ProcessingStatus),
+            new(Core.Loc.T("Case folder"), s.RootDir),
+            new(Core.Loc.T("Processing status"), m.ProcessingStatus),
             ..m.ParserInfo.Select(kv => new Field(kv.Key, kv.Value)),
-            new("Artifacts", $"{m.Artifacts.Count:N0} ({m.Artifacts.Count(a => a.RecordCount > 0):N0} with data)"),
-            new("Records", m.Artifacts.Sum(a => a.RecordCount).ToString("N0")),
-            new("Display time zone", ValueFormatter.Zone.DisplayName),
+            new(Core.Loc.T("Artifacts"), Core.Loc.T("{0:N0} ({1:N0} with data)", m.Artifacts.Count, m.Artifacts.Count(a => a.RecordCount > 0))),
+            new(Core.Loc.T("Records"), m.Artifacts.Sum(a => a.RecordCount).ToString("N0")),
+            new(Core.Loc.T("Display time zone"), ValueFormatter.Zone.DisplayName),
         ];
         Parameters = m.Params.Select(kv => new Field(kv.Key, kv.Value)).ToList();
-        Modules = m.Modules.OrderBy(x => x.Status == "success").ThenBy(x => x.Name).ToList();
         ModulesText = string.Join(" · ", m.Modules.GroupBy(x => x.Status).Select(g => $"{g.Key}: {g.Count()}"));
         Categories = m.ByCategory.Select(g => new CategorySummary(g.Key, g.Count(), g.Sum(a => a.RecordCount)))
             .OrderByDescending(c => c.Records).ToList();
@@ -239,7 +274,7 @@ public sealed partial class SummaryViewModel : ObservableObject
         if (s.Package is { } package)
         {
             IntegrityOk = package.Intact;
-            Integrity = ExaminerKey.Describe(package) + $"\nContent root (SHA-256 of SHA256SUMS.txt): {package.Root}";
+            Integrity = ExaminerKey.Describe(package) + "\n" + Core.Loc.T("Content root (SHA-256 of SHA256SUMS.txt): {0}", package.Root);
         }
     }
 
@@ -249,46 +284,46 @@ public sealed partial class SummaryViewModel : ObservableObject
     [RelayCommand]
     void OpenAlbum(Album? a) { if (a is not null) _main.OpenFiltered(a.Artifact, a.Filter, $"{a.Artifact.Name} · {a.Name}"); }
 
-    bool CanRunHashContent() => CanHashContent && !ContentResult.StartsWith("Hashing");
+    bool CanRunHashContent() => CanHashContent && !_hashing;
 
     /// <summary>Hashes every file of the extraction (read-only) into a content manifest whose own SHA-256 is the root,
     /// then offers to save the manifest.</summary>
     [RelayCommand(CanExecute = nameof(CanRunHashContent))]
     async Task HashContent()
     {
-        ContentResult = "Hashing every file of the extraction…";
-        var prog = new Progress<(int Done, int Total)>(p => ContentResult = $"Hashing every file of the extraction… {p.Done:N0} / {p.Total:N0}");
+        _hashing = true; ContentResult = Core.Loc.T("Hashing every file of the extraction…");
+        var prog = new Progress<(int Done, int Total)>(p => ContentResult = Core.Loc.T("Hashing every file of the extraction… {0:N0} / {1:N0}", p.Done, p.Total));
         try
         {
-            var (manifest, root, unreadable) = await Task.Run(() => _files!.ContentManifest(prog));
+            var (manifest, root, unreadable) = await Task.Run(() => _files!.ContentManifest(prog)); _hashing = false;
             var files = manifest.Count(c => c == '\n');
-            ContentResult = $"Content root (SHA-256 of the manifest of {files:N0} files): {root}" +
-                            (unreadable.Count == 0 ? "" : $"\n{unreadable.Count:N0} file(s) could not be read and are not in the manifest: " + string.Join(", ", unreadable.Take(10)));
-            var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Save the content manifest", Filter = "SHA-256 manifest (*.sha256)|*.sha256", FileName = root + ".sha256" };
+            ContentResult = Core.Loc.T("Content root (SHA-256 of the manifest of {0:N0} files): {1}", files, root) +
+                            (unreadable.Count == 0 ? "" : "\n" + Core.Loc.T("{0:N0} file(s) could not be read and are not in the manifest: {1}", unreadable.Count, string.Join(", ", unreadable.Take(10))));
+            var dlg = new Microsoft.Win32.SaveFileDialog { Title = Core.Loc.T("Save the content manifest"), Filter = Core.Loc.T("SHA-256 manifest") + " (*.sha256)|*.sha256", FileName = root + ".sha256" };
             if (dlg.ShowDialog() == true)
             {
                 await File.WriteAllTextAsync(dlg.FileName, manifest);
                 ExportLog.Add("Content manifest (SHA-256)", dlg.FileName, $"{files:N0} files");
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { ContentResult = "Could not read the extraction: " + e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { _hashing = false; ContentResult = Core.Loc.T("Could not read the extraction: {0}", e.Message); }
     }
 
-    bool CanRunVerify() => CanVerify && VerifyResult != "Computing SHA-256 of the extraction…";
+    bool CanRunVerify() => CanVerify && !_verifying;
 
     /// <summary>Re-hashes the extraction (read-only) against the SHA-256 recorded in the .ufd file.</summary>
     [RelayCommand(CanExecute = nameof(CanRunVerify))]
     async Task Verify()
     {
-        VerifyResult = "Computing SHA-256 of the extraction…";
+        _verifying = true; VerifyResult = Core.Loc.T("Computing SHA-256 of the extraction…");
         Verified = null;
         try
         {
             var (sha, ok) = await Task.Run(() => UfdInfo.VerifyAsync(_ufd!, _extraction));
-            Verified = ok;
-            VerifyResult = ok ? $"Matches the UFD: {sha}" : $"Does NOT match the UFD. Computed {sha}";
+            _verifying = false; Verified = ok;
+            VerifyResult = ok ? Core.Loc.T("Matches the UFD: {0}", sha) : Core.Loc.T("Does NOT match the UFD. Computed {0}", sha);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { VerifyResult = "Could not read the extraction: " + e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _verifying = false; VerifyResult = Core.Loc.T("Could not read the extraction: {0}", e.Message); }
     }
 
     async Task LoadStatisticsAsync()
@@ -300,19 +335,19 @@ public sealed partial class SummaryViewModel : ObservableObject
             var map = await Task.Run(() => Core.Statistics.Activity(events.Where(e => e.Type != "Cookies").SelectMany(e => e.Epochs)));
             var points = st.Positions.SelectMany(p => p.Points).ToList();
             var places = await Task.Run(() => Core.Statistics.Places(points));
-            static string T(long e) => e == long.MinValue ? "" : ValueFormatter.FormatTime(DateTimeOffset.FromUnixTimeSeconds(e));
+            static string T(long e) => e == long.MinValue ? "" : ValueFormatter.ShowTime(DateTimeOffset.FromUnixTimeSeconds(e));
             var parties = st.Interactions.GroupBy(i => i.Key)
                 .Select(g => (Who: g.First().Display, Count: g.Sum(i => i.Count), Kinds: string.Join(", ", g.Select(i => i.Kind)), Last: g.MaxBy(i => i.Last)!)).ToList();
             var busiestHour = Enumerable.Range(0, map.WeekHours.Length).MaxBy(i => map.WeekHours[i]);
-            string[] days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+            string[] days = [Core.Loc.T("Mon"), Core.Loc.T("Tue"), Core.Loc.T("Wed"), Core.Loc.T("Thu"), Core.Loc.T("Fri"), Core.Loc.T("Sat"), Core.Loc.T("Sun")];
             Statistics = new (string, string)[]
             {
-                ("Parties exchanged with", parties.Count > 0 ? $"{parties.Count:N0} (one-to-one)" : ""),
-                ("Most exchanged with", string.Join("\n", parties.OrderByDescending(p => p.Count).Take(3).Select(p => $"{p.Who}  ·  {p.Count:N0} ({p.Kinds})"))),
-                ("Last exchange", parties.MaxBy(p => p.Last.Last) is { } l && l.Last.Last != long.MinValue ? $"{l.Who}  ·  {T(l.Last.Last)} ({l.Last.Kind}, {(l.Last.LastSent ? "out" : "in")})" : ""),
-                ("Busiest day", map.Days.Count > 0 ? map.Days.MaxBy(d => d.Value) is var d ? $"{StatisticsViewModel.Day(d.Key)}  ·  {d.Value:N0} events of the user" : "" : ""),
-                ("Busiest hour", map.Total > 0 ? $"{days[busiestHour / 24]} {busiestHour % 24:00}:00" : ""),
-                ("Positions", points.Count > 0 ? $"{points.Count:N0}; most at {places.FirstOrDefault()?.Positions ?? 0:N0} in one place" : ""),
+                (Core.Loc.T("Parties exchanged with"), parties.Count > 0 ? Core.Loc.T("{0:N0} (one-to-one)", parties.Count) : ""),
+                (Core.Loc.T("Most exchanged with"), string.Join("\n", parties.OrderByDescending(p => p.Count).Take(3).Select(p => $"{p.Who}  ·  {p.Count:N0} ({p.Kinds})"))),
+                (Core.Loc.T("Last exchange"), parties.MaxBy(p => p.Last.Last) is { } l && l.Last.Last != long.MinValue ? $"{l.Who}  ·  {T(l.Last.Last)} ({l.Last.Kind}, {(l.Last.LastSent ? Core.Loc.T("out") : Core.Loc.T("in"))})" : ""),
+                (Core.Loc.T("Busiest day"), map.Days.Count > 0 ? map.Days.MaxBy(d => d.Value) is var d ? $"{StatisticsViewModel.Day(d.Key)}  ·  {Core.Loc.T("{0:N0} events of the user", d.Value)}" : "" : ""),
+                (Core.Loc.T("Busiest hour"), map.Total > 0 ? $"{days[busiestHour / 24]} {busiestHour % 24:00}:00" : ""),
+                (Core.Loc.T("Positions"), points.Count > 0 ? Core.Loc.T("{0:N0}; most at {1:N0} in one place", points.Count, places.FirstOrDefault()?.Positions ?? 0) : ""),
             }.Where(x => x.Item2 != "").Select(x => new Field(x.Item1, x.Item2)).ToList();
         }
         catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException) { }

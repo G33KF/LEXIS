@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-01",
         "last_update_date": "2026-09-01",
         "requirements": "none",
-        "category": "Seal",
+        "category": "Cloud & Files",
         "sample_data": {
             "emu_a15_oss_v6": "Seal 1.13.1 | 1 rows",
         },
@@ -33,7 +33,7 @@ __artifacts_v2__ = {
                  "v1.13.1, "
                  "https://github.com/JunkFood02/Seal/blob/v1.13.1/app/src/main/java/com/junkfood/seal/util/DownloadUtil.kt",
         "paths": ('*/com.junkfood.seal/databases/app_database*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "download",
     },
     "seal_config": {
@@ -43,7 +43,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-01",
         "last_update_date": "2026-09-01",
         "requirements": "none",
-        "category": "Seal",
+        "category": "Cloud & Files",
         "sample_data": {
             "emu_a15_oss_v6": "Seal 1.13.1 | 1 rows",
         },
@@ -65,7 +65,7 @@ __artifacts_v2__ = {
                  "It was present and empty on the tested device, and is "
                  "named here rather than given its own artifact.",
         "paths": ('*/com.junkfood.seal/databases/app_database*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "settings",
     },
 }

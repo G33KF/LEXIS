@@ -2,18 +2,20 @@ __artifacts_v2__ = {
 'Ph050_1AssetIntResouPhDaPsql': {
 'name': 'Ph050.1-Asset_IntResou-PhDaPsql',
 'description': "Reads ZASSET joined to ZINTERNALRESOURCE and other tables in PhotoData/Photos.sqlite,"
-" for iOS 14 through 26. Each row is one asset paired with one of its internal resource"
+" for iOS 14 through 27. Each row is one asset paired with one of its internal resource"
 " rows, so an asset with several resources appears on several rows and an asset with none"
-" appears once. On iOS 13.7 and earlier, and on iOS 27 and later, the artifact does not"
+" appears once. On iOS 13.7 and earlier, and on iOS 28 and later, the artifact does not"
 " run and reports no rows.",
-'author': 'Scott Koenig',
+'author': 'Scott Koenig, @AlexisBrignoni, Claude',
 'creation_date': '2026-05-28',
-'last_update_date': '2026-10-04',
+'last_update_date': '2026-12-14',
 'version': '6.0',
 'date': '2026-05-27',
 'requirements': 'Acquisition that contains PhotoData-Photos.sqlite',
 'category': 'Photos.sqlite',
-'notes': "The iOS 26 query has not been run on a registered image. Coded columns such as Local"
+'notes': "The iOS 26 query was run on hc_ios26 (iOS 26.5.2, 208 rows) and falken_ios26 (iOS 26.2.1,"
+" 254 rows). The hc_ios26 store has no ZISRECENTLYSAVED column on its asset table, and the tool"
+" reports that column empty there. Coded columns such as Local"
 " Availability, Remote Availability, Resource Type, Datastore Sub-Type and Recipe ID are shown"
 " with labels the module author assigned. The post referenced below says the Recipe ID labels"
 " come from the author's research and testing and that several columns are still being"
@@ -27,7 +29,7 @@ __artifacts_v2__ = {
 " columns. The TSV export can be opened in a spreadsheet or CSV viewer such as Timeline"
 " Explorer (https://ericzimmerman.github.io/#!index.md) to search and filter. Reference: Scott"
 " Koenig, 'iLEAPP Parsers & Photos.sqlite Queries',"
-" https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/",
+" https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/" ' iOS 27.2 is read with the same query as iOS 26; field mapped from a private sample.',
 'paths': ('*/PhotoData/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "database",
@@ -47,25 +49,29 @@ __artifacts_v2__ = {
 'hickman_ios14': 'iOS 14.3 | 336 rows',
 'jess_ios15': 'iOS 15.0.2 | 33 rows',
 'magnet_ios16': 'iOS 16.1.1 | 601 rows',
+'hc_ios26': 'iOS 26.5.2 | 208 rows',
+'falken_ios26': 'iOS 26.2.1 | 254 rows',
 }
 },
 'Ph050_2AssetIntResouSyndPL': {
 'name': 'Ph050.2-Asset_IntResou-SyndPL',
 'description': "Reads ZASSET joined to ZINTERNALRESOURCE and other tables in the Syndication photo"
-" library Photos.sqlite, for iOS 14 through 26. Each row is one asset paired with one of"
+" library Photos.sqlite, for iOS 14 through 27. Each row is one asset paired with one of"
 " its internal resource rows, so an asset with several resources appears on several rows"
-" and an asset with none appears once. On iOS 13.7 and earlier, and on iOS 27 and later,"
+" and an asset with none appears once. On iOS 13.7 and earlier, and on iOS 28 and later,"
 " the artifact does not run and reports no rows.",
-'author': '@AlexisBrignoni, Codex',
+'author': '@AlexisBrignoni, Codex, Claude',
 'creation_date': '2026-05-28',
 'version': '6.0',
 'date': '2026-05-27',
-'last_update_date': '2026-10-07',
+'last_update_date': '2026-12-14',
 'requirements': 'Acquisition that contains Syndication Photo Library Photos.sqlite',
 'category': 'Photos.sqlite',
 'notes': "Original parser and Photos.sqlite research credited to Scott Koenig. Unsupported-version"
 " diagnostics identify Syndication.photoslibrary; query and output behavior are unchanged. "
-"The iOS 26 query has not been run on a registered image. Coded columns such as Local"
+"The iOS 26 query was run on hc_ios26 (iOS 26.5.2, 2 rows) and falken_ios26 (iOS 26.2.1, 28 rows)."
+" The hc_ios26 store has no ZISRECENTLYSAVED column on its asset table, and the tool reports that"
+" column empty there. Coded columns such as Local"
 " Availability, Remote Availability, Resource Type, Datastore Sub-Type and Recipe ID are shown"
 " with labels the module author assigned. The post referenced below says the Recipe ID labels"
 " come from the author's research and testing and that several columns are still being"
@@ -78,7 +84,7 @@ __artifacts_v2__ = {
 " columns. The TSV export can be opened in a spreadsheet or CSV viewer such as Timeline"
 " Explorer (https://ericzimmerman.github.io/#!index.md) to search and filter. Reference: Scott"
 " Koenig, 'iLEAPP Parsers & Photos.sqlite Queries',"
-" https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/",
+" https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/" ' iOS 27.2 is read with the same query as iOS 26; field mapped from a private sample.',
 'paths': ('*/mobile/Library/Photos/Libraries/Syndication.photoslibrary/database/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "database",
@@ -98,25 +104,27 @@ __artifacts_v2__ = {
 'hickman_ios14': 'iOS 14.3 | 0 rows',
 'jess_ios15': 'iOS 15.0.2 | 0 rows',
 'magnet_ios16': 'iOS 16.1.1 | 0 rows',
+'hc_ios26': 'iOS 26.5.2 | 2 rows',
+'falken_ios26': 'iOS 26.2.1 | 28 rows',
 }
 },
 'Ph050_3AssetIntResouGenPlayPsql': {
 'name': 'Ph050.3-Asset_IntResou-GenPlayPsql',
 'description': "Reads ZASSET joined to ZINTERNALRESOURCE and other tables in the Photos.sqlite of the"
-" com.apple.GenerativePlayground photo library, for iOS 18 through 26. Each row is one"
+" com.apple.GenerativePlayground photo library, for iOS 18 through 27. Each row is one"
 " asset paired with one of its internal resource rows, so an asset with several resources"
 " appears on several rows and an asset with none appears once. On iOS 13.7 and earlier,"
-" and on iOS 27 and later, the artifact does not run and reports no rows. The code has no"
+" and on iOS 28 and later, the artifact does not run and reports no rows. The code has no"
 " query for iOS 14 through 17.",
-'author': 'Scott Koenig',
+'author': 'Scott Koenig, @AlexisBrignoni, Claude',
 'creation_date': '2026-05-28',
-'last_update_date': '2026-10-04',
+'last_update_date': '2026-12-14',
 'version': '2.0',
 'date': '2026-05-27',
 'requirements': 'Acquisition that contains Library GenPlay Photos.sqlite',
 'category': 'Photos.sqlite',
-'notes': "Run on one registered image, dexter_ios18 (iOS 18.3.2). The iOS 26 query has not been run on"
-" a registered image. Coded columns such as Local Availability, Remote Availability, Resource"
+'notes': "Run on one registered image, dexter_ios18 (iOS 18.3.2). The iOS 26 query has not been run:"
+" neither registered iOS 26 image (hc_ios26, falken_ios26) holds this database. Coded columns such as Local Availability, Remote Availability, Resource"
 " Type, Datastore Sub-Type and Recipe ID are shown with labels the module author assigned. The"
 " post referenced below says the Recipe ID labels come from the author's research and testing"
 " and that several columns are still being decoded. The module cites no Apple source for the"
@@ -131,7 +139,7 @@ __artifacts_v2__ = {
 " applied to it here. Reference for the query and the column labels as written for"
 " PhotoData/Photos.sqlite and the Syndication library: Scott Koenig, 'iLEAPP Parsers &"
 " Photos.sqlite Queries',"
-" https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/",
+" https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/" ' iOS 27.2 is read with the same query as iOS 26. No iOS 27 sample of this library was available, so the iOS 27 path has not been run.',
 'paths': ('*/mobile/Library/Photos/Libraries/Application/com.apple.GenerativePlayground/00000000-0000-0000-0000-000000000001.photoslibrary/database/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "database",
@@ -159,8 +167,11 @@ def Ph050_1AssetIntResouPhDaPsql(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for PhotoData-Photos.sqlite from iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
+        return (), [], source_path
+    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph050.1 reads iOS 14 to 27. This extraction is iOS {iosversion}, so PhotoData-Photos.sqlite was not queried by this artifact.")
         return (), [], source_path
     if (version.parse(iosversion) >= version.parse("14")) & (version.parse(iosversion) < version.parse("15")):
         source_path = get_file_path(files_found,"Photos.sqlite")
@@ -5855,7 +5866,7 @@ def Ph050_1AssetIntResouPhDaPsql(context):
 
         return data_headers, data_list, source_path
 
-    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("27")):
+    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found, "Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -7101,7 +7112,7 @@ def Ph050_1AssetIntResouPhDaPsql(context):
 
         return data_headers, data_list, source_path
 
-    logfunc("Unsupported version for PhotoData-Photos.sqlite from iOS " + iosversion)
+    logfunc(f"Ph050.1 reads iOS 14 to 27. This extraction is iOS {iosversion}, so PhotoData-Photos.sqlite was not queried by this artifact.")
     return (), [], source_path
 
 @artifact_processor
@@ -7118,8 +7129,11 @@ def Ph050_2AssetIntResouSyndPL(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for Syndication.photoslibrary from iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
+        return (), [], source_path
+    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph050.2 reads iOS 14 to 27. This extraction is iOS {iosversion}, so Syndication.photoslibrary was not queried by this artifact.")
         return (), [], source_path
     if (version.parse(iosversion) >= version.parse("14")) & (version.parse(iosversion) < version.parse("15")):
         source_path = get_file_path(files_found, "Photos.sqlite")
@@ -12814,7 +12828,7 @@ def Ph050_2AssetIntResouSyndPL(context):
 
         return data_headers, data_list, source_path
 
-    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("27")):
+    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found, "Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -14060,7 +14074,7 @@ def Ph050_2AssetIntResouSyndPL(context):
 
         return data_headers, data_list, source_path
 
-    logfunc("Unsupported version for Syndication.photoslibrary from iOS " + iosversion)
+    logfunc(f"Ph050.2 reads iOS 14 to 27. This extraction is iOS {iosversion}, so Syndication.photoslibrary was not queried by this artifact.")
     return (), [], source_path
 
 @artifact_processor
@@ -14077,8 +14091,11 @@ def Ph050_3AssetIntResouGenPlayPsql(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for GenPlay-Photos.sqlite from iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
+        return (), [], source_path
+    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph050.3 reads iOS 18 to 27. This extraction is iOS {iosversion}, so GenPlay-Photos.sqlite was not queried by this artifact.")
         return (), [], source_path
     if (version.parse(iosversion) >= version.parse("18")) & (version.parse(iosversion) < version.parse("26")):
         source_path = get_file_path(files_found, "Photos.sqlite")
@@ -15341,7 +15358,7 @@ def Ph050_3AssetIntResouGenPlayPsql(context):
 
         return data_headers, data_list, source_path
 
-    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("27")):
+    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found, "Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -16587,5 +16604,5 @@ def Ph050_3AssetIntResouGenPlayPsql(context):
 
         return data_headers, data_list, source_path
 
-    logfunc("Unsupported version for GenPlay-Photos.sqlite from iOS " + iosversion)
+    logfunc(f"Ph050.3 reads iOS 18 to 27. This extraction is iOS {iosversion}, so GenPlay-Photos.sqlite was not queried by this artifact.")
     return (), [], source_path

@@ -7,34 +7,46 @@ __artifacts_v2__ = {
             "from the local cache database. The Chat/Chat ID columns identify the conversation; "
             "the Author/Author ID columns identify the sender of each individual message. "
             "Direction is Incoming when the stored flags carry the Incoming bit and Outgoing "
-            "otherwise."
+            "otherwise. Account ID is the number in the account folder name the database "
+            "was read from."
         ),
         "author": "Stek29 / Victor Oreshkin, updated by @AlexisBrignoni, @JamesHabben",
         "creation_date": "2023-05-01", # Placeholder, original date unknown
-        "last_update_date": "2026-10-26",
+        "last_update_date": "2026-11-20",
         "requirements": "Python packages: mmh3",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Original Gist: "
                  "https://gist.github.com/stek29/8a7ac0e673818917525ec4031d77a713/"
                  "9cb766ed4f977d55ccd0187024be92eac11b65ba (the newest revision on 3 October "
                  "2026; the revision this module was written from is not recorded). This module "
-                 "reads the db_sqlite file of every account under telegram-data. Account ID is the "
-                 "peerId of that database's t0 key 2 record, as Telegram Accounts reports it as User "
-                 "ID; Account Name is the username of that peer, else its phone number as stored, "
-                 "else its name; both are blank when the record does not decode. Peer names and "
-                 "media files are looked up across all accounts read. Media files are linked from the postbox/media directory by file name. A "
-                 "database that raises an SQLite error is skipped without a log line, and the "
-                 "located-at path names only the last database read. In the client's "
-                 "TelegramMediaMap record 'bt' is liveBroadcastingTimeout, which this module "
-                 "prints as Period, and 'hdg' is heading (SyncCore_TelegramMediaMap.swift at "
+                 "reads the db_sqlite file of every account under telegram-data. Account ID "
+                 "is taken from the account folder name. Peer names, referenced media records "
+                 "and media files are looked up inside the same account folder as the message. "
+                 "Media files are linked from that account's postbox/media directory by file "
+                 "name. A database that raises an SQLite error is named in the run log; rows "
+                 "read from it before the error are kept. A media entry the decoder cannot "
+                 "read, whether embedded in the message or referenced from it, is named in the "
+                 "run log and the row's Action Data says it could not be read; the message row "
+                 "is kept. This handling was exercised on constructed test data; no tested "
+                 "image produced such an entry. The located-at path lists every "
+                 "database read. In the client's "
+                 "TelegramMediaMap record 'bt' is liveBroadcastingTimeout, printed here as "
+                 "'bt (liveBroadcastingTimeout)' with the stored number and no unit, and 'hdg' "
+                 "is heading (SyncCore_TelegramMediaMap.swift lines 159 to 189 at "
                  "Telegram-iOS 6ad963e5). A location is labelled Dynamic Location Update when "
-                 "either is present. Venue details are stored under 've' and are not reported by "
-                 "this module. A photo message can reference several representations, each with "
+                 "either is present. Venue details are read from the 've' object of the same "
+                 "record: 'ti' title, 'ad' address, 'pr' provider, 'id' and 'ty' type (same "
+                 "file, lines 82 to 102). The venue reading follows that source and was not "
+                 "exercised on a tested image. A photo message can reference several representations, each with "
                  "its own file name, so every representation of an image is offered to the file "
                  "search rather than the largest alone. When only a file with the _partial suffix "
                  "is found under the names the message references, that file is attached and the "
                  "row says so. The row text calls it an incomplete download; what the suffix "
-                 "marks is not sourced here.",
+                 "marks is not sourced here. File, image and webpage IDs shorter than 12 bytes "
+                 "remain unknown; nonempty short IDs are logged with media type and byte length. "
+                 "Message text and independently decoded media metadata are retained. This "
+                 "handling was exercised on constructed test data; no tested image produced "
+                 "a short ID. A database with no message table (t7) gives no rows and is noted in the run log by account id.",
         "paths": (
             '*/telegram-data/account-*/postbox/db/db_sqlite*',
             '*/telegram-data/account-*/postbox/media/**'
@@ -72,13 +84,25 @@ __artifacts_v2__ = {
 
 import datetime
 import os
+import re
 import sqlite3
 import io
 import struct
 import enum
 import mmh3
 
-from scripts.ilapfuncs import artifact_processor, open_sqlite_db_readonly, check_in_media
+from scripts.ilapfuncs import artifact_processor, open_sqlite_db_readonly, check_in_media, logfunc
+
+# A media entry the decoder cannot read raises one of these: struct.error on a short
+# read, ValueError on an unknown value or entry type or a referenced media record that
+# is not found. The entry is reported as unreadable and the message row is kept.
+MEDIA_DECODE_ERRORS = (ValueError, struct.error)
+UNREADABLE_MEDIA = object()
+
+
+def error_name(err):
+    """struct.error's own name is the bare word 'error', which says nothing in a log."""
+    return 'struct.error' if isinstance(err, struct.error) else type(err).__name__
 
 # Code courtesy of Stek29 / Victor Oreshkin
 # Github: https://gist.github.com/stek29
@@ -101,17 +125,15 @@ def telegramMessages(context):
         'Action Data',
         'Forward From',
         'Account ID',
-        'Account Name',
     ]
-    report_file_path = 'Unknown'
+    source_paths = []
 
     data_list = []
 
     # Initialize caches here to avoid mutable default argument issues
     # These caches will be passed to helper functions
-    peer_cache_global = {}
-    media_cache_global = {}
-    media_index_global = {}   # media file basename -> full path, built once
+    # They are rebuilt for each account so one account's records and files
+    # are never used for another account's messages.
 
     # Inner classes and enums (byteutil, MessageDataFlags, FwdInfoFlags, etc.)
     # These are self-contained and should not need modification for this refactor.
@@ -258,7 +280,13 @@ def telegramMessages(context):
             data_bytes = v[0]
             bio = byteutil(io.BytesIO(data_bytes))
             # Pass con and caches down if read_media_entry needs them for get_message
-            media_data = read_media_entry(key, bio, con, cache, message_idx_for_ref_lookup)
+            try:
+                media_data = read_media_entry(key, bio, con, cache, message_idx_for_ref_lookup)
+            except MEDIA_DECODE_ERRORS as err:
+                # One unreadable media record costs its own entry, not the artifact.
+                logfunc(f'Telegram messages: referenced media ns={ns}, id={mid} '
+                        f'could not be read ({error_name(err)}: {err})')
+                media_data = UNREADABLE_MEDIA
             cache[key] = media_data
             # refcnt = bio.read_int32() # refcnt not used elsewhere
             return media_data
@@ -351,28 +379,6 @@ def telegramMessages(context):
         un_val = peer.get('un', '')
         return f"{peerName} (@{un_val} {peerId})" if un_val else f"{peerName} ({peerId})"
 
-    def account_of(con_param, cache_param):
-        """The account a Postbox database belongs to: its peer id (t0 key 2, as Telegram Accounts reads it) and a
-        label from its own peer record, the username first, then the phone number as stored, then the name."""
-        try:
-            cur = con_param.cursor()
-            cur.execute('SELECT value FROM t0 WHERE key = 2')
-            row = cur.fetchone()
-            cur.close()
-        except sqlite3.Error:
-            return '', ''
-        root = PostboxDecoder(row[0]).decodeRootObject() if row and row[0] else None
-        peer_id = root.get('peerId') if isinstance(root, dict) else None
-        if not peer_id:
-            return '', ''
-        try:
-            peer = get_peer(peer_id, con_param, cache_param) or {}
-        except sqlite3.Error:
-            peer = {}
-        name = f"{peer.get('fn', '')} {peer.get('ln', '')}".strip() or peer.get('t', '')
-        label = f"@{peer['un']}" if peer.get('un') else peer.get('p') or name or ''
-        return str(peer_id), label
-
     def print_media_info(m): # Renamed from print_media to avoid confusion, returns dict
         text_for_report = ''
         searchable_filename = None
@@ -438,13 +444,26 @@ def telegramMessages(context):
 
             heading = m.get('hdg')
             accuracy = m.get('acc')
-            period_bt = m.get('bt') # Likely the 'period' for live locations
+            period_bt = m.get('bt') # liveBroadcastingTimeout in TelegramMediaMap
 
-            # Fields often found in venue/static locations
-            venue_title = m.get('venue_title') # Key based on common Telegram structures
-            venue_address = m.get('address')   # Key based on common Telegram structures
-            venue_provider = m.get('provider') # Key based on common Telegram structures
-            venue_id = m.get('venue_id')       # Key based on common Telegram structures
+            # MapVenue object, keys per SyncCore_TelegramMediaMap.swift
+            venue = m.get('ve') if isinstance(m.get('ve'), dict) else {}
+            venue_title = venue.get('ti')
+            venue_address = venue.get('ad')
+            venue_provider = venue.get('pr')
+            venue_id = venue.get('id')
+            venue_type = venue.get('ty')
+            venue_details = []
+            if venue_title:
+                venue_details.append(f"Venue: {venue_title}")
+            if venue_address:
+                venue_details.append(f"Address: {venue_address}")
+            if venue_provider:
+                venue_details.append(f"Provider: {venue_provider}")
+            if venue_id:
+                venue_details.append(f"Venue ID: {venue_id}")
+            if venue_type:
+                venue_details.append(f"Venue Type: {venue_type}")
 
 
             # Differentiate based on presence of fields common in live locations vs static/venue
@@ -455,21 +474,13 @@ def telegramMessages(context):
                     details.append(f"Hdg: {heading}°")
                 if accuracy is not None:
                     details.append(f"Acc: {accuracy}m")
-                if period_bt is not None: # 'bt' seems to be 'period' in seconds for live locations
-                    details.append(f"Period: {period_bt}s")
+                if period_bt is not None:
+                    details.append(f"bt (liveBroadcastingTimeout): {period_bt}")
             else:
                 location_type_str = "Static Location"
-                if venue_title:
-                    details.append(f"Venue: {venue_title}")
-                if venue_address:
-                    details.append(f"Address: {venue_address}")
-                if venue_provider: # e.g., "foursquare", "gplaces"
-                    details.append(f"Provider: {venue_provider}")
-                if venue_id:
-                    details.append(f"Venue ID: {venue_id}")
-                # Could also check for 'acc' (accuracy) here for static points if relevant
                 if accuracy is not None:
                     details.append(f"Acc: {accuracy}m")
+            details.extend(venue_details)
 
             text_for_report = f"{location_type_str}: {'; '.join(details)}"
             # No searchable_filename for these location dicts as they aren't separate files
@@ -486,7 +497,7 @@ def telegramMessages(context):
         return {'text_for_report': text_for_report, 'identifiers_for_file_search': identifiers}
 
     def process_message_for_report(idx, msg_data, con_param, peer_cache_param, media_cache_param,
-                                   files_found_param_main, media_index_param):
+                                   media_index_param):
         direction = 'Incoming' if MessageFlags.Incoming in msg_data['flags'] else 'Outgoing'
         ts = datetime.datetime.fromtimestamp(idx.timestamp, tz=datetime.timezone.utc)
         # idx.peerId is the chat/conversation the message belongs to (distinct from the sender).
@@ -515,13 +526,21 @@ def telegramMessages(context):
         media_search_ids = []
 
         for m_emb in msg_data.get('embeddedMedia', []):
+            if m_emb is UNREADABLE_MEDIA:
+                action_data_parts.append('Embedded media could not be read')
+                continue
             details = print_media_info(m_emb)
             action_data_parts.append(details['text_for_report'])
             media_search_ids.extend(details['identifiers_for_file_search'])
 
         for mref_id_tuple in msg_data.get("referencedMediaIds", []):
             m_ref = get_ref_media(mref_id_tuple[0], mref_id_tuple[1], con_param, media_cache_param, idx)
-            if m_ref:
+            if m_ref is UNREADABLE_MEDIA:
+                action_data_parts.append(
+                    f"Referenced media could not be read: ns={mref_id_tuple[0]}, "
+                    f"id={mref_id_tuple[1]}"
+                )
+            elif m_ref:
                 details = print_media_info(m_ref)
                 action_data_parts.append(details['text_for_report'])
                 media_search_ids.extend(details['identifiers_for_file_search'])
@@ -534,17 +553,8 @@ def telegramMessages(context):
         media_item_ref_id = ''
 
         if media_search_ids:
-            # Index the media directory once per run instead of walking the
-            # whole file list for every message.
-            if not media_index_param:
-                for f_path_item in files_found_param_main:
-                    current_f_path_str = str(f_path_item)
-                    normalized_f_path = current_f_path_str.replace('\\', '/')
-                    if "/postbox/media/" not in normalized_f_path:
-                        continue
-                    media_index_param[normalized_f_path.rsplit('/', 1)[-1]] = \
-                        current_f_path_str
-
+            # media_index_param holds this account's media files only; it is
+            # built once per account in the main loop.
             found_media_file_path = None
             partial_only = False
             for candidate in media_search_ids:
@@ -686,8 +696,14 @@ def telegramMessages(context):
         embeddedMediaCount = buf.read_int32()
         embeddedMedia = [None]*embeddedMediaCount
         for i in range(embeddedMediaCount):
-            # Pass con_param to PostboxDecoder if it needs it
-            embeddedMedia[i] = PostboxDecoder(buf.read_bytes()).decodeRootObject()
+            # The entry is length-prefixed, so a failed decode leaves the message buffer in step.
+            media_bytes = buf.read_bytes()
+            try:
+                embeddedMedia[i] = PostboxDecoder(media_bytes).decodeRootObject()
+            except MEDIA_DECODE_ERRORS as err:
+                logfunc(f'Telegram messages: embedded media entry {i} ({len(media_bytes)} bytes) '
+                        f'could not be read ({error_name(err)}: {err})')
+                embeddedMedia[i] = UNREADABLE_MEDIA
 
         referencedMediaIds = []
         referencedMediaIdsCount = buf.read_int32()
@@ -869,11 +885,14 @@ def telegramMessages(context):
 
         def __init__(self, dec):
             super().__init__(dec)
-            if hasattr(self, 'imageId_raw') and self.imageId_raw:
+            if self.imageId_raw and len(self.imageId_raw) >= 12:
                 bio = byteutil(io.BytesIO(self.imageId_raw))
                 self.imageId = (bio.read_int32(), bio.read_int64())
             else:
-                self.imageId = (None, None) # Default if raw bytes are missing
+                self.imageId = (None, None) # Default if raw bytes are missing or short
+                if self.imageId_raw:
+                    logfunc(f'TelegramMediaImage: short media ID '
+                            f'({len(self.imageId_raw)} bytes); using unknown ID')
 
         @property
         def mediaId(self):
@@ -941,11 +960,14 @@ def telegramMessages(context):
 
         def __init__(self, dec):
             super().__init__(dec)
-            if hasattr(self, 'fileId_raw') and self.fileId_raw:
+            if self.fileId_raw and len(self.fileId_raw) >= 12:
                 bio = byteutil(io.BytesIO(self.fileId_raw))
                 self.fileId = (bio.read_int32(), bio.read_int64())
             else:
                 self.fileId = (None, None)
+                if self.fileId_raw:
+                    logfunc(f'TelegramMediaFile: short media ID '
+                            f'({len(self.fileId_raw)} bytes); using unknown ID')
 
         @property
         def mediaId(self):
@@ -965,11 +987,14 @@ def telegramMessages(context):
 
         def __init__(self, dec):
             super().__init__(dec)
-            if hasattr(self, 'webpageId_raw') and self.webpageId_raw:
+            if self.webpageId_raw and len(self.webpageId_raw) >= 12:
                 bio = byteutil(io.BytesIO(self.webpageId_raw))
                 self.webpageId = (bio.read_int32(), bio.read_int64())
             else:
                 self.webpageId = (None, None)
+                if self.webpageId_raw:
+                    logfunc(f'TelegramMediaWebpage: short media ID '
+                            f'({len(self.webpageId_raw)} bytes); using unknown ID')
 
         @property
         def mediaId(self):
@@ -1071,12 +1096,30 @@ def telegramMessages(context):
         normalized_db_path = file_found_single_path.replace('\\', '/')
         if (normalized_db_path.endswith('db_sqlite')
                 and '/postbox/media/' not in normalized_db_path):
-            report_file_path = file_found_single_path # This is the source_path for the report
+            report_file_path = file_found_single_path
+            account_root = normalized_db_path.rsplit('/postbox/db/', 1)[0]
+            account_match = re.search(r'/account-(\d+)$', account_root)
+            account_id = account_match.group(1) if account_match else ''
+            peer_cache_global = {}
+            media_cache_global = {}
+            media_index_global = {}   # this account's media file basename -> full path
+            media_prefix = account_root + '/postbox/media/'
+            for f_path_item in context.get_files_found():
+                current_f_path_str = str(f_path_item)
+                normalized_f_path = current_f_path_str.replace('\\', '/')
+                if normalized_f_path.startswith(media_prefix):
+                    media_index_global[normalized_f_path.rsplit('/', 1)[-1]] = \
+                        current_f_path_str
 
             db_connection = None
             try:
                 db_connection = open_sqlite_db_readonly(report_file_path)
-                account = account_of(db_connection, peer_cache_global)
+                source_paths.append(report_file_path)
+
+                if not db_connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                                             "AND name = 't7'").fetchone():
+                    logfunc(f'Telegram messages: account {account_id} has no message table (t7)')
+                    continue
 
                 # Iterate over all messages using the helper
                 for idx, msg_content in get_all_messages(db_connection):
@@ -1084,15 +1127,15 @@ def telegramMessages(context):
                         processed_row = process_message_for_report(
                             idx, msg_content, db_connection,
                             peer_cache_global, media_cache_global,
-                            context.get_files_found(), media_index_global
+                            media_index_global
                         )
-                        data_list.append((*processed_row, *account))
+                        data_list.append(processed_row + (account_id,))
 
-            except sqlite3.Error:
-                # print(f"SQLite error processing {report_file_path}: {e}")
-                pass # Or log error appropriately
+            except sqlite3.Error as err:
+                logfunc(f'Telegram messages: error reading {report_file_path}: {err}')
             finally:
                 if db_connection:
                     db_connection.close()
 
-    return data_headers, data_list, report_file_path
+    source_path = '\n'.join(dict.fromkeys(source_paths))
+    return data_headers, data_list, source_path

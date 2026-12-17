@@ -32,6 +32,51 @@ public class VideoFramesTests
         Assert.Null(VideoFrames.Duration("Invalid data found when processing input"));
     }
 
+    /// <summary>What an iPhone's HDR video looks like to ffmpeg: the codecs of its streams, the pixel format left out.</summary>
+    [Fact]
+    public void The_codecs_are_read_from_what_ffmpeg_prints()
+    {
+        const string probe = """
+              Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv, bt2020nc/bt2020/arib-std-b67), 1920x1080, 30 fps
+              Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 160 kb/s (default)
+              Stream #0:2[0x3](und): Data: none (mebx / 0x7862656D), 0 kb/s (default)
+            """;
+        Assert.Equal("hevc (Main 10) (hvc1 / 0x31637668); aac (LC) (mp4a / 0x6134706D)", VideoFrames.Codecs(probe));
+        Assert.Null(VideoFrames.Codecs("Invalid data found when processing input"));
+    }
+
+    /// <summary>LEAPP names a report copy ".None" when it cannot tell the type: the player gets a copy named for its
+    /// content, read-only, the same bytes; a file already named for a player is handed over as it is.</summary>
+    [Fact]
+    public void A_video_LEAPP_named_None_is_played_from_a_copy_named_for_its_content()
+    {
+        static byte[] Box(string type, string brand) => [0, 0, 0, 20, .. "ftyp"u8.ToArray(), .. System.Text.Encoding.ASCII.GetBytes(brand), 0, 0, 0, 0, .. System.Text.Encoding.ASCII.GetBytes(type)];
+        Assert.Equal(".mov", MediaRef.PlayableExtension(Box("qt  ", "qt  ")));
+        Assert.Equal(".mp4", MediaRef.PlayableExtension(Box("isom", "isom")));
+        Assert.Equal(".mov", MediaRef.PlayableExtension([0, 0, 0, 8, .. "wide"u8.ToArray(), 0, 0, 0, 8]));
+        Assert.Null(MediaRef.PlayableExtension("not a video at all"u8));
+
+        var dir = Directory.CreateTempSubdirectory("lexis-play-");
+        try
+        {
+            var bytes = Box("qt  ", "qt  ");
+            var none = Path.Combine(dir.FullName, "abc.None");
+            File.WriteAllBytes(none, bytes);
+            var m = new MediaRef("1", "IMG_0001.MOV", "video/quicktime", null, "media/abc.None", none, "m", "a");
+            var copy = m.PlayableFile();
+            Assert.EndsWith("abc.mov", copy);
+            Assert.NotEqual(none, copy);
+            Assert.Equal(bytes, File.ReadAllBytes(copy));
+            Assert.True(File.GetAttributes(copy).HasFlag(FileAttributes.ReadOnly));
+            Assert.Equal(copy, m.PlayableFile());
+
+            var mp4 = Path.Combine(dir.FullName, "def.mp4");
+            File.WriteAllBytes(mp4, bytes);
+            Assert.Equal(mp4, (m with { FullPath = mp4 }).PlayableFile());
+        }
+        finally { dir.Delete(true); }
+    }
+
     /// <summary>The bundled ffmpeg on a synthetic H.264 + AAC clip of 4 s (FFmpeg's testsrc and sine): duration, 10 frames, the audio track.</summary>
     [Fact]
     public async Task The_bundled_ffmpeg_reads_an_h264_video()
@@ -40,6 +85,7 @@ public class VideoFramesTests
         var video = Path.Combine(AppContext.BaseDirectory, "Fixtures", "testsrc-4s.mp4");
         var d = await VideoFrames.DurationOf(ff, video, default);
         Assert.Equal(TimeSpan.FromSeconds(4), d);
+        Assert.StartsWith("h264", await VideoFrames.CodecsOf(ff, video, default));
         var dir = Directory.CreateTempSubdirectory("lexis-frames-");
         try
         {

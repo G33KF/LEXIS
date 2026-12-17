@@ -1,0 +1,170 @@
+--- a/scripts/artifacts/signalAndroid.py
++++ b/scripts/lexis_artifacts/signalAndroid.py
+@@ -389,6 +389,7 @@
+ from scripts.artifacts.storagePathViews import android_user, canonical_path, unique_files
+ from scripts.ilapfuncs import (artifact_processor, logfunc, convert_unix_ts_to_utc,
+                                check_in_embedded_media)
++from scripts.lexis_artifacts import lexis_signal_columns as lexis_columns  # LEXIS
+ 
+ 
+ SIGNAL_PACKAGE = 'org.thoughtcrime.securesms'
+@@ -627,6 +628,11 @@
+     return profile_name or system_name or phone_number or username or ''
+ 
+ 
++def _signal_name(profile_name, system_name, phone_number, username):  # LEXIS
++    # Signal's own order (Recipient.kt getNameFromLocalData): the system contact name before the profile name
++    return system_name or profile_name or phone_number or username or ''
++
++
+ def _decrypt_attachment(modern_key, data_random, blob):
+     """Decrypt a Signal attachment blob.
+ 
+@@ -1012,7 +1018,7 @@
+     return ', '.join(expressions)
+ 
+ 
+-def _recipient_names(connection, recipient_columns):
++def _recipient_names(connection, recipient_columns, name=_display_name):  # LEXIS: name, the order
+     """Map recipient _id to its display name: profile, contact, number, username."""
+     names = {}
+     if not recipient_columns:
+@@ -1024,7 +1030,7 @@
+                {_recipient_column(recipient_columns, 'recipient', 'e164')},
+                {_recipient_column(recipient_columns, 'recipient', 'username')}
+         FROM recipient'''):
+-        names[row[0]] = _display_name(row[1], row[2], row[3], row[4])
++        names[row[0]] = name(row[1], row[2], row[3], row[4])  # LEXIS: name
+     return names
+ 
+ 
+@@ -1183,6 +1189,9 @@
+         conversations = _conversation_labels(connection, recipient_names)
+         reactions = _reactions_by_message(connection, recipient_names)
+         deletions_and_mentions = _deletions_and_mentions(connection, message_columns, recipient_names)
++        signal_names = _recipient_names(connection, recipient_columns, _signal_name)  # LEXIS
++        signal_conversations = _conversation_labels(connection, signal_names)  # LEXIS
++        lexis_extras = lexis_columns.extras(connection, signal_names)  # LEXIS
+ 
+         # Signal stores the quoted message's send time in quote_id and its author
+         # in quote_author, and finds the original by both (MessageTable.kt L5124
+@@ -1262,6 +1271,11 @@
+                 latest_revision_id if latest_revision_id is not None else '',
+                 original_message_id if original_message_id is not None else '',
+                 deleted_by, mentions, mentions_me,
++                *lexis_extras.get(row[5], lexis_columns.BLANK),  # LEXIS
++                _signal_name(row[7], row[8], row[6], row[9]),  # LEXIS
++                _signal_name(row[11], row[12], row[10], row[13]),  # LEXIS
++                signal_conversations.get(row[2], ''),  # LEXIS
++                signal_names.get(quote_author, ''),  # LEXIS
+             ))
+         connection.close()
+ 
+@@ -1300,6 +1314,9 @@
+         'Deleted By',
+         'Mentions',
+         'Mentions Me',
++        *lexis_columns.EXTRA_HEADERS,  # LEXIS
++        'Sender (Contact Name First)', 'Recipient (Contact Name First)',  # LEXIS
++        'Conversation (Contact Name First)', 'Quoted Author (Contact Name First)',  # LEXIS
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 
+@@ -1335,6 +1352,7 @@
+                 'Yes' if row[9] else 'No',
+                 convert_unix_ts_to_utc(row[10]) if row[10] else '',
+                 row[1],
++                _signal_name(row[6], row[7], row[5], row[8]),  # LEXIS
+             ))
+         connection.close()
+ 
+@@ -1348,6 +1366,7 @@
+         'Read',
+         ('Deleted Timestamp', 'datetime'),
+         'Call ID',
++        'Contact (Contact Name First)',  # LEXIS
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 
+@@ -1371,17 +1390,23 @@
+ 
+         # Membership lives in its own table, keyed by the textual group id
+         members_by_group = {}
++        signal_members = {}  # LEXIS
+         if _table_columns(connection, 'group_membership'):
+-            for group_id, name in connection.execute(f'''
++            for group_id, name, signal_name in connection.execute(f'''
+                 SELECT group_membership.group_id,
+                        COALESCE(NULLIF({_recipient_column(recipient_columns, 'recipient', 'profile_joined_name')}, ''),
+                                 NULLIF({_recipient_column(recipient_columns, 'recipient', 'system_joined_name')}, ''),
++                                NULLIF({_recipient_column(recipient_columns, 'recipient', 'e164')}, ''),
++                                NULLIF({_recipient_column(recipient_columns, 'recipient', 'username')}, '')),
++                       COALESCE(NULLIF({_recipient_column(recipient_columns, 'recipient', 'system_joined_name')}, ''),
++                                NULLIF({_recipient_column(recipient_columns, 'recipient', 'profile_joined_name')}, ''),
+                                 NULLIF({_recipient_column(recipient_columns, 'recipient', 'e164')}, ''),
+                                 NULLIF({_recipient_column(recipient_columns, 'recipient', 'username')}, ''))
+                 FROM group_membership
+                 LEFT JOIN recipient ON group_membership.recipient_id = recipient._id
+             '''):
+                 members_by_group.setdefault(group_id, []).append(name or 'Unknown')
++                signal_members.setdefault(group_id, []).append(signal_name or 'Unknown')  # LEXIS
+ 
+         cursor = connection.cursor()
+         cursor.execute(f'''
+@@ -1407,6 +1432,7 @@
+                 convert_unix_ts_to_utc(row[7]) if row[7] else '',
+                 row[1] or '',
+                 avatars.get(str(row[8]), '') if row[8] is not None else '',
++                ', '.join(signal_members.get(row[1], [])),  # LEXIS
+             ))
+         connection.close()
+ 
+@@ -1421,6 +1447,7 @@
+         ('Last Forced Update', 'datetime'),
+         'Group ID',
+         ('Avatar', 'media'),
++        'Members (Contact Name First)',  # LEXIS
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 
+@@ -1464,6 +1491,8 @@
+                 row[0],
+                 avatars.get(str(row[0]), ''),
+                 avatars.get(f'{row[0]}-sync', ''),
++                row[6] or '',  # LEXIS
++                _signal_name(row[6], row[7], row[2], row[3]),  # LEXIS
+             ))
+         connection.close()
+ 
+@@ -1482,6 +1511,7 @@
+         'Recipient ID',
+         ('Avatar', 'media'),
+         ('Sync Avatar', 'media'),
++        'Profile Name', 'Name (Contact Name First)',  # LEXIS
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 
+@@ -1571,6 +1601,7 @@
+                 row[14],
+                 message_id,
+                 'Yes',
++                _signal_name(row[17], row[18], row[16], row[19]),  # LEXIS
+             ))
+         connection.close()
+ 
+@@ -1587,6 +1618,7 @@
+         data_list.append((
+             '', '', file_modified, file_no_zone, '', '', '', '', '', os.path.getsize(path),
+             context.get_relative_path(path), '', '', '', '', '', '', '', '', '', 'No',
++            '',  # LEXIS
+         ))
+     if unread:
+         logfunc(f'Signal: {unread} app_parts file(s) belong to a data directory whose database '
+@@ -1618,6 +1650,7 @@
+         'Thread ID',
+         'Message ID',
+         'Database Record',
++        'Sender (Contact Name First)',  # LEXIS
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 

@@ -6,9 +6,9 @@ __artifacts_v2__ = {
                        "address and time zone the app held for it.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-09-02",
-        "last_update_date": "2026-09-04",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "IFTTT",
+        "category": "Smart Home & Connected Devices",
         "notes": "Read from class_UserRecord in the app's Realm store (Documents/default.realm) "
                  "with the vendored realm_parser. On the tested extraction the store is Realm "
                  "file format 9, which the "
@@ -35,9 +35,9 @@ __artifacts_v2__ = {
                        "stored with it.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-09-02",
-        "last_update_date": "2026-09-04",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "IFTTT",
+        "category": "Smart Home & Connected Devices",
         "notes": "Read from class_LiveConnectionRecord in the app's Realm store, which is where "
                  "the connected applets are held on the tested extraction; class_AppletRecord "
                  "held no rows there. The service name is "
@@ -65,9 +65,9 @@ __artifacts_v2__ = {
                        "authenticate.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-09-02",
-        "last_update_date": "2026-09-02",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "IFTTT",
+        "category": "Smart Home & Connected Devices",
         "notes": "Read from class_LiveServiceRecord in the app's Realm store. Connected is the "
                  "store's own isConnected value; on the tested extraction it was true on every "
                  "row, so the column is uniform there, and what a false value marks was not "
@@ -91,7 +91,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-02",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "IFTTT",
+        "category": "Smart Home & Connected Devices",
         "notes": "Read from the app-detector.my-apps key of "
                  "Library/Preferences/com.ifttt.ifttt.plist. Each entry is an IFTTT service "
                  "identifier and the numeric identifier the service carries, reported as "
@@ -162,6 +162,10 @@ def _stores(files_found):
             logfunc(f'IFTTT: {os.path.basename(file_found)} did not parse: {error}')
             continue
         if not any(name in tables for name in _MARKER_CLASSES):
+            # The pattern matches any app's Documents/default.realm, so say which
+            # stores were left out. The last three path parts name the container.
+            shown = '/'.join(file_found.replace('\\', '/').split('/')[-3:])
+            logfunc(f'IFTTT: {shown} carries no IFTTT class, not read')
             continue
         found.append((file_found, tables))
     return found

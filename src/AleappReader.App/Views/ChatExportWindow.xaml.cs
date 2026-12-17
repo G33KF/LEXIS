@@ -9,7 +9,7 @@ public partial class ChatExportWindow : Window
     ChatExportWindow(ArtifactInfo a, int chats)
     {
         InitializeComponent();
-        Heading.Text = chats == 1 ? "Chat report" : $"{chats:N0} chat reports";
+        Heading.Text = chats == 1 ? Core.Loc.T("Chat report") : Core.Loc.T("{0:N0} chat reports", chats);
         Theme.SelectedIndex = (int)ChatExportOptions.ThemeFor(a);
     }
 

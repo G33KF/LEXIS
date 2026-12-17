@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-31",
         "last_update_date": "2026-08-31",
         "requirements": "none",
-        "category": "Fossify Keyboard",
+        "category": "Device Activity",
         "sample_data": {
             "emu_a15_oss_v4": "Fossify Keyboard 1.9.1 | 1 rows",
         },
@@ -20,7 +20,7 @@ __artifacts_v2__ = {
                  "clip store was not available to verify here, so the path targets the tested "
                  "org.fossify.keyboard only.",
         "paths": ('*/org.fossify.keyboard/databases/clips.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "clipboard",
     }
 }

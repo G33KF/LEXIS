@@ -6,10 +6,10 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-22",
         "last_update_date": "2026-06-24",
         "requirements": "none",
-        "category": "Kik",
+        "category": "Messaging",
         "notes": "",
         "paths": ('*/mobile/Containers/Shared/AppGroup/*/cores/private/*/attachments/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "paperclip",
         "sample_data": {
             "felix_ios17": "iOS 17.6.1 | Kik Messaging & Chat App 17.0.0 | 0 rows",
@@ -24,8 +24,8 @@ __artifacts_v2__ = {
 }
 
 import os
+import plistlib
 
-import biplist
 
 from scripts.ilapfuncs import artifact_processor, check_in_embedded_media
 
@@ -44,7 +44,7 @@ def kikBplistmeta(context):
             continue
         try:
             with open(file_found, 'rb') as f:
-                plist = biplist.readPlist(f)
+                plist = plistlib.load(f)
         except Exception:  # pylint: disable=broad-exception-caught
             continue  # not a (readable) binary plist
         if not isinstance(plist, dict):

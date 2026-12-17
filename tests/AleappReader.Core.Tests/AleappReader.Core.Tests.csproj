@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AleappReader.Core\AleappReader.Core.csproj" />
+    <!-- The vault tests (LE only, docs/le-only.txt) build against the reserved project, absent from the public copy. -->
+    <ProjectReference Include="..\..\src\AleappReader.Vault\AleappReader.Vault.csproj" Condition="Exists('..\..\src\AleappReader.Vault\AleappReader.Vault.csproj')" />
   </ItemGroup>
 
 </Project>

@@ -22,10 +22,13 @@ public sealed record TimelineEvent(long Epoch, ArtifactInfo Artifact, ColumnInfo
     public string EventType => Column.Display;
     /// <summary>The record's first filled-in fields besides this time, for the timeline row; JSON, XML, plist and HTML
     /// values read as their content, not as stored.</summary>
-    public IReadOnlyList<Highlight> Highlights => Columns.Select((c, i) => (c, i, V: ValueFormatter.Display(Values[i], c)))
+    public IReadOnlyList<Highlight> Highlights => HighlightsIn(ValueFormatter.Zone);
+    public IReadOnlyList<Highlight> HighlightsIn(TimeZoneInfo zone) => Columns.Select((c, i) => (c, i, V: ValueFormatter.Display(Values[i], c, zone)))
         .Where(x => x.c != Column && !x.c.IsMedia && x.V is not ("" or "None"))
         .Take(5).Select(x => new Highlight(x.c.Display, StructuredValue.Brief(Values[x.i]) ?? (x.V.Length > 120 ? x.V[..120] + "…" : x.V))).ToList();
-    public string Summary => string.Join(" | ", Highlights.Select(h => $"{h.Name}: {h.Value}"));
+    public string Summary => SummaryIn(ValueFormatter.Zone);
+    /// <summary>The summary with its times in <paramref name="zone"/>: a COE shows one zone (spec §5 D3).</summary>
+    public string SummaryIn(TimeZoneInfo zone) => string.Join(" | ", HighlightsIn(zone).Select(h => $"{h.Name}: {h.Value}"));
 }
 
 public sealed record Highlight(string Name, string Value);
@@ -44,7 +47,7 @@ public static class Timeline
     internal sealed record Index(ArtifactInfo[] Arts, ColumnInfo[][] Cols, Entry[] Sorted);
 
     // ponytail: whole index in memory (24 bytes an event); page from SQL with a temp table if cases reach tens of millions
-    static readonly ConditionalWeakTable<CaseSession, Index> Cache = new();
+    static readonly ConditionalWeakTable<CaseSession, Lazy<Index>> Cache = new();
 
     static Index Build(CaseSession s)
     {
@@ -74,12 +77,68 @@ public static class Timeline
         return new Index([.. arts], [.. cols], [.. entries]);
     }
 
-    static Index Get(CaseSession s) => Cache.GetValue(s, Build);
+    /// <summary>The index kept with the report (<see cref="ReportCache"/>), null when there is none of this state of the
+    /// report or an artifact or column it names is no longer in the manifest.</summary>
+    internal static Index? Load(CaseSession s) => ReportCache.Read(s, "timeline", r =>
+    {
+        var arts = new ArtifactInfo[Count(r.ReadInt32())];
+        var cols = new ColumnInfo[arts.Length][];
+        for (int i = 0; i < arts.Length; i++)
+        {
+            var (table, name) = (r.ReadString(), r.ReadString());
+            if (s.Manifest.Artifacts.FirstOrDefault(a => a.TableName == table && a.Name == name) is not { } a) return null;
+            arts[i] = a;
+            cols[i] = new ColumnInfo[Count(r.ReadInt32())];
+            for (int c = 0; c < cols[i].Length; c++)
+            {
+                var sql = r.ReadString();
+                if (a.Columns.FirstOrDefault(x => x.Sql == sql) is { } col) cols[i][c] = col; else return null;
+            }
+        }
+        var sorted = new Entry[Count(r.ReadInt32())];
+        for (int i = 0; i < sorted.Length; i++) sorted[i] = new Entry(r.ReadInt64(), r.ReadInt32(), r.ReadInt32(), r.ReadInt64());
+        return new Index(arts, cols, sorted);
+    });
+
+    /// <summary>A count read from a cache file; a damaged one is not an allocation of any size.</summary>
+    static int Count(int n) => n is >= 0 and <= 500_000_000 ? n : throw new InvalidDataException("Damaged timeline cache.");
+
+    static void Save(CaseSession s, string key, Index ix) => ReportCache.Write(s, "timeline", key, w =>
+    {
+        w.Write(ix.Arts.Length);
+        for (int i = 0; i < ix.Arts.Length; i++)
+        {
+            w.Write(ix.Arts[i].TableName);
+            w.Write(ix.Arts[i].Name);
+            w.Write(ix.Cols[i].Length);
+            foreach (var c in ix.Cols[i]) w.Write(c.Sql);
+        }
+        w.Write(ix.Sorted.Length);
+        foreach (var e in ix.Sorted) { w.Write(e.Epoch); w.Write(e.Art); w.Write(e.Col); w.Write(e.RowId); }
+    });
+
+    static Index Get(CaseSession s)
+    {
+        // built once for a report and kept with it: the next opening reads it back instead of reading every record again
+        var lazy = Cache.GetValue(s, x => new Lazy<Index>(() =>
+        {
+            if (Load(x) is { } kept) return kept;
+            var key = ReportCache.Key(x);
+            var built = Build(x);
+            Save(x, key, built);
+            return built;
+        })); // one build per session, even when asked twice at once
+        try { return lazy.Value; }
+        catch { Cache.Remove(s); throw; } // a failed build is tried again next time, as before
+    }
 
     /// <summary>Artifacts that carry dated records, with their event counts (over every session given).</summary>
     public static IReadOnlyList<(string Activity, long Count)> Activities(params IReadOnlyList<CaseSession> sessions) =>
         sessions.Select(Get).SelectMany(ix => ix.Sorted.Select(e => ix.Arts[e.Art].Name)).GroupBy(n => n).Select(g => (g.Key, (long)g.Count()))
             .OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The number of events of a session, without a view of them.</summary>
+    public static long Count(CaseSession s) => Get(s).Sorted.Length;
 
     /// <summary>A page of events. The filter matches the artifact name, the event type or any value of the record.</summary>
     public static (long Total, IReadOnlyList<TimelineEvent> Events) Query(CaseSession s, int offset, int limit,
@@ -94,35 +153,78 @@ public static class Timeline
     /// <summary>The events matching a filter, worked out once; the grid then reads any window of them by position. With
     /// several sessions (the devices of an investigation case) their events are merged in time order, each keeping its
     /// device; <paramref name="devices"/> keeps those of them (null: all). <paramref name="activities"/> keeps those artifacts (null: all),
-    /// <paramref name="from"/> and <paramref name="to"/> the events in that span (Unix seconds, both included).</summary>
+    /// <paramref name="from"/> and <paramref name="to"/> the events in that span (Unix seconds, both included);
+    /// <paramref name="spans"/> those in any of several spans instead (disjoint, in time order).</summary>
     public static View Open(IReadOnlyList<CaseSession> sessions, string? filter = null, IReadOnlyCollection<string>? activities = null,
-        bool descending = false, IReadOnlyCollection<int>? devices = null, long? from = null, long? to = null)
+        bool descending = false, IReadOnlyCollection<int>? devices = null, long? from = null, long? to = null,
+        IReadOnlyList<(long From, long To)>? spans = null)
     {
-        var all = new List<Ref>();
+        var parts = new List<(int Dev, IEnumerable<Entry> Ev)>();
         for (int d = 0; d < sessions.Count; d++)
         {
             if (devices is not null && !devices.Contains(d)) continue;
             var (s, ix) = (sessions[d], Get(sessions[d]));
-            IEnumerable<Entry> ev = ix.Sorted;
-            if (activities is not null) { var keep = ix.Arts.Select(a => activities.Contains(a.Name)).ToArray(); ev = ev.Where(e => keep[e.Art]); }
-            if (from is not null || to is not null) ev = ev.Where(e => e.Epoch >= (from ?? long.MinValue) && e.Epoch <= (to ?? long.MaxValue));
+            // the index is in time order: a span is found by bisection, not by reading every event
+            IEnumerable<Entry> ev = spans is not null ? spans.SelectMany(p => Span(ix.Sorted, p.From, p.To))
+                : from is not null || to is not null ? Span(ix.Sorted, from ?? long.MinValue, to ?? long.MaxValue) : ix.Sorted;
+            var keep = activities is null ? null : ix.Arts.Select(a => activities.Contains(a.Name)).ToArray();
+            if (keep is not null) ev = ev.Where(e => keep[e.Art]);
             if (!string.IsNullOrWhiteSpace(filter))
             {
                 using var con = s.OpenDb();
                 var f = filter.Trim();
-                bool Has(string v) => ArtifactQuery.TextMatches(f, v);
-                var rows = ix.Arts.Select(a => Has(a.Name) ? null : ArtifactQuery.MatchingRowIds(con, a, f, s.SearchSkips(a))).ToArray();
-                ev = ev.Where(e => rows[e.Art] is not { } ids || ids.Contains(e.RowId) || Has(ix.Cols[e.Art][e.Col].Display));
+                var q = SearchQuery.Parse(f);
+                // the artifact name and the event type may hold the searched terms; the exclusions always look at the record
+                var pos = string.Join(" ", q.Clauses.Where(c => !c.Not).Select(c => string.Join(" | ", c.AnyOf)));
+                var neg = string.Join(" ", q.Clauses.Where(c => c.Not).SelectMany(c => c.AnyOf).Select(a => "-" + a));
+                bool Named(string v) => pos != "" && ArtifactQuery.TextMatches(pos, v);
+                // an artifact left out is not searched: its events are already dropped
+                HashSet<long>? Ids(int i, string by) => keep is not null && !keep[i] ? null
+                    : ArtifactQuery.MatchingRowIds(con, ix.Arts[i], by, s.SearchSkips(ix.Arts[i]));
+                var hit = ix.Arts.Select((a, i) => Named(a.Name) ? null : Ids(i, f)).ToArray();
+                var kept = neg == "" ? null : ix.Arts.Select((_, i) => Ids(i, neg)).ToArray();
+                ev = ev.Where(e => (kept?[e.Art] is not { } k || k.Contains(e.RowId)) &&
+                                   (hit[e.Art] is not { } ids || ids.Contains(e.RowId) || Named(ix.Cols[e.Art][e.Col].Display)));
             }
-            var dev = d;
-            all.AddRange(ev.Select(e => new Ref(dev, e)));
+            parts.Add((d, ev));
         }
-        // each device's events are already in order: a stable sort on time alone keeps them, devices in case order
-        var merged = sessions.Count == 1 ? [.. all] : all.OrderBy(r => r.E.Epoch).ToArray();
+        // one array, counted then filled: no growing list and no copy of it
+        var merged = new Ref[parts.Sum(p => p.Ev.Count())];
+        int n = 0;
+        foreach (var (dev, ev) in parts) foreach (var e in ev) merged[n++] = new Ref(dev, e);
+        // each device's events are already in order: with several, by time, then device, then the device's own order
+        if (parts.Count > 1)
+            Array.Sort(merged, (x, y) => x.E.Epoch != y.E.Epoch ? x.E.Epoch.CompareTo(y.E.Epoch)
+                : x.Dev != y.Dev ? x.Dev.CompareTo(y.Dev) : x.E.Art != y.E.Art ? x.E.Art.CompareTo(y.E.Art)
+                : x.E.RowId != y.E.RowId ? x.E.RowId.CompareTo(y.E.RowId) : x.E.Col.CompareTo(y.E.Col));
         return new View(sessions.Select(s => (s, Get(s))).ToArray(), merged, descending);
     }
 
     internal readonly record struct Ref(int Dev, Entry E);
+
+    /// <summary>The entries of <paramref name="sorted"/> (in time order) from <paramref name="from"/> to <paramref name="to"/>, both included.</summary>
+    static ArraySegment<Entry> Span(Entry[] sorted, long from, long to)
+    {
+        int First(long t)
+        {
+            int lo = 0, hi = sorted.Length;
+            while (lo < hi) { var m = (lo + hi) / 2; if (sorted[m].Epoch < t) lo = m + 1; else hi = m; }
+            return lo;
+        }
+        var a = First(from);
+        var b = to == long.MaxValue ? sorted.Length : First(to + 1);
+        return new ArraySegment<Entry>(sorted, a, Math.Max(0, b - a));
+    }
+
+    /// <summary>The times the timeline holds for the given records of a session (table → row ids), one per filled date column,
+    /// in time order: where a chain of events anchored on those records draws them. A record with none is in no timeline.</summary>
+    public static IEnumerable<(string Table, long RowId, long Epoch)> TimesOf(CaseSession s, IReadOnlyDictionary<string, HashSet<long>> rows)
+    {
+        var ix = Get(s);
+        var sets = ix.Arts.Select(a => rows.GetValueOrDefault(a.TableName)).ToArray();
+        foreach (var e in ix.Sorted)
+            if (sets[e.Art] is { } ids && ids.Contains(e.RowId)) yield return (ix.Arts[e.Art].TableName, e.RowId, e.Epoch);
+    }
 
     /// <summary>Filtered events, read by position.</summary>
     public sealed class View

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AleappReader.Core;
@@ -14,7 +14,7 @@ public sealed record HeatRow(string Label, IReadOnlyList<HeatCell> Cells);
 public sealed record HeatWeek(string Month, IReadOnlyList<HeatCell> Days);
 /// <summary>A stretch of the calendar: one column per week.</summary>
 public sealed record HeatYear(string Year, IReadOnlyList<HeatWeek> Weeks, string Total);
-public sealed record PlaceRow(int Rank, string Where, int Positions, int Visits, string First, string Last, double Lat, double Lon);
+public sealed record PlaceRow(int Rank, string Where, int Positions, int Visits, string First, string Last, double Lat, double Lon, string Address);
 public sealed record PeakDay(DateOnly Day, string Text, int Count);
 
 /// <summary>A source the statistics count, on or off: a means of exchange, a type of data, a positions artifact.</summary>
@@ -34,7 +34,7 @@ public sealed partial class StatChoice(string name, long count, bool isChecked, 
 /// </summary>
 public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
 {
-    static readonly string[] Weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    static readonly string[] Weekdays = [Core.Loc.T("Mon"), Core.Loc.T("Tue"), Core.Loc.T("Wed"), Core.Loc.T("Thu"), Core.Loc.T("Fri"), Core.Loc.T("Sat"), Core.Loc.T("Sun")];
     /// <summary>Types of data the user does not do, left out to start.</summary>
     static readonly HashSet<string> OffByDefault = ["Cookies"];
     readonly MainViewModel _main;
@@ -42,13 +42,15 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
     CaseStatistics? _stats;
     IReadOnlyList<ActivitySource> _events = [];
 
-    [ObservableProperty] private string status = "Counting…";
+    [ObservableProperty] private string status = Core.Loc.T("Counting…");
     [ObservableProperty] private IReadOnlyList<StatChoice> means = [];
     [ObservableProperty] private IReadOnlyList<ContactRow> top = [];
     [ObservableProperty] private IReadOnlyList<ContactRow> recent = [];
     [ObservableProperty] private IReadOnlyList<StatChoice> positionSources = [];
     [ObservableProperty] private IReadOnlyList<Field> locations = [];
-    [ObservableProperty] private IReadOnlyList<PlaceRow> places = [];
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PlaceAddresses))] private IReadOnlyList<PlaceRow> places = [];
+    /// <summary>A place listed has a derived address: the places grid shows the column.</summary>
+    public bool PlaceAddresses => Places.Any(p => p.Address != "");
     [ObservableProperty] private IReadOnlyList<StatChoice> activityTypes = [];
     /// <summary>The period of the activity (null: from the first or to the last event).</summary>
     [ObservableProperty] private DateTime? from;
@@ -70,7 +72,7 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
     async Task LoadAsync()
     {
         try { (_stats, _events) = (await Statistics.Of(_s), await Statistics.UserEvents(_s)); }
-        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException) { Status = "Statistics: " + e.Message; return; }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException) { Status = Core.Loc.T("Statistics: {0}", e.Message); return; }
         Means = [.. _stats.Interactions.GroupBy(i => i.Kind).OrderByDescending(g => g.Sum(i => i.Count)).Select(g => new StatChoice(g.Key, g.Sum(i => i.Count), true, ShowContacts))];
         PositionSources = [.. _stats.Positions.Select(p => new StatChoice(p.Name, p.Points.Count, true, () => _ = ShowPlacesAsync()))];
         ActivityTypes = [.. _events.Select(e => new StatChoice(e.Type, e.Epochs.Length, !OffByDefault.Contains(e.Type), () => _ = LoadActivityAsync()))];
@@ -84,7 +86,7 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
     public void Refresh() { ShowContacts(); _ = ShowPlacesAsync(); _ = LoadActivityAsync(); } // the display time zone changed
 
     /// <summary>A day with its weekday in English, as the rest of the interface.</summary>
-    public static string Day(DateOnly d) => d.ToString("yyyy-MM-dd ddd", CultureInfo.InvariantCulture);
+    public static string Day(DateOnly d) => ValueFormatter.Shown(d) + d.ToString(" ddd", CultureInfo.InvariantCulture);
     static string Time(long epoch) => epoch == long.MinValue ? "" : ValueFormatter.FormatTime(DateTimeOffset.FromUnixTimeSeconds(epoch));
     static IReadOnlyList<Field> Fields(params (string Name, string Value)[] xs) => [.. xs.Where(x => x.Value != "").Select(x => new Field(x.Name, x.Value))];
 
@@ -100,8 +102,8 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
                 g.Select(i => i.Contact).OrderByDescending(c => c.StartsWith('+')).First(), // the number with its country code
                 g.Select(i => i.Name).FirstOrDefault(n => n != "") ?? "", g.Sum(i => i.Count), g.Sum(i => i.Sent), last.Last, last.LastSent);
         }).ToList();
-        ContactRow Row(Interaction i, int n) => new(n, i.Display, i.Kind, i.Count, $"{i.Sent:N0} out · {i.Count - i.Sent:N0} in",
-            i.Last == long.MinValue ? "" : $"{Time(i.Last)} ({(i.LastSent ? "out" : "in")})");
+        ContactRow Row(Interaction i, int n) => new(n, i.Display, i.Kind, i.Count, Core.Loc.T("{0:N0} out · {1:N0} in", i.Sent, i.Count - i.Sent),
+            i.Last == long.MinValue ? "" : $"{Time(i.Last)} ({(i.LastSent ? Core.Loc.T("out") : Core.Loc.T("in"))})");
         Top = [.. rows.OrderByDescending(i => i.Count).ThenByDescending(i => i.Last).Take(10).Select((i, n) => Row(i, n + 1))];
         Recent = [.. rows.Where(i => i.Last != long.MinValue).OrderByDescending(i => i.Last).Take(10).Select((i, n) => Row(i, n + 1))];
     }
@@ -114,13 +116,26 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
         var version = ++_placesVersion;
         var on = PositionSources.Where(p => p.IsChecked).Select(p => p.Name).ToHashSet();
         var points = _stats.Positions.Where(p => on.Contains(p.Name)).SelectMany(p => p.Points).ToList();
-        var places = await Task.Run(() => Statistics.Places(points));
+        // each centre with the derived address saved for it, read off the UI thread
+        var places = await Task.Run(() => Statistics.Places(points).Select(p => (P: p, Address: AddressAt(p.Lat, p.Lon))).ToList());
         if (version != _placesVersion) return;
         var dated = points.Where(p => p.Epoch is not null).Select(p => p.Epoch!.Value).ToList();
-        Locations = Fields(("Positions", $"{points.Count:N0} from {on.Count:N0} of {PositionSources.Count:N0} artifacts"),
-            ("First and last", dated.Count > 0 ? $"{Time(dated.Min())}  →  {Time(dated.Max())}" : ""),
-            ("Places (zones of 200 m)", places.Count > 0 ? "the ten with most positions, below" : ""));
-        Places = [.. places.Select((p, i) => new PlaceRow(i + 1, string.Create(CultureInfo.InvariantCulture, $"{p.Lat:0.#####}, {p.Lon:0.#####}"), p.Positions, p.Visits, Time(p.First), Time(p.Last), p.Lat, p.Lon))];
+        Locations = Fields((Core.Loc.T("Positions"), Core.Loc.T("{0:N0} from {1:N0} of {2:N0} artifacts", points.Count, on.Count, PositionSources.Count)),
+            (Core.Loc.T("First and last"), dated.Count > 0 ? $"{ValueFormatter.Shown(Time(dated.Min()))}  →  {ValueFormatter.Shown(Time(dated.Max()))}" : ""),
+            (Core.Loc.T("Places (zones of 200 m)"), places.Count > 0 ? Core.Loc.T("the ten with most positions, below") : ""));
+        Places = [.. places.Select((x, i) => new PlaceRow(i + 1, string.Create(CultureInfo.InvariantCulture, $"{x.P.Lat:0.#####}, {x.P.Lon:0.#####}"), x.P.Positions, x.P.Visits, Time(x.P.First), Time(x.P.Last), x.P.Lat, x.P.Lon, x.Address))];
+    }
+
+    string AddressAt(double lat, double lon) => ExportAddress.At(_s, lat, lon) is { } a ? AddressView.Line(a) : "";
+
+    /// <summary>The places listed with the addresses saved since ("Get address"), when one changed; places listed anew
+    /// meanwhile are left as they are.</summary>
+    public async Task ReaddressAsync()
+    {
+        var places = Places;
+        if (places.Count == 0) return;
+        var again = await Task.Run(() => places.Select(p => p with { Address = AddressAt(p.Lat, p.Lon) }).ToList());
+        if (ReferenceEquals(places, Places) && !again.SequenceEqual(places)) Places = again;
     }
 
     [RelayCommand]
@@ -130,7 +145,7 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
     async Task LoadActivityAsync()
     {
         var version = ++_activityVersion;
-        ActivityText = "Counting…";
+        ActivityText = Core.Loc.T("Counting…");
         var on = ActivityTypes.Where(t => t.IsChecked).Select(t => t.Name).ToHashSet();
         var (from, to) = (From is { } f ? DateOnly.FromDateTime(f) : (DateOnly?)null, To is { } t ? DateOnly.FromDateTime(t) : (DateOnly?)null);
         var map = await Task.Run(() => Statistics.Activity(_events.Where(e => on.Contains(e.Type)).SelectMany(e => e.Epochs), from, to));
@@ -146,10 +161,10 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
                 var days = Enumerable.Range(0, 7).Select(i => w.AddDays(i)).ToList();
                 var month = days.FirstOrDefault(d => d.Day == 1 && d >= first && d <= last);
                 weeks.Add(new(month == default ? "" : month.ToString("MMM", CultureInfo.InvariantCulture), [.. days.Select(d => d < first || d > last ? new HeatCell(-1, "", null)
-                    : map.Days.GetValueOrDefault(d) is var n && n > 0 ? new HeatCell(Shade(n, max), $"{Day(d)}: {n:N0} events — click to open the timeline", d)
-                    : new HeatCell(0, $"{Day(d)}: none", null))]));
+                    : map.Days.GetValueOrDefault(d) is var n && n > 0 ? new HeatCell(Shade(n, max), Core.Loc.T("{0}: {1:N0} events — click to open the timeline", Day(d), n), d)
+                    : new HeatCell(0, Core.Loc.T("{0}: none", Day(d)), null))]));
             }
-            return new HeatYear(title, weeks, $"{map.Days.Where(x => x.Key >= first && x.Key <= last).Sum(x => x.Value):N0} events");
+            return new HeatYear(title, weeks, Core.Loc.T("{0:N0} events", map.Days.Where(x => x.Key >= first && x.Key <= last).Sum(x => x.Value)));
         }
 
         if (map.Days.Count == 0) (LastYear, Years) = (null, []);
@@ -162,13 +177,13 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
                 Grid(y.ToString(), new DateOnly(y, 1, 1) is var a && a > start ? a : start, new DateOnly(y, 12, 31) is var b && b < end ? b : end))];
         }
         var hmax = map.WeekHours.DefaultIfEmpty(0).Max();
-        HeatCell Hour(string name, int d, int h) => map.WeekHours[d * 24 + h] is var n ? new(Shade(n, hmax), $"{name} {h:00}:00–{h:00}:59: {n:N0} events", null) : null!;
+        HeatCell Hour(string name, int d, int h) => map.WeekHours[d * 24 + h] is var n ? new(Shade(n, hmax), Core.Loc.T("{0} {1:00}:00–{1:00}:59: {2:N0} events", name, h, n), null) : null!;
         Hours = [.. Weekdays.Select((name, d) => new HeatRow(name, [.. Enumerable.Range(0, 24).Select(h => Hour(name, d, h))]))];
         Peaks = [.. map.Days.OrderByDescending(x => x.Value).Take(10).Select(x => new PeakDay(x.Key, Day(x.Key), x.Value))];
         var busiest = Enumerable.Range(0, map.WeekHours.Length).MaxBy(i => map.WeekHours[i]);
-        ActivityText = map.Total == 0 ? "No dated events of the types checked in this period." :
-            $"{map.Total:N0} events on {map.Days.Count:N0} days, {ValueFormatter.Zone.DisplayName}. Busiest hour: {Weekdays[busiest / 24]} {busiest % 24:00}:00. " +
-            "One event per record of the types checked, at its first date.";
+        ActivityText = map.Total == 0 ? Core.Loc.T("No dated events of the types checked in this period.") :
+            Core.Loc.T("{0:N0} events on {1:N0} days, {2}.", map.Total, map.Days.Count, ValueFormatter.Zone.DisplayName) + " " + Core.Loc.T("Busiest hour: {0} {1:00}:00.", Weekdays[busiest / 24], busiest % 24) + " " +
+            Core.Loc.T("One event per record of the types checked, at its first date.");
     }
 
     [RelayCommand]
@@ -178,6 +193,6 @@ public sealed partial class StatisticsViewModel : ObservableObject, IRefreshable
     void ShowPlace(PlaceRow? p)
     {
         if (p is not null && _main.Devices.FirstOrDefault(d => d.Session == _s) is { } dev)
-            _main.ShowZoneOnMap([dev], new GeoPoint(p.Lat, p.Lon, "", "", 0, "", $"Place {p.Rank}"));
+            _main.ShowZoneOnMap([dev], new GeoPoint(p.Lat, p.Lon, "", "", 0, "", Core.Loc.T("Place {0}", p.Rank)));
     }
 }

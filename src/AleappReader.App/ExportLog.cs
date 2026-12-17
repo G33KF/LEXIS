@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
@@ -48,18 +48,18 @@ public sealed class ExportLogWindow : Window
 
     ExportLogWindow()
     {
-        Title = "Exports of this session";
+        Title = Core.Loc.T("Exports of this session");
         (Width, Height, ShowInTaskbar) = (980, 420, false);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new DataGrid { ItemsSource = ExportLog.Entries, IsReadOnly = true, AutoGenerateColumns = false, SelectionMode = DataGridSelectionMode.Single };
-        foreach (var (h, p, w) in new[] { ("Time", "TimeText", 140.0), ("What", "What", 220), ("Device / view", "Source", 160), ("Items", "Items", 110), ("Exported to", "Destination", 0) })
+        foreach (var (h, p, w) in new[] { (Core.Loc.T("Time"), "TimeText", 140.0), (Core.Loc.T("What"), "What", 220), (Core.Loc.T("Device / view"), "Source", 160), (Core.Loc.T("Items"), "Items", 110), (Core.Loc.T("Exported to"), "Destination", 0) })
             grid.Columns.Add(new DataGridTextColumn { Header = h, Binding = new Binding(p), Width = w > 0 ? new DataGridLength(w) : new DataGridLength(1, DataGridLengthUnitType.Star) });
         grid.MouseDoubleClick += (_, _) => Reveal(grid.SelectedItem as ExportEntry);
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6) };
-        bar.Children.Add(Button("Show in folder", () => Reveal(grid.SelectedItem as ExportEntry)));
-        bar.Children.Add(Button("Copy path", () => { if (grid.SelectedItem is ExportEntry e) Clipboard.SetText(e.Destination); }));
-        bar.Children.Add(Button("Save the log…", Save));
-        bar.Children.Add(new TextBlock { Text = "Every export of this session, newest first. Kept until LEXIS closes.", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Opacity = 0.7 });
+        bar.Children.Add(Button(Core.Loc.T("Show in folder"), () => Reveal(grid.SelectedItem as ExportEntry)));
+        bar.Children.Add(Button(Core.Loc.T("Copy path"), () => { if (grid.SelectedItem is ExportEntry e) Clipboard.SetText(e.Destination); }));
+        bar.Children.Add(Button(Core.Loc.T("Save the log…"), Save));
+        bar.Children.Add(new TextBlock { Text = Core.Loc.T("Every export of this session, newest first. Kept until LEXIS closes."), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Opacity = 0.7 });
         var dock = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         dock.Children.Add(bar);
@@ -69,7 +69,7 @@ public sealed class ExportLogWindow : Window
 
     static Button Button(string text, Action click)
     {
-        var b = new Button { Content = text, Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(10, 3, 10, 3) };
+        var b = new Button { Content = text, Margin = new Thickness(0, 0, 6, 0), Style = (Style)Application.Current.FindResource("FlatButton") };
         b.Click += (_, _) => click();
         return b;
     }
@@ -77,9 +77,10 @@ public sealed class ExportLogWindow : Window
     static void Reveal(ExportEntry? e)
     {
         if (e is null) return;
-        if (File.Exists(e.Destination)) Process.Start("explorer.exe", $"/select,\"{e.Destination}\"");
-        else if (Directory.Exists(e.Destination)) Process.Start("explorer.exe", $"\"{e.Destination}\"");
-        else MessageBox.Show("No longer there: " + e.Destination, "Exports", MessageBoxButton.OK, MessageBoxImage.Information);
+        // argument lists, not a quoted string (from Alessio Ferrara's fork, github.com/Medvjed80/LEXIS)
+        if (File.Exists(e.Destination)) Process.Start("explorer.exe", ["/select,", e.Destination]);
+        else if (Directory.Exists(e.Destination)) Process.Start("explorer.exe", [e.Destination]);
+        else MessageBox.Show(Core.Loc.T("No longer there: {0}", e.Destination), Core.Loc.T("Exports"), MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     static void Save()
@@ -165,7 +166,8 @@ public static class GridExport
     static string Evaluate(BindingBase binding, object item)
     {
         if (binding is not Binding b) return "";
-        var copy = new Binding { Path = b.Path, Converter = b.Converter, ConverterParameter = b.ConverterParameter, StringFormat = b.StringFormat, Source = item, Mode = BindingMode.OneTime };
+        var copy = new Binding { Path = b.Path, Converter = b.Converter is ShownDateConverter ? null : b.Converter, // dates stay yyyy-MM-dd in a CSV
+            ConverterParameter = b.ConverterParameter, StringFormat = b.StringFormat, Source = item, Mode = BindingMode.OneTime };
         var probe = new TextBlock();
         BindingOperations.SetBinding(probe, TextBlock.TextProperty, copy);
         return probe.Text;

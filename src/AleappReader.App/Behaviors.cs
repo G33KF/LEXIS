@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -59,7 +59,7 @@ public static class DynamicColumns
             DataGridColumn col = cols[i].IsMedia && g.DataContext is ArtifactViewModel ? MediaColumn(i) : new DataGridTextColumn
             {
                 Header = cols[i].Display,
-                Binding = new Binding($"Cells[{i}]"),
+                Binding = new Binding($"Cells[{i}]") { Converter = cols[i].IsDateTime ? ShownDateConverter.Instance : null },
                 SortMemberPath = $"Cells[{i}]", // client-side sort for fully loaded grids (chat table)
                 MaxWidth = 520,
                 Width = DataGridLength.Auto,
@@ -112,6 +112,8 @@ public static class DynamicColumns
         var thumb = new MultiBinding { Converter = new CellThumbConverter() };
         thumb.Bindings.Add(new Binding($"Raw[{i}]"));
         thumb.Bindings.Add(new Binding("DataContext") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(DataGrid), 1) });
+        // a thumbnail decoded in the background: the cell asks again (Task 176)
+        thumb.Bindings.Add(new Binding("DataContext.ThumbsVersion") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(DataGrid), 1) });
         var image = new FrameworkElementFactory(typeof(Image));
         image.SetBinding(Image.SourceProperty, thumb);
         image.SetValue(FrameworkElement.MaxHeightProperty, 48.0);
@@ -138,7 +140,7 @@ public static class DynamicColumns
     sealed class CellThumbConverter : IMultiValueConverter
     {
         public object? Convert(object?[] values, Type t, object? p, System.Globalization.CultureInfo c) =>
-            values is [var raw, ArtifactViewModel vm] ? vm.CellThumb(raw) : null;
+            values is [var raw, ArtifactViewModel vm, ..] ? vm.CellThumb(raw) : null;
         public object[] ConvertBack(object? v, Type[] t, object? p, System.Globalization.CultureInfo c) => throw new NotSupportedException();
     }
 
@@ -147,7 +149,7 @@ public static class DynamicColumns
         var funnel = new TextBlock
         {
             Style = (Style)g.FindResource("Icon"), Text = "\uE71C", FontSize = 10, Margin = new Thickness(4, 0, 0, 0),
-            Foreground = (Brush)g.FindResource("AccentBrush"), ToolTip = "Filtered",
+            Foreground = (Brush)g.FindResource("AccentBrush"), ToolTip = Core.Loc.T("Filtered"),
             Visibility = vm.FilterOf(info.Sql) is null ? Visibility.Collapsed : Visibility.Visible,
         };
         vm.PropertyChanged += (_, e) => // "Clear column filters" in the toolbar
@@ -160,7 +162,7 @@ public static class DynamicColumns
             Content = new TextBlock { Style = (Style)g.FindResource("Icon"), Text = "\uE70D", FontSize = 9 },
             Padding = new Thickness(3, 1, 3, 1), Margin = new Thickness(4, 0, 0, 0), Focusable = false,
             Background = Brushes.Transparent, BorderThickness = new Thickness(0), Cursor = Cursors.Hand,
-            ToolTip = "Sort, filter, hide this column",
+            ToolTip = Core.Loc.T("Sort, filter, hide this column"),
         };
         arrow.Click += (_, e) =>
         {
@@ -180,20 +182,20 @@ public static class DynamicColumns
                 g.Items.SortDescriptions.Clear(); // a list held in memory sorts in place
                 g.Items.SortDescriptions.Add(new SortDescription(info.Sql, col.SortDirection.Value));
             }
-            Add(info.IsDateTime ? "Sort oldest first" : info.Type == "number" ? "Sort smallest first" : "Sort A → Z", () => SortDir(false));
-            Add(info.IsDateTime ? "Sort newest first" : info.Type == "number" ? "Sort largest first" : "Sort Z → A", () => SortDir(true));
+            Add(info.IsDateTime ? Core.Loc.T("Sort oldest first") : info.Type == "number" ? Core.Loc.T("Sort smallest first") : Core.Loc.T("Sort A → Z"), () => SortDir(false));
+            Add(info.IsDateTime ? Core.Loc.T("Sort newest first") : info.Type == "number" ? Core.Loc.T("Sort largest first") : Core.Loc.T("Sort Z → A"), () => SortDir(true));
             menu.Items.Add(new Separator());
-            Add("Filter…", () =>
+            Add(Core.Loc.T("Filter…"), () =>
             {
                 if (Views.ColumnFilterWindow.Ask(Window.GetWindow(g), info, vm.FilterOf(info.Sql)) is not { } r) return;
                 vm.SetColumnFilter(info.Sql, r.Filter);
                 funnel.Visibility = r.Filter is null ? Visibility.Collapsed : Visibility.Visible;
             });
-            Add("Clear filter", () => { vm.SetColumnFilter(info.Sql, null); funnel.Visibility = Visibility.Collapsed; }, vm.FilterOf(info.Sql) is not null);
+            Add(Core.Loc.T("Clear filter"), () => { vm.SetColumnFilter(info.Sql, null); funnel.Visibility = Visibility.Collapsed; }, vm.FilterOf(info.Sql) is not null);
             menu.Items.Add(new Separator());
-            Add("Fit width to content", () => col.Width = new DataGridLength(1, DataGridLengthUnitType.SizeToCells));
-            Add("Hide column", () => col.Visibility = Visibility.Collapsed);
-            Add("Show all columns", () => { foreach (var c in g.Columns) c.Visibility = Visibility.Visible; },
+            Add(Core.Loc.T("Fit width to content"), () => col.Width = new DataGridLength(1, DataGridLengthUnitType.SizeToCells));
+            Add(Core.Loc.T("Hide column"), () => col.Visibility = Visibility.Collapsed);
+            Add(Core.Loc.T("Show all columns"), () => { foreach (var c in g.Columns) c.Visibility = Visibility.Visible; },
                 g.Columns.Any(c => c.Visibility != Visibility.Visible));
             menu.IsOpen = true;
         };
@@ -222,23 +224,28 @@ public static class DynamicColumns
     }
 }
 
+/// <summary>A date or time LEXIS wrote, as the examiner reads it (<see cref="ValueFormatter.Shown(string?)"/>); the bound
+/// value stays yyyy-MM-dd, so sorting and the table's CSV export keep it.</summary>
+// ponytail: on a datetime column it also rewrites a value the report holds as yyyy-MM-dd text (not an epoch LEXIS
+// converted); LAVA stores datetime columns as epochs, so this is rare. Bind the raw value too if it ever matters.
+public sealed class ShownDateConverter : IValueConverter
+{
+    public static readonly ShownDateConverter Instance = new();
+    public object Convert(object? value, Type t, object? p, CultureInfo c) => value switch
+    {
+        DateTime d => ValueFormatter.Shown(d.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)),
+        // the AI send log's times (Task 153: its "When" column was empty), shown in UTC
+        DateTimeOffset o => ValueFormatter.Shown(o.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)),
+        _ => ValueFormatter.Shown(value as string),
+    };
+    public object ConvertBack(object? v, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
+}
+
 /// <summary>Full-size image for the details pane, decoded without locking the file.</summary>
 public sealed class MediaImageConverter : IValueConverter
 {
     public object? Convert(object? value, Type t, object? p, CultureInfo c) =>
-        value is MediaRef { IsImage: true, Exists: true } m ? GalleryViewModel.Thumb(m, 600) : null;
-    public object ConvertBack(object? v, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
-}
-
-/// <summary>Uri for MediaElement (video/audio only).</summary>
-public sealed class MediaUriConverter : IValueConverter
-{
-    public object? Convert(object? value, Type t, object? p, CultureInfo c)
-    {
-        if (value is not MediaRef { Exists: true, Kind: "video" or "audio" } m) return null;
-        try { return new Uri(m.LocalFile()); } // a portable case's is written out of the zip on first play
-        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { return null; }
-    }
+        value is MediaRef { IsImage: true, Exists: true } m ? GalleryViewModel.Thumb(m, int.TryParse(p as string, out var w) ? w : 600) : null;
     public object ConvertBack(object? v, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
 }
 
@@ -252,8 +259,12 @@ public sealed class PreviewFitConverter : IValueConverter
 /// <summary>True when the row id (first value) is in the set (second value).</summary>
 public sealed class InSetConverter : IMultiValueConverter
 {
-    public object Convert(object?[] values, Type t, object? p, CultureInfo c) =>
-        values is [long id, IReadOnlySet<long> set] && set.Contains(id);
+    /// <summary>Whether the id (or path) is in the set; with "visibility", shown or collapsed.</summary>
+    public object Convert(object?[] values, Type t, object? p, CultureInfo c)
+    {
+        var on = values switch { [long id, IReadOnlySet<long> set] => set.Contains(id), [string k, IReadOnlySet<string> set] => set.Contains(k), _ => false };
+        return p is "visibility" ? on ? Visibility.Visible : Visibility.Collapsed : on;
+    }
     public object[] ConvertBack(object? v, Type[] t, object? p, CultureInfo c) => throw new NotSupportedException();
 }
 
@@ -337,7 +348,12 @@ public sealed class TagOfConverter : IMultiValueConverter
 {
     public object? Convert(object?[] values, Type t, object? p, CultureInfo c)
     {
-        var tag = values is [long id, IReadOnlyDictionary<long, string> d] ? d.GetValueOrDefault(id) : null;
+        var tag = values switch
+        {
+            [long id, IReadOnlyDictionary<long, string> d] => d.GetValueOrDefault(id),
+            [string key, IReadOnlyDictionary<string, string> d] => d.GetValueOrDefault(key), // a file's AI mark, by path
+            _ => null,
+        };
         return p is "text" ? tag : p is "visibility" ? tag is null ? Visibility.Collapsed : Visibility.Visible : TagColorConverter.Of(tag);
     }
     public object[] ConvertBack(object? v, Type[] t, object? p, CultureInfo c) => throw new NotSupportedException();
@@ -368,4 +384,94 @@ public sealed class FillWidthConverter : IValueConverter
         return width < min ? min : width / Math.Floor(width / min) - 10.5;
     }
     public object ConvertBack(object? v, Type t, object? p, CultureInfo c) => throw new NotSupportedException();
+}
+
+/// <summary>A chat bubble's picture, decoded off the UI thread (two at a time) and kept in a small cache, so scrolling
+/// a chat full of photos neither stalls nor decodes a picture again each time it comes back into view. A picture whose
+/// bubble left the screen before its turn, or whose view was closed, is not decoded; one that failed is tried again.</summary>
+public static class AsyncMediaImage
+{
+    public static readonly DependencyProperty MediaProperty = DependencyProperty.RegisterAttached(
+        "Media", typeof(MediaRef), typeof(AsyncMediaImage), new PropertyMetadata(null, Changed));
+    public static MediaRef? GetMedia(DependencyObject o) => (MediaRef?)o.GetValue(MediaProperty);
+    public static void SetMedia(DependencyObject o, MediaRef? v) => o.SetValue(MediaProperty, v);
+
+    // 600 px wide and 360,000 px at most (about 1.4 MB): sharp at 200 % in a 300 x 220 bubble; 64 kept, about 90 MB at most
+    const int Width = 600, MaxPixels = 360_000, Kept = 64;
+    static readonly System.Threading.SemaphoreSlim Gate = new(2);
+    static readonly Dictionary<string, LinkedListNode<(string Key, ImageSource Image)>> Index = new(StringComparer.OrdinalIgnoreCase);
+    static readonly LinkedList<(string Key, ImageSource Image)> Order = new(); // most recent first; UI thread only
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Image, Image> Hooked = new();
+
+    static int _gen; // a decode that ends after Clear is not kept
+
+    /// <summary>Drops the pictures kept: called when reports close, so none of them stays in memory.</summary>
+    public static void Clear() { Index.Clear(); Order.Clear(); _gen++; }
+
+    static void Changed(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not Image img) return;
+        if (!Hooked.TryGetValue(img, out _)) { Hooked.Add(img, img); img.Loaded += (_, _) => Show(img); } // back on screen: its picture again
+        Show(img);
+    }
+
+    static void Show(Image img)
+    {
+        img.Source = null;
+        img.ClearValue(FrameworkElement.WidthProperty);
+        img.ClearValue(FrameworkElement.HeightProperty);
+        if (GetMedia(img) is not { IsImage: true, FullPath: { } key } m) return;
+        if (Index.TryGetValue(key, out var hit)) { Order.Remove(hit); Order.AddFirst(hit); img.Source = hit.Value.Image; return; }
+        if (!img.IsLoaded) return; // not on screen yet: Loaded starts it
+        Reserve(img, m);
+        _ = LoadAsync(img, m, key);
+    }
+
+    /// <summary>The bubble keeps the picture's size while it is decoded, read from the file's header only, so a chat
+    /// scrolled to a message does not move when the pictures above it arrive.</summary>
+    static void Reserve(Image img, MediaRef m)
+    {
+        try
+        {
+            if (!m.Exists) return;
+            using var s = m.OpenRead();
+            var f = System.Windows.Media.Imaging.BitmapDecoder.Create(s, System.Windows.Media.Imaging.BitmapCreateOptions.DelayCreation, System.Windows.Media.Imaging.BitmapCacheOption.None).Frames[0];
+            double w = f.PixelWidth, h = f.PixelHeight;
+            if (w < 1 || h < 1) return;
+            // as GalleryViewModel.Thumb decodes it, then as the Image shows it (its DPI, Uniform within the Max sizes)
+            var k = Math.Min(1.0, Width / w);
+            if (w * k * (h * k) > MaxPixels) k = Math.Sqrt(MaxPixels / (w * h));
+            double dw = Math.Max(1, (int)(w * k)) * 96 / (f.DpiX > 0 ? f.DpiX : 96), dh = Math.Max(1, (int)(h * k)) * 96 / (f.DpiY > 0 ? f.DpiY : 96);
+            var fit = Math.Min(1.0, Math.Min(img.MaxWidth / dw, img.MaxHeight / dh));
+            img.Width = dw * fit;
+            img.Height = dh * fit;
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException
+                                      or ArgumentException or FormatException or System.Runtime.InteropServices.COMException) { }
+    }
+
+    static async Task LoadAsync(Image img, MediaRef m, string key)
+    {
+        await Gate.WaitAsync();
+        ImageSource? src;
+        int gen = -1;
+        try
+        {
+            // scrolled past, or its view closed (the report may be closing), before its turn: not decoded at all
+            if (!ReferenceEquals(GetMedia(img), m) || !img.IsLoaded) return;
+            gen = _gen;
+            src = await Task.Run(() => m.Exists ? GalleryViewModel.Thumb(m, Width, MaxPixels) : null);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException or ObjectDisposedException) { src = null; } // shown empty, its reserved size given back
+        finally { Gate.Release(); }
+        if (src is not null && gen == _gen && !Index.ContainsKey(key)) // a failure is not kept: the next showing tries again
+        {
+            Index[key] = Order.AddFirst((key, src));
+            if (Order.Count > Kept) { Index.Remove(Order.Last!.Value.Key); Order.RemoveLast(); }
+        }
+        if (!ReferenceEquals(GetMedia(img), m)) return;
+        img.Source = src;
+        img.ClearValue(FrameworkElement.WidthProperty); // its own size from now on (the same, unless its DPI read otherwise)
+        img.ClearValue(FrameworkElement.HeightProperty);
+    }
 }

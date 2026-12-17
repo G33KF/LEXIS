@@ -2,8 +2,8 @@ __artifacts_v2__ = {
 'Ph051PossibleOptimizedAssetsIntResouPhDaPsql': {
 'name': 'Ph051-Possible_Optimized_Assets_IntResou-PhDaPsql',
 'description': 'Parses asset records from PhotoData-Photos.sqlite ZINTERNALRESOURCE and other tables'
-' on iOS 14 through iOS 26. No iOS 26 image is recorded in sample_data, so the iOS 26'
-' query is unexercised. Rows are limited to ZINTERNALRESOURCE records where'
+' on iOS 14 through iOS 27. The iOS 26 query was run on hc_ios26 and falken_ios26 and'
+' returned no rows on either, so its output on iOS 26 has not been seen. Rows are limited to ZINTERNALRESOURCE records where'
 ' ZDATASTORESUBTYPE is 1, ZLOCALAVAILABILITY is -1 and ZFINGERPRINT is not null. The'
 ' module labels those two values as the original-size main asset resource and as not'
 ' available locally, and the post by Scott Koenig linked at the end describes this'
@@ -15,14 +15,14 @@ __artifacts_v2__ = {
 ' has 234 to 303 columns, depending on the iOS version. The TSV export is easier to'
 ' search and filter than the HTML page.'
 ' https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/',
-'author': 'Scott Koenig',
+'author': 'Scott Koenig, @AlexisBrignoni, Claude',
 'creation_date': '2026-05-28',
-'last_update_date': '2026-10-04',
+'last_update_date': '2026-12-14',
 'version': '6.0',
 'date': '2026-05-26',
 'requirements': 'Acquisition that contains PhotoData-Photos.sqlite',
 'category': 'Photos.sqlite',
-'notes': '',
+'notes': '' 'iOS 27.2 is read with the same query as iOS 26. No iOS 27 data was available that produces rows here, so the iOS 27 output has not been seen.',
 'paths': ('*/PhotoData/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "cloud-upload",
@@ -42,6 +42,8 @@ __artifacts_v2__ = {
 'hickman_ios14': 'iOS 14.3 | 24 rows',
 'jess_ios15': 'iOS 15.0.2 | 0 rows',
 'magnet_ios16': 'iOS 16.1.1 | 0 rows',
+'hc_ios26': 'iOS 26.5.2 | 0 rows',
+'falken_ios26': 'iOS 26.2.1 | 0 rows',
 }
 }
 }
@@ -64,8 +66,11 @@ def Ph051PossibleOptimizedAssetsIntResouPhDaPsql(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for PhotoData-Photos.sqlite from iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
+        return (), [], source_path
+    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph051 reads iOS 14 to 27. This extraction is iOS {iosversion}, so PhotoData-Photos.sqlite was not queried by this artifact.")
         return (), [], source_path
     # Devices upgraded to iOS 16+ can carry an unmigrated database missing
     # newer columns (see #1410/#1411); skip cleanly instead of erroring out.
@@ -5706,7 +5711,7 @@ def Ph051PossibleOptimizedAssetsIntResouPhDaPsql(context):
 
         return data_headers, data_list, source_path
 
-    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("27")):
+    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found, "Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -6953,5 +6958,5 @@ def Ph051PossibleOptimizedAssetsIntResouPhDaPsql(context):
 
         return data_headers, data_list, source_path
 
-    logfunc("Unsupported version for PhotoData-Photos.sqlite from iOS " + iosversion)
+    logfunc(f"Ph051 reads iOS 14 to 27. This extraction is iOS {iosversion}, so PhotoData-Photos.sqlite was not queried by this artifact.")
     return (), [], source_path

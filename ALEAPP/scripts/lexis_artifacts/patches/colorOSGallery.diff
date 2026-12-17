@@ -1,0 +1,78 @@
+--- a/scripts/artifacts/colorOSGallery.py
++++ b/scripts/lexis_artifacts/LEXIS_ColorOSGallery.py
+@@ -104,7 +104,10 @@
+ 
+ 
+ def _stores(context, table, query, name, build):
+-    """Read contributing files once per Android user and collapse duplicate storage views."""
++    """Read contributing files once per Android user and collapse duplicate storage views.
++
++    Each row ends with Source File, the database it came from, left out when the views are compared. query is the SQL
++    text, or a function of the database path returning it."""
+     file_rows, sources = [], []
+     for file_found, user in user_files(context, 'gallery.db', keep_differing_views=True):
+         if not does_table_exist_in_db(file_found, table):
+@@ -114,7 +117,9 @@
+             continue
+         try:
+             db.row_factory = sqlite3.Row
+-            rows = [build(row, user) for row in db.execute(null_absent_columns(file_found, query))]
++            sql = query(file_found) if callable(query) else query
++            rows = [build(row, user) + (context.get_relative_path(file_found),)
++                    for row in db.execute(null_absent_columns(file_found, sql))]
+         except sqlite3.Error as ex:
+             logfunc(f'ColorOS Gallery - {name}: {context.get_relative_path(file_found)} not read: '
+                     f'{type(ex).__name__}')
+@@ -124,7 +129,8 @@
+         file_rows.append((file_found, rows))
+         if rows:
+             sources.append(file_found)
+-    return union_view_rows(context, file_rows), '\n'.join(sources)
++    width = next((len(rows[0]) for _, rows in file_rows if rows), 0)
++    return union_view_rows(context, file_rows, ignore=(width - 1,)), '\n'.join(sources)
+ 
+ 
+ @artifact_processor
+@@ -132,15 +138,21 @@
+     data_headers = (('Date Taken', 'datetime'), ('Date Added', 'datetime'), ('Date Modified', 'datetime'),
+                     ('Recycled', 'datetime'), 'Trashed', 'Path', 'Original Path', 'Display Name', 'MIME Type', 'Size',
+                     'Duration', 'Favourite', 'Latitude', 'Longitude', 'Width', 'Height',
+-                    'Invalid (as stored)', 'MD5', 'Cloud ID', 'Media ID', 'Row ID', 'Android User')
++                    'Invalid (as stored)', 'MD5', 'Cloud ID', 'Media ID', 'Row ID', 'Android User', 'Locked',
++                    'Source File')
+ 
+     def build(r, user):
+         return ((_time(r['datetaken']), _time(r['date_added'], 1), _time(r['date_modified'], 1),
+                  _time(r['date_recycled']))
+                 + _blank(r, 'is_trashed', '_data', '_original_data', '_display_name', 'mime_type', '_size',
+                          'duration', 'is_favorite') + _place(r) + _blank(r, 'width', 'height')
+-                + _blank(r, 'invalid', '_md5', '_global_id', 'media_id', '_id') + (user,))
+-    query = f"SELECT {', '.join(_MEDIA)} FROM local_media ORDER BY datetaken DESC"
++                + _blank(r, 'invalid', '_md5', '_global_id', 'media_id', '_id') + (user, r['lexis_locked']))
++
++    def query(path):
++        # Locked: the media_id is in locked_pictures, a table older versions lack
++        locked = ("CASE WHEN media_id IN (SELECT media_id FROM locked_pictures) THEN 'yes' ELSE '' END"
++                  if does_table_exist_in_db(path, 'locked_pictures') else "''")
++        return f"SELECT {', '.join(_MEDIA)}, {locked} AS lexis_locked FROM local_media ORDER BY datetaken DESC"
+     data_list, source = _stores(context, 'local_media', query, 'Media', build)
+     return data_headers, data_list, source
+ 
+@@ -148,7 +160,7 @@
+ @artifact_processor
+ def coloros_gallery_faces(context):
+     data_headers = ('Android User', 'Path', 'No Face', 'Group ID', 'Group Name', 'Media Type (as stored)',
+-                    'Recycled (as stored)', 'Invalid (as stored)', 'Row ID')
++                    'Recycled (as stored)', 'Invalid (as stored)', 'Row ID', 'Source File')
+ 
+     def build(r, user):
+         return (user,) + _blank(r, '_data', 'no_face', 'group_id', 'group_name', 'media_type', 'is_recycled',
+@@ -163,7 +175,7 @@
+ def coloros_gallery_memories(context):
+     data_headers = (('Start', 'datetime'), ('End', 'datetime'), 'Name', 'Type (as stored)', 'Name Type (as stored)',
+                     'Country', 'City', 'Latitude', 'Longitude', 'Items', 'Cover Path', 'Deleted (as stored)',
+-                    'Row ID', 'Android User')
++                    'Row ID', 'Android User', 'Source File')
+ 
+     def build(r, user):
+         return ((_time(r['start_time']), _time(r['end_time'])) + _blank(r, 'name', 'type', 'name_type', 'country',

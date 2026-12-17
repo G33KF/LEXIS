@@ -19,7 +19,13 @@ public sealed class TagStore
     public TagStore(string caseRoot)
     {
         var local = System.IO.Path.Combine(caseRoot, FileName);
-        Path = File.Exists(local) || CanWrite(caseRoot) ? local : FallbackPath(caseRoot);
+        if (CanWrite(caseRoot)) { Path = local; return; }
+        // a case folder that cannot be written (read-only media): the tags are kept in LEXIS's own data, starting from
+        // those the folder already holds, so they can still be read and changed
+        Path = FallbackPath(caseRoot);
+        if (!File.Exists(local) || File.Exists(Path)) return;
+        File.Copy(local, Path);
+        File.SetAttributes(Path, FileAttributes.Normal);
     }
 
     TagStore() => Path = "";
@@ -32,12 +38,29 @@ public sealed class TagStore
         var byPath = FallbackPath(System.IO.Path.GetFullPath(zipPath));
         var store = new TagStore { Path = contentRoot is null ? byPath : FallbackPath("content:" + contentRoot) };
         var shipped = System.IO.Path.Combine(extractedRoot, FileName);
-        if (!File.Exists(store.Path) && (File.Exists(byPath) || File.Exists(shipped)))
+        if (!File.Exists(store.Path) && (File.Exists(byPath) || (File.Exists(shipped) && IsTagStore(shipped))))
             File.Copy(File.Exists(byPath) ? byPath : shipped, store.Path); // tags kept by path before they were kept by content
         return store;
     }
 
-    static bool CanWrite(string dir)
+    /// <summary>A package's tags are seeded only from a database with LEXIS's tags table (read on a copy, read-only):
+    /// another file of that name is left out rather than breaking the views that list tags.</summary>
+    static bool IsTagStore(string path)
+    {
+        try
+        {
+            using var copy = SqliteFile.Open(path);
+            using var con = copy.Connect(applyWal: true);
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = "SELECT name FROM pragma_table_info('tags')";
+            var cols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var r = cmd.ExecuteReader()) while (r.Read()) cols.Add(r.GetString(0));
+            return new[] { "table_name", "row_id", "tag", "note", "created" }.All(cols.Contains);
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static bool CanWrite(string dir)
     {
         try
         {
@@ -116,6 +139,31 @@ public sealed class TagStore
         tx.Commit();
     }
 
+    /// <summary>Writes the tags and notes of an analysis state import in one transaction (<see cref="AnalysisState.Apply"/>
+    /// decides what each target keeps). From Alessio Ferrara's fork (github.com/Medvjed80/LEXIS).</summary>
+    public void SetImported(IReadOnlyList<(string Table, long RowId, string Tag, string Note)> rows)
+    {
+        if (rows.Count == 0) return;
+        using var con = Open();
+        using var tx = con.BeginTransaction();
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO tags(table_name,row_id,tag,note,created) VALUES(@t,@r,@g,@n,@c)
+            ON CONFLICT(table_name,row_id) DO UPDATE SET tag=excluded.tag, note=excluded.note
+            """;
+        var t = cmd.Parameters.Add("@t", SqliteType.Text);
+        var r = cmd.Parameters.Add("@r", SqliteType.Integer);
+        var g = cmd.Parameters.Add("@g", SqliteType.Text);
+        var n = cmd.Parameters.Add("@n", SqliteType.Text);
+        cmd.Parameters.AddWithValue("@c", DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        foreach (var x in rows)
+        {
+            (t.Value, r.Value, g.Value, n.Value) = (x.Table, x.RowId, x.Tag, x.Note);
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+    }
+
     public void Remove(string table, long rowId)
     {
         if (!File.Exists(Path)) return;
@@ -137,9 +185,11 @@ public sealed class TagStore
         if (table is not null) cmd.Parameters.AddWithValue("@t", table);
         var list = new List<TagEntry>();
         using var r = cmd.ExecuteReader();
+        // read leniently: a row another program wrote with other types is skipped, an odd time shown as 1970
         while (r.Read())
-            list.Add(new TagEntry(r.GetString(0), r.GetInt64(1), r.GetString(2), r.GetString(3),
-                DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(4))));
+            if (r.GetValue(0) is string t && r.GetValue(1) is long row && r.GetValue(2) is string tag)
+                list.Add(new TagEntry(t, row, tag, r.GetValue(3) as string ?? "",
+                    DateTimeOffset.FromUnixTimeSeconds(r.GetValue(4) is long c && c is >= -62135596800 and <= 253402300799 ? c : 0)));
         return list;
     }
 

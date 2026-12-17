@@ -1,15 +1,15 @@
 __artifacts_v2__ = {
 'Ph030iCloudSharedMethodswithNADPhDaPsql': {
 'name': 'Ph030-iCloud Shared Methods NAD-PhDaPsql',
-'description': 'Share and participant records from PhotoData/Photos.sqlite ZSHARE and ZSHAREPARTICIPANT, one row per share and participant pair. Queries cover iOS 14 through 26; no asset records are parsed. Enum fields report raw stored values without assigning sharing-method or invitation-action meanings.',
-'author': '@AlexisBrignoni, Codex',
+'description': 'Share and participant records from PhotoData/Photos.sqlite ZSHARE and ZSHAREPARTICIPANT, one row per share and participant pair. Queries cover iOS 14 through 27; no asset records are parsed. Enum fields report raw stored values without assigning sharing-method or invitation-action meanings.',
+'author': '@AlexisBrignoni, Codex, Claude',
 'creation_date': '2026-05-28',
 'version': '6.0',
 'date': '2026-05-27',
-'last_update_date': '2026-10-05',
+'last_update_date': '2026-12-14',
 'requirements': 'Acquisition that contains PhotoData-Photos.sqlite',
 'category': 'Photos.sqlite',
-'notes': 'Original parser and Photos.sqlite research: Scott Koenig, https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/. Raw enum projections preserve stored NULL and unknown values; per-value interpretations are not emitted.',
+'notes': 'Original parser and Photos.sqlite research: Scott Koenig, https://theforensicscooter.com/2024/05/18/ileapp-parsers-photos-sqlite-queries/. Raw enum projections preserve stored NULL and unknown values; per-value interpretations are not emitted.' ' iOS 27.2 is read with the same query as iOS 26. Its iOS 27 output was read from a private iOS 27.2.1 sample with the iOS version supplied by hand, because no version file was read from that extraction and this artifact needs one (field mapped from a private sample). On iOS 27 the participant share entity column (Z66_SHARE on iOS 26) is renumbered by entity name from the Z_PRIMARYKEY table of the store before the query runs. It is reported raw, and its header keeps the iOS 26 name. The iOS 27.2 store has no ZSHAREPARTICIPANT.ZROLE or ZPERMISSION; those columns are reported empty. The store has ZCPLROLE, ZCPLPERMISSION and ZPARTICIPANTROLE, which this artifact does not read; whether they hold the same values is not established.' ' In the tested iOS 27.2.1 store the shared album was a ZSHARE row of the CollectionShare entity. This artifact showed it under the same headers as a Shared Photo Library, with its title in the zShare-Title-SPL-18 column. Ph036.1 reports these albums, Ph036.2 their posts and Ph036.3 their comments and reactions.',
 'paths': ('*/PhotoData/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "cloud-upload",
@@ -36,6 +36,7 @@ __artifacts_v2__ = {
 import os
 from packaging import version
 from scripts.ilapfuncs import artifact_processor, get_file_path, get_sqlite_db_records, null_absent_columns, logfunc, iOS
+from scripts.artifacts.Ph126iOS26REFforAssetAnalysis import renumber_photos_entities
 
 @artifact_processor
 def Ph030iCloudSharedMethodswithNADPhDaPsql(context):
@@ -51,8 +52,11 @@ def Ph030iCloudSharedMethodswithNADPhDaPsql(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for PhotoData-Photos.sqlite iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
+        return (), [], source_path
+    if (version.parse(iosversion) <= version.parse("13.7")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph030 reads iOS 14 to 27. This extraction is iOS {iosversion}, so PhotoData-Photos.sqlite was not queried by this artifact.")
         return (), [], source_path
     if (version.parse(iosversion) >= version.parse("14")) & (version.parse(iosversion) < version.parse("16")):
         source_path = get_file_path(files_found,"Photos.sqlite")
@@ -530,7 +534,7 @@ def Ph030iCloudSharedMethodswithNADPhDaPsql(context):
 
         return data_headers, data_list, source_path
 
-    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("27")):
+    elif (version.parse(iosversion) >= version.parse("26")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found,"Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -595,7 +599,7 @@ def Ph030iCloudSharedMethodswithNADPhDaPsql(context):
         ORDER BY zShare.ZCREATIONDATE
         '''
 
-        db_records = get_sqlite_db_records(source_path, null_absent_columns(source_path, query))
+        db_records = get_sqlite_db_records(source_path, null_absent_columns(source_path, renumber_photos_entities(source_path, query, iosversion)))
         for row in db_records:
             data_list.append((row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9],
             row[10], row[11], row[12], row[13], row[14], row[15], row[16], row[17], row[18],
@@ -653,7 +657,7 @@ def Ph030iCloudSharedMethodswithNADPhDaPsql(context):
         ('zShare-LastParticipant Asset Trash Notification Date-46', 'datetime'),
         ('zShare-Last Participant Asset Trash Notification View Date-47', 'datetime'),
         'zShare-Z_ENT Raw Value-48')
-        data_list = list(get_sqlite_db_records(source_path, null_absent_columns(source_path, query)))
+        data_list = list(get_sqlite_db_records(source_path, null_absent_columns(source_path, renumber_photos_entities(source_path, query, iosversion))))
 
         return data_headers, data_list, source_path
 

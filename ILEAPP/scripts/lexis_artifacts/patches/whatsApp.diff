@@ -1,0 +1,313 @@
+--- a/scripts/artifacts/whatsApp.py
++++ b/scripts/lexis_artifacts/whatsApp.py
+@@ -1,8 +1,10 @@
++# LEXIS copy of scripts/artifacts/whatsApp.py (ILEAPP upstream d7993962) with the LEXIS changes. Not a plugin
++# (lexis_artifacts/base is not scanned): LEXIS_WhatsApp load it in place of the original.
+ __artifacts_v2__ = {
+     'whatsAppCallHistory': {
+         'name': 'WhatsApp - Call History',
+         'description': 'Extract call history from WhatsApp',
+-        'author': '@Vinceckert',
++        'author': '@Vinceckert, @G33KF, Claude',
+         'creation_date': '2024-05-31',
+         'last_update_date': '2026-09-11',
+         'requirements': 'none',
+@@ -118,7 +120,7 @@
+                  "and on wilkerson_iphone16_ios26 on 60, and Group Sender Address Book Name on none of "
+                  "either. Neither has a value on any row of the other images. Sender ID, Chat ID and From ID show the JID as stored "
+                  "on every row, including one ending in @lid. LID columns (added 2026-12-15; the last five "
+-                 "columns): where the Sender ID ends in @lid, Sender Phone Number (from LID) is the one phone "
++                 "public columns): where the Sender ID ends in @lid, Sender Phone Number (from LID) is the one phone "
+                  "number LID.sqlite stores for that LID in ZWAPHONENUMBERLIDPAIR or ZWAZACCOUNT, read as "
+                  "WhatsApp - LID Phone Numbers reads them, from the LID.sqlite in the same folder as "
+                  "ChatStorage.sqlite. Sender Address Book Name (from LID) is the ZFULLNAME of the ContactsV2 "
+@@ -172,14 +174,38 @@
+                  "ZWAMEDIAITEM.ZMETADATA (the reading of Whatsapp-Chat-Exporter). The report shows ZTEXT or [message "
+                  "type N] when it has none, and Local User when it is from the device, else its Sender ID "
+                  "or ZFROMJID. An unresolved quote shows the stanza id when the reply has no match "
+-                 "in that chat. Reactions: field 7 of the message's "
++                 "in that chat. LEXIS: Quoted In Another Chat gives, for a quote with no match in its "
++                 "own chat, each message of another chat of the same database with that ZSTANZAID, as its "
++                 "chat's ZCONTACTJID, then its sender and text read as above; blank otherwise. "
++                 "Reactions: field 7 of the message's "
+                  "ZWAMESSAGEINFO.ZRECEIPTINFO, read as WhatsApp - Message Reactions reads it, in reaction "
+                  "time order, each as the reaction followed by the JID of entry 7.1 as stored (7.2 entries "
+                  "carry none); an empty reaction is not listed. On josh_ios15_ffs (sample_data key "
+                  "hickman_ios15) 5 rows have a System Event, 1 a quoted message, 1 reactions and 2 a "
+                  "Local Path To Media, and no row matched a call; on iphone11_ios17 4 rows took a call "
+                  "from CallHistory.sqlite. The other branches of these columns are exercised by synthetic "
+-                 "databases.",
++                 "databases. "
++                 "LEXIS: Message Type and Description follow the public columns. Message Type names ZMESSAGETYPE "
++                 "after what the rows of that value held on a private sample and on iphone11_ios17, beside the "
++                 "stored value: 0 Text (ZTEXT), 1 Image, 2 Video and 3 Audio (a JPEG, MP4 or Opus file), 4 Contact "
++                 "card (a vCard in ZVCARDSTRING), 5 Location (coordinates), 7 Link (text with a URL and title), 8 "
++                 "Document (PDF and other files), 15 Sticker (WebP and .was files), 6, 10 and 28 System message (no "
++                 "text, an event type), 14 Deleted message (no text or file; ZTITLE held an ID shaped like a "
++                 "ZSTANZAID that no message in the database had) and 59 Call. There is no vendor source for these "
++                 "labels. Any other value is named by the MIME type its media item stores in ZVCARDSTRING (image, "
++                 "video, audio, or Document for application) and otherwise reported as stored. Description is "
++                 "blank where Call ID or System Event has a value. Otherwise it says what a message holds when "
++                 "it has no text: the contact card's ZVCARDNAME and the vCard's TEL values, the coordinates of a "
++                 "location, the ZTITLE of a deleted message, the message and event types of a ZMESSAGETYPE 6 row "
++                 "as stored. Where it has no text or file path, Description says that nothing is stored in it. A "
++                 "message of ZMESSAGETYPE 59 with no matching call takes Description from its media item's "
++                 "ZMETADATA, field 87 and within it field 1, ending in 'from the message metadata': its field 1 "
++                 "read as voice (0) or video (1) call, field 3 as the duration in seconds and field 2 as the "
++                 "outcome, labelled as the ZOUTCOME the same calls had (0 Ended, 1 Not answered or Missed, 3 "
++                 "Rejected) and otherwise reported as stored. Seen on a private sample where some of these "
++                 "messages matched a call: field 1 equalled the call's ZVIDEO on every matched call, field 3 its "
++                 "whole-second ZDURATION on nearly all, and field 2 read 0, 1 and 3 where ZOUTCOME read 0, 1 and "
++                 "4. There is no vendor source for these fields.",
+         'paths': (
+             '*/mobile/Containers/Shared/AppGroup/*/ChatStorage.sqlite*',
+             '*/mobile/Containers/Shared/AppGroup/*/ContactsV2.sqlite*',
+@@ -223,7 +249,7 @@
+         'description': "Contact rows from the ZWAADDRESSBOOKCONTACT table of WhatsApp "
+                        "ContactsV2.sqlite, with name, about text, phone number and WhatsApp ID as "
+                        "stored",
+-        'author': '@AlexisBrignoni',
++        'author': '@AlexisBrignoni, @G33KF, Claude',
+         'creation_date': '2021-03-26',
+         'last_update_date': '2026-12-08',
+         'requirements': '',
+@@ -267,7 +293,11 @@
+                  "Unknown. The local account label for Photo.jpg is inferred from the file name. "
+                  "Pictures for the same user appear with the highest picture id first. These files may be "
+                  "cached copies. A photo changed or removed later may still be here. On iphone11_ios17 "
+-                 "51 files give 49 rows, 4 of them with a JID from ZWAPROFILEPICTUREITEM.",
++                 "51 files give 49 rows, 4 of them with a JID from ZWAPROFILEPICTUREITEM. "
++                 "LEXIS: JID Built From File Name, where no ZWAPROFILEPICTUREITEM row names the picture, is the "
++                 "user part with @s.whatsapp.net, or @g.us when longer than the 15 digits of a phone number. It "
++                 "is built, not stored: a user whose JID ends in @lid gets the wrong domain. A WhatsApp container "
++                 "whose ChatStorage.sqlite is not in the extraction is read too.",
+         'paths': (
+             '*/mobile/Containers/Shared/AppGroup/*/ChatStorage.sqlite*',
+             '*/mobile/Containers/Shared/AppGroup/*/Media/Profile/*'),
+@@ -491,6 +521,117 @@
+     return _SYSTEM_EVENTS.get((message_type, event_type)) or \
+         f'message type {message_type}, event type {_stored(event_type)} (as stored)'
+ 
++
++# What the rows of each ZMESSAGETYPE held on a private sample and a public image: text, an image, video or audio file,
++# a vCard, coordinates, a URL beside the text, a document, a sticker file, an event with no text, a call (see the notes).
++# No vendor source. Any other value is named by the MIME type its media item stores, else reported as stored.
++_TYPE_LABELS = {0: 'Text', 1: 'Image', 2: 'Video', 3: 'Audio', 4: 'Contact card', 5: 'Location', 6: 'System message',
++                7: 'Link', 8: 'Document', 10: 'System message', 14: 'Deleted message', 15: 'Sticker',
++                28: 'System message', 59: 'Call'}
++_MIME_LABELS = {'image': 'Image', 'video': 'Video', 'audio': 'Audio', 'application': 'Document'}
++
++
++def _type_label(message_type, mime):
++    """'Contact card (type 4)'; 'Video (type 54)' from the media item's stored MIME type; 'Type 66 (as stored)'."""
++    if message_type is None:
++        return ''
++    label = _TYPE_LABELS.get(message_type)
++    if label is None and isinstance(mime, str):
++        label = _MIME_LABELS.get(mime.split('/')[0]) if '/' in mime else None
++    return f'{label} (type {message_type})' if label else f'Type {message_type} (as stored)'
++
++
++def _vcard_phones(vcard):
++    """The TEL values of a stored vCard, in order ('item1.TEL;waid=…:+1 555' gives '+1 555')."""
++    if not isinstance(vcard, str):
++        return []
++    return [line.split(':', 1)[1].strip() for line in vcard.splitlines()
++            if ':' in line and re.match(r'(?:[\w-]+\.)?TEL[;:]', line, re.IGNORECASE) and line.split(':', 1)[1].strip()]
++
++
++def _description(record, label):
++    """What a message with no text of its own holds: its contact card, place or removed message ID; '' where the
++    row has text or a media path, which the other columns show (the caller leaves it out beside a call or event)."""
++    message_type = record['ZMESSAGETYPE']
++    if message_type == 4 and (record['ZVCARDNAME'] or record['ZVCARDSTRING']):
++        name = record['ZVCARDNAME']
++        return ' · '.join(p for p in ['Contact card' + (f': {name}' if name else ''),
++                                      ', '.join(_vcard_phones(record['ZVCARDSTRING']))] if p)
++    if message_type == 5 and record['ZLATITUDE'] is not None and record['ZLONGITUDE'] is not None:
++        return f"Location: {record['ZLATITUDE']}, {record['ZLONGITUDE']}"
++    if message_type == 14 and record['MEDIATITLE']:
++        return f"{label} · ID {record['MEDIATITLE']} (ZTITLE as stored)"
++    if record['ZTEXT'] or record['ZMEDIALOCALPATH']:
++        return ''
++    return f'{label} · no text, file path or call is stored in this message'
++
++
++def _lexis_description(record, label):
++    """Description of a row with no call and no System Event: the call a type-59 message's ZMETADATA records,
++    the stored types of a type-6 system message, else _description."""
++    message_type = record['ZMESSAGETYPE']
++    logged = _logged_call(record['ZMETADATA'], record['ZISFROMME'] == 1) if message_type == 59 else ''
++    if logged:
++        return logged
++    if message_type == 6:
++        return f"message type 6, event type {_stored(record['ZGROUPEVENTTYPE'])} (as stored)"
++    return _description(record, label)
++
++
++# ZMETADATA field 87.2 of a type-59 message -> the ZOUTCOME its CallHistory.sqlite call had (see the notes); no vendor source.
++_LOG_OUTCOMES = {0: 0, 1: 1, 3: 4}
++
++
++def _wire_fields(blob):
++    """{field: [values]} of one protobuf message level, varints as int and length-delimited fields as bytes; what
++    follows a truncated field or a wire type this reader does not walk is not read, and a value that is not a blob
++    gives {}. Wire format: https://protobuf.dev/programming-guides/encoding/"""
++    out = {}
++    if not isinstance(blob, (bytes, bytearray)):
++        return out
++    pos, end = 0, len(blob)
++    try:
++        while pos < end:
++            tag, pos = decode_varint(blob, pos)
++            field, wire = tag >> 3, tag & 7
++            if wire == 0:
++                value, pos = decode_varint(blob, pos)
++            elif wire == 2:
++                length, pos = decode_varint(blob, pos)
++                if length < 0 or pos + length > end:
++                    break
++                value, pos = bytes(blob[pos:pos + length]), pos + length
++            elif wire in (1, 5):
++                pos += 8 if wire == 1 else 4
++                continue
++            else:
++                break
++            out.setdefault(field, []).append(value)
++    except (DecodeError, IndexError):
++        pass
++    return out
++
++
++def _logged_call(metadata, from_me):
++    """The call a type-59 message's ZMETADATA records in field 87.1, worded as _call_text words a CallHistory call and
++    marked as read from the message; '' when the blob holds no such field."""
++    def first(fields, number, kind):
++        value = (fields.get(number) or [None])[0]
++        return value if isinstance(value, kind) else None
++    outer = first(_wire_fields(metadata), 87, bytes)
++    log = _wire_fields(first(_wire_fields(outer), 1, bytes)) if outer is not None else {}
++    video, outcome, seconds = first(log, 1, int), first(log, 2, int), first(log, 3, int)
++    if outcome is None and seconds is None:
++        return ''
++    kind = {0: 'voice call', 1: 'video call'}.get(video, 'call')
++    mapped = _LOG_OUTCOMES.get(outcome)
++    label = ('Not answered' if from_me else 'Missed') if mapped == 1 else _CALL_OUTCOMES.get(mapped)
++    stored = '' if outcome is None else f'call log outcome {outcome}'
++    duration = '' if seconds is None or seconds < 0 else f'{seconds // 3600:02}:{seconds % 3600 // 60:02}:{seconds % 60:02}'
++    parts = (f"{'Outgoing' if from_me else 'Incoming'} {kind}", f'{label} ({stored})' if label else stored, duration,
++             'from the message metadata')
++    return ' · '.join(p for p in parts if p)
++
+ @artifact_processor
+ def whatsAppCallHistory(context):
+     files_found = context.get_files_found()
+@@ -687,6 +828,9 @@
+         ZWAMESSAGE.ZCHATSESSION,
+         ZWAMESSAGE.ZGROUPEVENTTYPE,
+         ZWAMESSAGE.ZMESSAGEINFO,
++        ZVCARDNAME,
++        ZVCARDSTRING,
++        ZWAMEDIAITEM.ZTITLE AS MEDIATITLE,
+         {member_jid} AS MEMBERJID
+     FROM ZWAMESSAGE
+     LEFT JOIN ZWAMEDIAITEM ON ZWAMESSAGE.Z_PK = ZWAMEDIAITEM.ZMESSAGE
+@@ -739,12 +883,20 @@
+         'Sender Push Name (from LID)',
+         ('Chat Phone Number (from LID)', 'phonenumber'),
+         'Chat Address Book Name (from LID)',
++        'Message Type',
++        'Description',
++        'Quoted In Another Chat',
+         )
+ 
+     # a list, read twice: a reply can quote a message that comes after it
+     db_records = list(get_sqlite_db_records(source_path, null_absent_columns(source_path, query)))
+     by_stanza = {(row['ZCHATSESSION'], row['ZSTANZAID']): row for row in db_records
+                  if row['ZCHATSESSION'] is not None and row['ZSTANZAID']}
++    # LEXIS: a quote with no match in its own chat, looked up in the other chats of the database
++    any_chat = {}
++    for row in db_records:
++        if row['ZSTANZAID']:
++            any_chat.setdefault(row['ZSTANZAID'], []).append(row)
+ 
+     for record in db_records:
+         message_date = convert_cocoa_core_data_ts_to_utc(
+@@ -780,6 +932,8 @@
+         direction = 'Outgoing' if record['ZISFROMME'] == 1 else 'Incoming'
+         call_id = record['ZSTANZAID'] if record['ZSTANZAID'] in calls else ''
+         used_calls = used_calls or bool(call_id)
++        type_label = _type_label(record['ZMESSAGETYPE'], record['ZVCARDSTRING'])
++        system_event = _system_event(record['ZMESSAGETYPE'], record['ZGROUPEVENTTYPE'])
+         member_jid = record['MEMBERJID']
+         push_name = book_name = ''
+         if member_jid:
+@@ -824,7 +978,7 @@
+             _stored(record['ZMESSAGETYPE']),
+             call_id,
+             _call_text(calls[call_id], record['ZISFROMME'] == 1) if call_id else '',
+-            _system_event(record['ZMESSAGETYPE'], record['ZGROUPEVENTTYPE']),
++            system_event,
+             media_local_path or '',
+             quoted_sender,
+             quoted_text,
+@@ -834,10 +988,25 @@
+             sender_lid[2],
+             chat_lid[0],
+             chat_lid[1],
++            type_label,
++            '' if call_id or system_event else _lexis_description(record, type_label),
++            _lexis_other_chat(any_chat, record, stanza) if stanza and not quoted else '',
+         ))
+ 
+     # CallHistory.sqlite is a source only where a message took a call from it
+     return data_headers, data_list, f'{source_path}\n{calls_db}' if used_calls else source_path
++
++
++def _lexis_other_chat(any_chat, record, stanza):
++    """LEXIS: the messages of other chats with ZSTANZAID stanza, each as 'chat JID: sender: text', joined by ' | '."""
++    found = []
++    for other in any_chat.get(stanza, ()):
++        if other['ZCHATSESSION'] == record['ZCHATSESSION']:
++            continue
++        sender = 'Local User' if other['ZISFROMME'] == 1 else (other['MEMBERJID'] or other['ZFROMJID'] or '')
++        text = other['ZTEXT'] or f"[message type {other['ZMESSAGETYPE']}]"
++        found.append(f"{other['ZCONTACTJID'] or ''}: {sender}: {text}")
++    return ' | '.join(found)
+ 
+ 
+ # The app group container a file sits in, and a profile picture: <JID user>-<picture id>.<jpg or thumb>
+@@ -869,9 +1038,9 @@
+     source_paths = []
+     for _, files in sorted(containers.items()):
+         chat_db = next((f for f in files if os.path.basename(f) == 'ChatStorage.sqlite'), None)
+-        if not chat_db:   # another app's container
+-            continue
+-        recorded, photos = _profile_jids(chat_db), {}
++        # LEXIS: LEXIS_WhatsApp runs this once per WhatsApp container, other apps' containers already left out, so
++        # one whose ChatStorage.sqlite is not in the extraction still gives its photos
++        recorded, photos = _profile_jids(chat_db) if chat_db else {}, {}
+         for path in files:
+             if '/Media/Profile/' not in path.replace('\\', '/'):
+                 continue
+@@ -896,15 +1065,19 @@
+                 kind = _JID_KINDS.get(jid.rpartition('@')[2], 'Unknown')
+             elif user == 'Self':
+                 kind = 'Local account (inferred)'
++            # LEXIS: where no row records the JID, the one the file name gives; a number has at most 15 digits
++            # (E.164), so a longer user part is a group's
++            built = '' if jid or user == 'Self' else f"{user}@{'g.us' if len(user) > 15 else 's.whatsapp.net'}"
+             data_list.append((
+                 jid,
+                 '' if user == 'Self' else user,
+                 kind,
+                 check_in_media(path, name=os.path.basename(path)) or '',
++                built,
+             ))
+             source_paths.append(path)
+         if used_chat_db:
+             source_paths.append(chat_db)
+ 
+-    data_headers = ('JID', 'User ID (file name)', 'Kind', ('Photo', 'media'))
++    data_headers = ('JID', 'User ID (file name)', 'Kind', ('Photo', 'media'), 'JID Built From File Name')
+     return data_headers, data_list, '\n'.join(source_paths)

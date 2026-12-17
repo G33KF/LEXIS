@@ -1,0 +1,114 @@
+--- a/scripts/artifacts/fileSystemEvents.py
++++ b/scripts/lexis_artifacts/LEXIS_FileSystemEvents.py
+@@ -1,8 +1,10 @@
++# LEXIS copy of scripts/artifacts/fileSystemEvents.py (ILEAPP upstream 3f3e735e) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "iosFileSystemEvents": {
+         "name": "FSEvents",
+         "description": "Path-level file-system event records from the fseventsd disk log stream",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -72,7 +74,7 @@
+                        "chosen for messaging, contacts, call history, mail and accounts paths (for "
+                        "example /sms/, callhistory, addressbook, /accounts/, /mail/, facetime). A "
+                        "path from any app that contains one of the fragments is included.",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -107,7 +109,7 @@
+             "mobile_installation, mobileinstallation, /installd/, installcoordination, "
+             "mobileasset, launchservices, containermanagerd/staging."
+         ),
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -141,7 +143,7 @@
+         "description": "FSEvents records whose path contains containers/data/application/, "
+                        "containers/bundle/application/ or containers/shared/appgroup/, in any "
+                        "letter case.",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -177,7 +179,7 @@
+         "description": "FSEvents records whose path contains locationd, routined, geoservices, "
+                        "corelocation or trackingavoidance, or has a component named maps, in any "
+                        "letter case. A path from any app that matches is included.",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -210,7 +212,7 @@
+         "description": "FSEvents records whose path contains one of: keychain, keybags, /lockdown, "
+                        "passcode, /tcc/, trustd, protectedcloudstorage, in any letter case. A path "
+                        "from any app that contains one of the fragments is included.",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -244,7 +246,7 @@
+                        "contains mobilebackup, backupd, .obliterated, erase_install, erase-install "
+                        "or mobilesoftwareupdate/restore.log. A path from any app that matches is "
+                        "included.",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -278,7 +280,7 @@
+                        "safaritabs, /cookies/, in any letter case. A path from any app that "
+                        "contains one of the fragments is included, such as an app's own Cookies or "
+                        "WebKit folder.",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -311,7 +313,7 @@
+                        "or zebra, or contains the text apt-, apt., dpkg- or dpkg. anywhere. The "
+                        "text match also catches unrelated names that contain those letters, so "
+                        "read each path before relating a row to a package manager.",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -339,7 +341,7 @@
+     "iosFileSystemEventsRemoved": {
+         "name": "FSEvents - Removed Paths",
+         "description": "FSEvents records carrying the Removed event flag",
+-        "author": "@AlexisBrignoni, Codex",
++        "author": "@AlexisBrignoni, Codex, @G33KF, Claude",
+         "creation_date": "2026-07-29",
+         "last_update_date": "2026-12-12",
+         "requirements": "none",
+@@ -370,6 +372,7 @@
+ }
+ 
+ import atexit
++from contextlib import closing
+ import glob
+ import os
+ import sqlite3
+@@ -746,7 +749,9 @@
+     # and TSV outputs; the HTML table is held back above the row limit as before.
+     results = context.create_artifact_result(headers=_REPORT_HEADERS)
+     sources = {}
+-    with sqlite3.connect(f"file:{get_sqlite_db_path(cache_path)}?mode=ro", uri=True) as database:
++    # LEXIS: closed here, not left to the garbage collector: on Python 3.14 the connection outlives the block, and
++    # Windows then refuses to delete the cache file, both when the next artifact rebuilds it and at exit
++    with closing(sqlite3.connect(f"file:{get_sqlite_db_path(cache_path)}?mode=ro", uri=True)) as database:
+         for row in database.execute(query, parameters):
+             results.add_row(row)
+             sources.setdefault(row[-1])

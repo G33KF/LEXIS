@@ -3,6 +3,7 @@ using Xunit;
 
 namespace AleappReader.Core.Tests;
 
+[Collection("Display settings")] // one sets the display time zone, which the tests of other classes read
 public class LeappDeviceInfoTests
 {
     // the layout write_device_info gives DeviceInfo.html, with made-up values

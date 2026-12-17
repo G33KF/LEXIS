@@ -93,4 +93,40 @@ public class MediaOriginTests
             new[] { "IMG_0001.HEIC", "img_0002.heic", "IMG_0003.PNG", "IMG_0004.MP4", "IMG_0005.JPG", "IMG_0006.JPG", "IMG_0099.JPG" }.Select(Of));
         Assert.Empty(MediaOrigin.Photos(con, [new ArtifactInfo { Category = "x", Name = "x", TableName = "ph", Columns = [new("dir", "Directory", null)] }]));
     }
+
+    [Fact]
+    public void Ios_photo_library_records_of_a_file_are_read_once_with_their_row()
+    {
+        using var con = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        con.Open();
+        using (var cmd = con.CreateCommand())
+        {
+            cmd.CommandText = """
+                CREATE TABLE a (dir TEXT, file TEXT, added INTEGER, trashed INTEGER, imp TEXT, syn TEXT);
+                INSERT INTO a VALUES ('DCIM/100APPLE', 'IMG_0001.JPG', 86400, NULL, 'net.whatsapp.WhatsApp', '0-PhDaPs-NA-0'),
+                  ('DCIM/100APPLE', 'IMG_0002.JPG', 90000, 93600, NULL, '1-SyndPs-Sent-SWY_Synd_Asset-1');
+                CREATE TABLE b (dir TEXT, file TEXT, added INTEGER);
+                INSERT INTO b VALUES ('DCIM/100APPLE', 'IMG_0001.JPG', 86400);
+                """;
+            cmd.ExecuteNonQuery();
+        }
+        ArtifactInfo Art(string t, params ColumnInfo[] extra) => new()
+        {
+            Category = "Photos", Name = t, TableName = t,
+            Columns = [new("dir", "zAsset-Directory-Path-9", null), new("file", "zAsset-Filename-10", null), .. extra],
+        };
+        var lib = MediaOrigin.Library(con, [
+            Art("a", new("added", "zAsset-Added Date-2", "datetime"), new("trashed", "zAsset-Trashed Date-8", "datetime"),
+                new("imp", "zAddAssetAttr- Imported by Bundle Identifier-15", null), new("syn", "zAsset-Syndication State-18", null)),
+            Art("b", new ColumnInfo("added", "zAsset-Added Date-0", "datetime"))]);
+        var one = lib[MediaOrigin.LibraryKey("/private/var/mobile/Media/DCIM/100APPLE/IMG_0001.JPG")!];
+        Assert.Equal(["zAsset-Added Date", "zAddAssetAttr- Imported by Bundle Identifier", "zAsset-Syndication State"], one.Select(f => f.Header));
+        Assert.Equal((86400L, "a", 1L), (one[0].Epoch!.Value, one[0].Table, one[0].RowId));
+        Assert.Equal(["Added to the photo library", "Saved to the photo library by: net.whatsapp.WhatsApp", null],
+            one.Select(Coe.CoeProvenance.LibraryText));
+        var two = lib["dcim/100apple/img_0002.jpg"];
+        Assert.Equal([90000L, 93600L], two.Where(f => f.Epoch is not null).Select(f => f.Epoch!.Value));
+        Assert.Equal("Shared with You state, as stored: 1-SyndPs-Sent-SWY_Synd_Asset-1", Coe.CoeProvenance.LibraryText(two[^1]));
+        Assert.Null(MediaOrigin.LibraryKey("/storage/emulated/0/DCIM/Camera/a.jpg"));
+    }
 }

@@ -13,6 +13,7 @@ public sealed class VirtualRows<T> : IList, INotifyCollectionChanged where T : c
     public const int PageSize = 100, MaxPages = 3;
     readonly Func<long, int, IReadOnlyList<T>> _fetch; // runs on a worker thread
     readonly Func<T> _placeholder;
+    readonly Action<Exception>? _failed;
     readonly Dictionary<int, T[]> _pages = [];
     readonly LinkedList<int> _lru = new();
     readonly Dictionary<int, T> _waiting = []; // index → placeholder handed out, so Replace names the right old item
@@ -21,11 +22,13 @@ public sealed class VirtualRows<T> : IList, INotifyCollectionChanged where T : c
     public event NotifyCollectionChangedEventHandler? CollectionChanged;
     public int Count { get; }
 
-    public VirtualRows(long count, Func<long, int, IReadOnlyList<T>> fetch, Func<T> placeholder)
+    /// <param name="failed">Told when a page cannot be read (its rows stay placeholders until it is read again).</param>
+    public VirtualRows(long count, Func<long, int, IReadOnlyList<T>> fetch, Func<T> placeholder, Action<Exception>? failed = null)
     {
         Count = (int)Math.Min(count, int.MaxValue);
         _fetch = fetch;
         _placeholder = placeholder;
+        _failed = failed;
     }
 
     public object? this[int index]
@@ -66,24 +69,25 @@ public sealed class VirtualRows<T> : IList, INotifyCollectionChanged where T : c
 
     async Task ReadPageAsync(int p)
     {
-        try
+        var start = (long)p * PageSize;
+        IReadOnlyList<T> rows;
+        try { rows = await Task.Run(() => _fetch(start, PageSize)); }
+        catch (Exception e)
         {
-            var start = (long)p * PageSize;
-            var rows = await Task.Run(() => _fetch(start, PageSize));
-            _pages[p] = [.. rows];
-            _lru.AddFirst(p);
-            while (_lru.Count > MaxPages) { _pages.Remove(_lru.Last!.Value); _lru.RemoveLast(); }
-            for (int i = 0; i < rows.Count; i++)
-                if (_waiting.Remove((int)start + i, out var ph))
-                    CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, rows[i], ph, (int)start + i));
-        }
-        catch (Exception)
-        {
-            // the view was replaced (new filter or sort) while this page was being read, or the page is unreadable:
-            // an empty page keeps its placeholders instead of re-reading on every layout pass
-            _pages[p] = [];
+            // an unreadable page keeps its placeholders instead of re-reading on every layout pass; being in the LRU it
+            // is dropped like any other and read again when scrolled back to; the failure is said, not swallowed
+            rows = [];
+            _failed?.Invoke(e);
         }
         finally { _loading.Remove(p); }
+        _pages[p] = [.. rows];
+        _lru.Remove(p);
+        _lru.AddFirst(p);
+        while (_lru.Count > MaxPages) { _pages.Remove(_lru.Last!.Value); _lru.RemoveLast(); }
+        // outside the catch: a grid handler that throws must not turn a page already read into an empty one
+        for (int i = 0; i < rows.Count; i++)
+            if (_waiting.Remove((int)start + i, out var ph))
+                CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, rows[i], ph, (int)start + i));
     }
 
     public int IndexOf(object? value)
@@ -98,7 +102,14 @@ public sealed class VirtualRows<T> : IList, INotifyCollectionChanged where T : c
     }
 
     public bool Contains(object? value) => IndexOf(value) >= 0;
-    public IEnumerator GetEnumerator() { for (int i = 0; i < Count; i++) yield return this[i]; }
+    /// <summary>Every row as it is now, a placeholder where its page is not in memory: walking the whole list (a sort, a
+    /// range selection) must not start a read of every page, which filled the thread pool and starved every other view.</summary>
+    public IEnumerator GetEnumerator()
+    {
+        for (int i = 0; i < Count; i++)
+            yield return _pages.TryGetValue(i / PageSize, out var page) && i % PageSize < page.Length ? page[i % PageSize]
+                : _waiting.TryGetValue(i, out var ph) ? ph : _waiting[i] = _placeholder();
+    }
 
     public bool IsReadOnly => true;
     public bool IsFixedSize => true;

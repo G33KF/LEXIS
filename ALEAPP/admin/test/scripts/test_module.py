@@ -31,12 +31,14 @@ import shutil
 import subprocess
 import argparse
 import inspect
+import stat
 
 # Adjust import paths as necessary
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')))
 # import scripts.ilapfuncs as ilapfuncs
 from scripts.context import Context
-from scripts.search_files import FileInfo, FileSeekerZip
+from scripts.search_files import (FileInfo, FileSeekerZip, _CLBX_VERSION_MEMBER, _PathPattern,
+                                  match_form, windows_volume_roots)
 
 
 def mock_logdevinfo(message):
@@ -59,32 +61,80 @@ def mock_logfunc(message):
     print(f"[LOGFUNC] {message}")
 
 
+def order_like_seeker(staged_files, file_infos, paths, roots=None):
+    """Order staged files the way a real zip run hands them to the artifact.
+
+    aleapp.py searches each of the artifact's paths in declared order and
+    extends files_found with that pattern's matches in archive order, so an
+    artifact that takes the first match (get_file_path) sees the file of its
+    first pattern. os.walk order depends on the file system (in iLEAPP it flipped on
+    the GitHub runner image of 2026-10-18), so it is not used for that. Files no
+    pattern matches follow, sorted.
+
+    ``roots`` are the Windows volume roots the seeker found in the whole archive,
+    folder entries included; without them they are found from ``file_infos``.
+    """
+    if isinstance(paths, str):
+        paths = (paths,)
+    ordered = []
+    seen = set()
+    if roots is None:
+        roots = windows_volume_roots(info.source_path for info in file_infos.values())
+    for pattern in paths or ():
+        matcher = _PathPattern(pattern)
+        for extracted_path, info in file_infos.items():
+            if extracted_path in seen:
+                continue
+            form = match_form(info.source_path)
+            folds = bool(roots) and form.lstrip('/').startswith(roots)
+            if matcher.matches('root/' + form, folds):
+                ordered.append(extracted_path)
+                seen.add(extracted_path)
+    ordered.extend(sorted(path for path in staged_files if path not in seen))
+    return ordered
+
+
 def stage_case_members(zip_ref, temp_dir, file_infos):
     """
     Extracts a case zip into temp_dir recording what FileSeekerZip.search records.
 
     For each file member, file_infos maps the extracted path to a FileInfo holding
-    the member name and the creation and modification times the zip seeker's own
-    decoder reads from the member's extended timestamp field, or None where the
-    member has none. The extracted file's modification time is then set from the
-    member's date and time, read as local time, as the seeker does. So an artifact
-    sees the values a real run of the same zip gives it, not the time of the test.
+    the member name and the times FileSeekerZip itself reads for it (_member_times):
+    from the member's NTFS or extended timestamp field (None where it has neither),
+    or, in a CLBX zip, from the member's record in the CLBX metadata. The
+    extracted file's modification time is then set as the seeker sets it: that
+    modification time, else the member's date and time read as local time. So an
+    artifact sees the values a real run of the same zip gives it, not the time of
+    the test. Each member is staged under the name the seeker gives it. A CLBX
+    zip's version and metadata members are not staged: a run hands
+    an artifact only the members its patterns match.
 
     Args:
-        zip_ref (zipfile.ZipFile): The open case zip.
+        zip_ref (zipfile.ZipFile): The open case zip, opened from a path.
         temp_dir (Path): Folder to extract into.
         file_infos (dict): Filled in place, keyed by extracted path.
     """
-    for info in zip_ref.infolist():
-        extracted_path = zip_ref.extract(info, temp_dir)
-        if info.is_dir():
-            continue
-        # decode_extended_timestamp does not use the instance, so no seeker (and no
-        # archive handle) is needed to call it.
-        creation_date, modification_date = FileSeekerZip.decode_extended_timestamp(None, info.extra)
-        file_infos[extracted_path] = FileInfo(info.filename, creation_date, modification_date)
-        member_time = time.mktime(info.date_time + (0, 0, -1))
-        os.utime(extracted_path, (member_time, member_time))
+    # pylint: disable=protected-access
+    seeker = FileSeekerZip(zip_ref.filename, str(temp_dir))
+    try:
+        clbx_own = {_CLBX_VERSION_MEMBER, *seeker._clbx.values()} if seeker._clbx else set()
+        for info in zip_ref.infolist():
+            if info.filename in clbx_own:
+                continue
+            # Staged under the name a run gives it. The seeker replaces characters
+            # Windows cannot hold on every platform; ZipFile.extract replaces fewer,
+            # and only on Windows, so a case recorded on macOS or Linux saw names a
+            # real run never produces.
+            extracted_path = seeker._extract_member(info.filename, source=info)
+            if info.is_dir():
+                continue
+            creation_date, modification_date, staged, times = seeker._member_times(info.filename, info)
+            kind = 'link' if stat.S_ISLNK(info.external_attr >> 16) else 'file'
+            file_infos[extracted_path] = FileInfo(info.filename, creation_date, modification_date, kind,
+                                                  times=times)
+            seeker._set_staged_time(extracted_path, staged, info)
+    finally:
+        seeker.cleanup()
 
 
 def process_artifact(zip_path, module_name, artifact_name, _artifact_data, target_os_version=None):
@@ -132,12 +182,22 @@ def process_artifact(zip_path, module_name, artifact_name, _artifact_data, targe
 
     all_files = []
 
-    # Create the base temp directory if it doesn't exist
-    base_temp_dir = Path('admin/test/temp')
+    # Create the base temp directory if it doesn't exist. It is absolute because on
+    # Windows get_sqlite_db_path puts \\?\ in front of a database path, and SQLite
+    # cannot open a relative path with that prefix.
+    base_temp_dir = Path('admin/test/temp').resolve()
     base_temp_dir.mkdir(parents=True, exist_ok=True)
 
-    # Create a unique temporary directory within the base temp directory
-    temp_dir = base_temp_dir / f'extract_{module_name}_{artifact_name}_{int(time.time())}'
+    # Create a temporary directory no earlier case used. Two cases of one artifact
+    # can start within the same second, and on Windows a file an artifact left open
+    # survives the cleanup at the end, so a reused name hands one case's files to
+    # the next.
+    temp_dir = unused_temp_dir(base_temp_dir, module_name, artifact_name)
+    # On Windows a run puts \\?\ in front of its output folder, so every path an
+    # artifact is handed carries it. Stage under the same form, so a test sees the
+    # paths a run gives.
+    if os.name == 'nt':
+        temp_dir = Path('\\\\?\\' + str(temp_dir))
 
     # Define mock_report_folder path within the temp_dir and create it
     mock_report_folder_path = temp_dir / 'mock_reports'
@@ -154,9 +214,15 @@ def process_artifact(zip_path, module_name, artifact_name, _artifact_data, targe
             stage_case_members(zip_ref, temp_dir, mock_seeker.file_infos)
 
             # Recursively get all files
+            staged_files = []
             for root, _, files in os.walk(temp_dir):
                 for file in files:
-                    all_files.append(os.path.join(root, file))
+                    staged_files.append(os.path.join(root, file))
+            artifact_paths = getattr(module, '__artifacts_v2__', {}).get(artifact_name, {}).get('paths')
+            roots = windows_volume_roots(name for name in zip_ref.namelist()
+                                         if not name.startswith("__MACOSX"))
+            all_files.extend(order_like_seeker(staged_files, mock_seeker.file_infos,
+                                               artifact_paths, roots))
 
         # Mock for lava_db connection and cursor
         mock_lava_cursor_instance = MagicMock()
@@ -482,6 +548,7 @@ def process_data(headers, data):
 
     processed_headers = [header[0] if isinstance(header, tuple) else header for header in headers]
     processed_data = []
+    temp_prefixes = staged_temp_prefixes()
 
     for row in data:
         processed_row = []
@@ -490,11 +557,52 @@ def process_data(headers, data):
                 processed_row.append(convert_to_unix_time(value))
             elif isinstance(value, (datetime, date)):
                 processed_row.append(convert_to_unix_time(value))
+            elif isinstance(value, str):
+                processed_row.append(relative_temp_path(value, temp_prefixes))
             else:
                 processed_row.append(value)
         processed_data.append(processed_row)
 
     return processed_headers, processed_data
+
+
+def unused_temp_dir(base_temp_dir, module_name, artifact_name):
+    """A path under base_temp_dir, named extract_<module>_<artifact>_<n>, that does not exist."""
+    stamp = time.time_ns()
+    while True:
+        candidate = base_temp_dir / f'extract_{module_name}_{artifact_name}_{stamp}'
+        if not candidate.exists():
+            return candidate
+        stamp += 1
+
+
+def staged_temp_prefixes():
+    r"""(absolute, relative) spellings of admin/test/temp in the working directory.
+
+    On Windows the harness stages under the \\?\ form, as a run does, and an
+    artifact can hand that back as \\?\ or //?/. The longest spellings come first,
+    because the bare ones are part of the prefixed ones.
+    """
+    root = Path('admin/test/temp').resolve().parents[2]
+    bare = {str(root), root.as_posix()}
+    spellings = (bare | {'\\\\?\\' + s.replace('/', '\\') for s in bare}
+                 | {'//?/' + s.replace('\\', '/') for s in bare})
+    pairs = [(f'{spelling}{sep}admin{sep}test{sep}temp{sep}', f'admin{sep}test{sep}temp{sep}')
+             for spelling in spellings for sep in ('/', '\\')]
+    return sorted(pairs, key=lambda pair: (-len(pair[0]), pair[0]))
+
+
+def relative_temp_path(value, prefixes):
+    """A string with the working directory taken off any staged path in it.
+
+    process_artifact stages into an absolute admin/test/temp, so a path an artifact
+    reports without get_relative_path carries this machine's folders. Snapshots
+    record it from admin/test/temp on, as they did when the folder was relative,
+    so they hold no local path and compare alike on every machine.
+    """
+    for absolute, relative in prefixes:
+        value = value.replace(absolute, relative)
+    return value
 
 
 def main(module_name, artifact_name=None, case_number=None, allow_empty=False):
@@ -664,6 +772,15 @@ def get_last_commit_info(file_path):
         }
     except subprocess.CalledProcessError:
         return None
+    except OSError:
+        # git is not installed or not on PATH; the run itself does not need it.
+        return {
+            'hash': 'unknown',
+            'author_name': 'unknown',
+            'author_email': 'unknown',
+            'date': 'unknown',
+            'message': 'git not available'
+        }
 
 
 if __name__ == '__main__':

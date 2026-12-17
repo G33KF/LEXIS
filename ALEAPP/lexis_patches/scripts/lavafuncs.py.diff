@@ -1,0 +1,35 @@
+diff --git a/base/scripts/lavafuncs.py b/local/scripts/lavafuncs.py
+index b447958..50d5ba3 100644
+--- a/base/scripts/lavafuncs.py
++++ b/local/scripts/lavafuncs.py
+@@ -310,6 +310,10 @@ def initialize_lava(input_path, output_path, input_type, profile_filename=None,
+         "parser_info": {
+             "leapp_name": leapp.name,
+             "leapp_version": leapp.version,
++            # LEXIS: this build loads scripts/lexis_artifacts, so the report says it was made by LEXIS
++            # even when no LEXIS module found data (only modules with data are listed under modules).
++            "processed_with": ("LEXIS" if os.path.isdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lexis_artifacts"))
++                               else leapp.name),
+             # From source the script's name says which program runs. A build is one
+             # executable that opens the window when started without arguments, so there the
+             # GUI module having been loaded is what says it.
+@@ -1090,8 +1094,8 @@ def lava_insert_sqlite_artifact_search_pattern(artifact_regex_id, module_name, a
+ 
+ def lava_add_file_path_columns(columns):
+     """
+-    Add columns to the _file_path_list table, for the staged files' times when they
+-    are recorded (--hash); without them the table keeps the columns it is created with.
++    Add columns to the _file_path_list table: the staged files' times, and the digest
++    of a --hash algorithm other than SHA-256, which has no column of its own.
+     Args:
+         columns (iterable): (column name, SQLite type) pairs.
+     """
+@@ -1109,7 +1113,7 @@ def lava_insert_sqlite_file_path(file_id, file_path, sha256=None, kind=None, tim
+         sha256 (str): The staged copy's SHA-256, when staged files are hashed.
+         kind (str): What the evidence holds at file_path (FileInfo.kind).
+         times (dict): {column: value} for the columns lava_add_file_path_columns
+-            added, when staged files are hashed; None leaves them out.
++            added; None leaves them out.
+     """
+ 
+     columns = ['id', 'file_path', 'sha256', 'kind']

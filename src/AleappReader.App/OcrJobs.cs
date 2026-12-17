@@ -28,7 +28,7 @@ public static class OcrJobs
     /// <summary>The languages Windows can read here (its OCR language packs).</summary>
     public static IReadOnlyList<string> WindowsLanguages => [.. OcrEngine.AvailableRecognizerLanguages.Select(l => l.LanguageTag)];
 
-    public static string TesseractLabel => $"Tesseract, in LEXIS ({string.Join("+", O.Languages)})";
+    public static string TesseractLabel => Core.Loc.T("Tesseract, in LEXIS ({0})", string.Join("+", O.Languages));
     /// <summary>"Windows OCR (it-IT)"; null when Windows has no OCR language installed.</summary>
     public static string? WindowsLabel => WindowsEngine() is { } e ? $"Windows OCR ({e.RecognizerLanguage.LanguageTag})" : null;
 
@@ -38,12 +38,12 @@ public static class OcrJobs
     /// <summary>"Read the text (OCR) ▸" with both engines; Windows OCR disabled, saying why, when Windows has no OCR language.</summary>
     public static MenuItem Menu(Action<Engine> run)
     {
-        var m = new MenuItem { Header = "Read the text (OCR, offline)" };
+        var m = new MenuItem { Header = Core.Loc.T("Read the text (OCR, offline)") };
         var t = new MenuItem { Header = TesseractLabel };
         t.Click += (_, _) => run(Engine.Tesseract);
         m.Items.Add(t);
         var label = WindowsLabel;
-        var w = new MenuItem { Header = label ?? "Windows OCR (no OCR language installed in Windows)", IsEnabled = label is not null };
+        var w = new MenuItem { Header = label ?? Core.Loc.T("Windows OCR (no OCR language installed in Windows)"), IsEnabled = label is not null };
         w.Click += (_, _) => run(Engine.Windows);
         m.Items.Add(w);
         return m;
@@ -54,26 +54,27 @@ public static class OcrJobs
     public static async Task Run(MainViewModel main, CaseSession s, IReadOnlyList<(string Key, Func<string?> File)> files, Engine engine)
     {
         if (files.Count == 0) return;
+        using var marked = s.Extraction is { } x ? AiBusy.Mark(AiStore.For(s).Path, files.Select(f => AiText.Key("media", x.ToMedia(f.Key).RefId))) : null;
         int read = 0, text = 0;
         List<string> skipped = [];
         var store = TextStore.For(s);
         var (maxBytes, maxPages) = (O.MaxMegabytes * (1L << 20), O.MaxPages);
         string method = "";
-        main.Status = $"OCR of {files.Count:N0} file(s)…";
-        IProgress<int> progress = new Progress<int>(n => main.Status = $"OCR: {n:N0} of {files.Count:N0} files read…");
+        main.Status = Core.Loc.T("OCR of {0:N0} file(s)…", files.Count);
+        IProgress<int> progress = new Progress<int>(n => main.Status = Core.Loc.T("OCR: {0:N0} of {1:N0} files read…", n, files.Count));
         try
         {
             await Task.Run(async () =>
             {
                 using var tess = engine == Engine.Tesseract ? new TesseractOcr(O.Languages) : null;
                 var win = engine == Engine.Windows ? WindowsEngine() ?? throw new InvalidOperationException(
-                    "Windows has no OCR language installed (Settings › Time & language › Language: a language's optical character recognition).") : null;
+                    Core.Loc.T("Windows has no OCR language installed (Settings › Time & language › Language: a language's optical character recognition).")) : null;
                 Func<byte[], Task<string?>> reader = tess is not null ? b => Task.FromResult(tess.Read(b)) : b => ReadWindows(win!, b);
                 method = tess?.Method ?? $"OCR · Windows · {win!.RecognizerLanguage.LanguageTag}";
                 foreach (var (key, file) in files)
                 {
-                    if (file() is not { } path) { skipped.Add($"{key}: cannot be read"); continue; }
-                    if (new FileInfo(path).Length > maxBytes) { skipped.Add($"{key}: over {O.MaxMegabytes} MB"); continue; }
+                    if (file() is not { } path) { skipped.Add(Core.Loc.T("{0}: cannot be read", key)); continue; }
+                    if (new FileInfo(path).Length > maxBytes) { skipped.Add(Core.Loc.T("{0}: over {1} MB", key, O.MaxMegabytes)); continue; }
                     var f = await OcrIndex.Read(store, key, await File.ReadAllBytesAsync(path), reader, method, maxPages);
                     read++;
                     if (f.Status.StartsWith(TextStore.HasText, StringComparison.Ordinal)) text++;
@@ -81,13 +82,15 @@ public static class OcrJobs
                     progress.Report(read);
                 }
             });
-            main.Status = $"OCR ({method}): {read:N0} file(s) read, text found in {text:N0}" +
-                          (skipped.Count > 0 ? $"; {skipped.Count:N0} left out — {string.Join("; ", skipped.Take(3))}{(skipped.Count > 3 ? "…" : "")}" : "") +
-                          ". The text is in Search (file content) and in each file's details.";
+            main.Status = Core.Loc.T("OCR ({0}): {1:N0} file(s) read, text found in {2:N0}", method, read, text) +
+                          (skipped.Count > 0 ? Core.Loc.T("; {0:N0} left out — {1}", skipped.Count, string.Join("; ", skipped.Take(3)) + (skipped.Count > 3 ? "…" : "")) : "") +
+                          Core.Loc.T(". The text is in Search (file content) and in each file's details.");
         }
-        catch (Exception e) when (e is IOException or InvalidOperationException or DllNotFoundException or UnauthorizedAccessException)
+        // SqliteException: the text store busy past its wait (a search reading a large database into it): said, not a crash
+        catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or DllNotFoundException or UnauthorizedAccessException
+                                      or Microsoft.Data.Sqlite.SqliteException)
         {
-            main.Status = "OCR stopped: " + e.Message;
+            main.Status = Core.Loc.T("OCR stopped: {0}", e.Message);
         }
     }
 

@@ -1,0 +1,59 @@
+--- a/scripts/artifacts/accounts_ce.py
++++ b/scripts/lexis_artifacts/LEXIS_AccountsCe.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/accounts_ce.py (ALEAPP upstream 15c887f5) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "accounts_ce": {
+         "name": "Accounts_ce",
+@@ -66,7 +68,10 @@
+                  "_id of the accounts row it belongs to. An extras row whose account is not in the accounts "
+                  "table keeps its Account ID and blank Account Type "
+                  "and Account Name, so rows of one missing "
+-                 "account can still be told apart from rows of another. Keys and values are shown as "
++                 "account can still be told apart from rows of another. An extras table with no accounts_id "
++                 "column cannot be joined, so its key and value are still reported with Account ID, Account Type "
++                 "and Account Name blank. An extras table that lacks key or value keeps its rows, with the "
++                 "missing column blank. Keys and values are shown as "
+                  "stored; each app chooses its own keys, so their meaning is not interpreted here, and a "
+                  "value is not converted to a date. Google Accounts reports four of the com.google keys "
+                  "in columns of its own; this artifact lists every key of every account type.",
+@@ -86,7 +91,8 @@
+ from pathlib import Path
+ 
+ from scripts.artifacts.storagePathViews import unique_files
+-from scripts.ilapfuncs import artifact_processor, get_file_path_list_checking_uid, get_sqlite_db_records
++from scripts.ilapfuncs import artifact_processor, \
++    does_column_exist_in_db, get_file_path_list_checking_uid, get_sqlite_db_records
+ 
+ 
+ def user_databases(context):
+@@ -156,13 +162,21 @@
+     source_path_list = user_databases(context)
+     data_headers = ('Android User', 'Account ID', 'Account Type', 'Account Name', 'Key', 'Value')
+ 
+-    query = '''
+-    SELECT extras.accounts_id, accounts.type, accounts.name, extras.key, extras.value
+-    FROM extras
+-    LEFT JOIN accounts ON accounts._id = extras.accounts_id
+-    '''
+-
+-    data_list = rows_per_user(source_path_list, query)
++    # each column the extras table lacks is selected as NULL, so the rows are kept
++    data_list = []
++    for file in source_path_list:
++        linked = does_column_exist_in_db(file, 'extras', 'accounts_id')
++        key = 'extras.key' if does_column_exist_in_db(file, 'extras', 'key') else 'NULL'
++        value = 'extras.value' if does_column_exist_in_db(file, 'extras', 'value') else 'NULL'
++        if linked:
++            query = f'''
++            SELECT extras.accounts_id, accounts.type, accounts.name, {key}, {value}
++            FROM extras
++            LEFT JOIN accounts ON accounts._id = extras.accounts_id
++            '''
++        else:
++            query = f'SELECT NULL, NULL, NULL, {key}, {value} FROM extras'
++        data_list += rows_per_user([file], query)
+     source_path = '\n'.join(source_path_list)
+ 
+     return data_headers, data_list, source_path

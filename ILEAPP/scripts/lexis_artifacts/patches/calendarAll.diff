@@ -1,0 +1,89 @@
+--- a/scripts/artifacts/calendarAll.py
++++ b/scripts/lexis_artifacts/LEXIS_CalendarAll.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/calendarAll.py (ILEAPP upstream c2398578) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "calendarEvents": {
+         "name": "Calendar Events",
+@@ -22,7 +24,9 @@
+                  "EKParticipantStatus, "
+                  "https://developer.apple.com/documentation/eventkit/ekparticipantstatus. "
+                  "The run log names missing columns such as calendar_scale, conference_url and "
+-                 "Location.address, and the report leaves missing values blank.",
++                 "Location.address, and the report leaves missing values blank. "
++                 "LEXIS: the invitee and sharing participant queries also read the columns the store lacks "
++                 "as NULL (the run log names each one) instead of failing the artifact.",
+         "paths": ('*/Calendar.sqlitedb*',),
+         "html_columns": ['Calendar Name', 'Location Coordinates', 'Invitees'],
+         "output_types": "standard",
+@@ -89,7 +93,9 @@
+                  "'View Only' and 'View & Edit' for 1 and 2. No source for these mappings is cited "
+                  "and the testing behind them is not recorded here, so treat the labels as "
+                  "unconfirmed; other values are reported as stored. "
+-                 "When Calendar.notes is absent the run log names the missing column and Notes is blank.",
++                 "When Calendar.notes is absent the run log names the missing column and Notes is blank. "
++                 "LEXIS: the invitee and sharing participant queries also read the columns the store lacks "
++                 "as NULL (the run log names each one) instead of failing the artifact.",
+         "paths": ('*/Calendar.sqlitedb*',),
+         "html_columns": ['Calendar Name', 'Sharing Participants'],
+         "output_types": ["html","lava","tsv"],
+@@ -132,8 +138,9 @@
+         return ''
+ 
+ 
+-def get_sharees(cursor):
+-    cursor.execute('''
++def get_sharees(cursor, path):
++    # LEXIS: null_absent_columns here and in get_invitees, as upstream does on the main queries
++    cursor.execute(null_absent_columns(path, '''
+     SELECT Sharee.owner_id,
+     Identity.address, Identity.display_name,
+     CASE Sharee.access_level
+@@ -143,7 +150,7 @@
+     END AS 'Access Level'
+     FROM Sharee
+     LEFT JOIN Identity ON Sharee.identity_id = Identity.ROWID
+-    ''')
++    '''))
+ 
+     all_rows = cursor.fetchall()
+     usageentries = len(all_rows)
+@@ -176,8 +183,8 @@
+     return data_dict, data_dict_csv
+ 
+ 
+-def get_invitees(cursor):
+-    cursor.execute('''
++def get_invitees(cursor, path):
++    cursor.execute(null_absent_columns(path, '''
+     SELECT Participant.owner_id,
+     Identity.display_name,
+     Participant.email,
+@@ -185,7 +192,7 @@
+     FROM Participant
+     LEFT JOIN Identity ON Participant.identity_id = Identity.ROWID
+     WHERE Participant.entity_type = 7
+-    ''')
++    '''))
+ 
+     all_rows = cursor.fetchall()
+     usageentries = len(all_rows)
+@@ -305,7 +312,7 @@
+ 
+             if usageentries > 0:
+ 
+-                invitees = get_invitees(cursor)
++                invitees = get_invitees(cursor, file_found)
+                 for row in all_rows:
+                     start_time = _utc_or_blank(row[1])
+                     end_time = _utc_or_blank(row[2])
+@@ -443,7 +450,7 @@
+             usageentries = len(all_rows)
+             if usageentries > 0:
+ 
+-                sharees_html, sharees_csv = get_sharees(cursor)
++                sharees_html, sharees_csv = get_sharees(cursor, file_found)
+                 for row in all_rows:
+                     calendar_name = row[1]
+                     calendar_name_tag = get_calendar_name(row[1], row[2])

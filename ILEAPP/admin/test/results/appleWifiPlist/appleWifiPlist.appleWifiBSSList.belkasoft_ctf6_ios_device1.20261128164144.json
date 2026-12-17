@@ -1,0 +1,62 @@
+{
+  "metadata": {
+    "module_name": "appleWifiPlist",
+    "artifact_name": "WiFi BSS List",
+    "function_name": "appleWifiBSSList",
+    "case_number": "belkasoft_ctf6_ios_device1",
+    "number_of_columns": 10,
+    "number_of_rows": 2,
+    "total_data_size_bytes": 204,
+    "media_checkins": 0,
+    "media_embedded_checkins": 0,
+    "input_zip_path": "admin/test/cases/data/appleWifiPlist/testdata.appleWifiPlist.appleWifiBSSList.belkasoft_ctf6_ios_device1.zip",
+    "start_time": "2026-11-28T16:41:44.464877+00:00",
+    "end_time": "2026-11-28T16:41:44.482876+00:00",
+    "run_time_seconds": 0.00030994415283203125,
+    "last_commit": {
+      "hash": "c593f6d88e35e4c43a790eae253ff6230a5f0204",
+      "author_name": "Brigs",
+      "author_email": "abrignoni@gmail.com",
+      "date": "2026-11-28T08:32:58-05:00",
+      "message": "Read com.apple.wifi.plist in WiFi BSS List outside an archive too"
+    }
+  },
+  "headers": [
+    "Last Associated/Roamed At",
+    "Location Timestamp",
+    "SSID",
+    "BSSID",
+    "Channel Flags",
+    "Channel",
+    "Location Accuracy",
+    "Latitude",
+    "Longitude",
+    "Source File"
+  ],
+  "data": [
+    [
+      1705876709,
+      "",
+      "TWR9",
+      "80:69:1a:6a:e3:93",
+      10,
+      11,
+      "",
+      "",
+      "",
+      "private/var/preferences/com.apple.wifi.known-networks.plist"
+    ],
+    [
+      1712129178,
+      "",
+      "UCPLPublicWireless",
+      "36:56:ee:50:83:97",
+      1040,
+      36,
+      "",
+      "",
+      "",
+      "private/var/preferences/com.apple.wifi.known-networks.plist"
+    ]
+  ]
+}

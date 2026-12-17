@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Termux",
+        "category": "App Data Stores",
         "notes": "One row per apt transaction from files/usr/var/log/apt/history.log, which "
                  "records apt transactions; on the tested image the shipped bootstrap packages "
                  "did not appear in it, only transactions made after setup. Each block carries a "
@@ -46,22 +46,23 @@ __artifacts_v2__ = {
         "description": "Parses the packages currently installed in the Termux Android client's environment.",
         "author": "@AlexisBrignoni, Claude, @AlexisBrignoni, Codex",
         "creation_date": "2026-08-30",
-        "last_update_date": "2026-08-30",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Termux",
+        "category": "App Data Stores",
         "notes": "One row per package from the dpkg status database at files/usr/var/lib/dpkg/status. This is "
                  "the state of the environment at acquisition, the shipped bootstrap packages together with "
                  "anything installed later, and the file carries no install date, so it cannot on its own "
                  "separate the two. The Package Install History artifact is what records which packages were "
                  "installed and when. Package name, version, architecture, the install status, the maintainer "
-                 "and the homepage are reported as stored, along with the start of the "
-                 "description, up to its first sentence end (this can include text from the long "
-                 "description). The "
+                 "and the homepage are reported as stored. Description is the first line of the "
+                 "package's Description field as stored, which the Debian control file format "
+                 "defines as the synopsis (Debian Policy Manual, section 5.6.13); the continuation "
+                 "lines holding the long description are not reported. The "
                  "Essential column shows Yes where a package's Essential field is yes and is blank "
                  "otherwise. Only entries whose "
                  "Status line reports the package as installed are included.",
         "paths": ('*/com.termux/files/usr/var/lib/dpkg/status',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "box",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | com.termux vc 1002 | 76 rows",
@@ -74,7 +75,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Termux",
+        "category": "App Data Stores",
         "notes": "One row per container, combining the app's shared_prefs/com.termux_preferences.xml "
                  "with the non-comment settings in files/home/.termux/termux.properties. The "
                  "preferences file holds a current_session identifier and a log_level; the Terminal "
@@ -88,7 +89,7 @@ __artifacts_v2__ = {
                  "no row.",
         "paths": ('*/com.termux/shared_prefs/com.termux_preferences.xml',
                   '*/com.termux/files/home/.termux/termux.properties'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "settings",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | com.termux vc 1002 | 2 rows",
@@ -205,6 +206,7 @@ def termux_installed_packages(context):
             if not block:
                 continue
             fields = {}
+            first_lines = {}
             key = None
             for line in block.splitlines():
                 if line[:1] in (' ', '\t') and key:
@@ -216,13 +218,15 @@ def termux_installed_packages(context):
                 key, _, value = line.partition(':')
                 key = key.strip()
                 fields[key] = value.strip()
+                first_lines[key] = value.strip()
             if 'Package' not in fields:
                 continue
             status = fields.get('Status', '')
             # dpkg records desired/error/state; only report packages actually installed.
             if 'installed' not in status.split():
                 continue
-            description = fields.get('Description', '')
+            # The first line of Description is the synopsis; the rest is the long text.
+            description = first_lines.get('Description', '')
             data_list.append((
                 fields.get('Package', ''),
                 fields.get('Version', ''),
@@ -231,7 +235,7 @@ def termux_installed_packages(context):
                 'Yes' if fields.get('Essential', '').lower() == 'yes' else '',
                 fields.get('Maintainer', ''),
                 fields.get('Homepage', ''),
-                description.split('. ')[0] if description else '',
+                description,
                 context.get_relative_path(file_found),
             ))
             read_any = True

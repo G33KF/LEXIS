@@ -6,10 +6,10 @@ __artifacts_v2__ = {
         "creation_date": "2023-04-13",
         "last_update_date": "2023-04-13",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "",
         "paths": ('*/com.mm.android.DMSS/databases/devicechannel.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "video",
     },
     "get_dmss_info": {
@@ -19,12 +19,12 @@ __artifacts_v2__ = {
         "creation_date": "2023-04-13",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "IP, Port, Username and Password are reported as stored. Their encrypted, "
                  "encoded or plaintext nature is not established here. A devices row does not by "
                  "itself establish that the app connected to the device.",
         "paths": ('*/com.mm.android.DMSS/databases/devicechannel.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "video",
     },
     "get_dmss_sensors": {
@@ -34,7 +34,7 @@ __artifacts_v2__ = {
         "creation_date": "2023-04-13",
         "last_update_date": "2023-04-13",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "Account is the database file name without its .db ending, or 'Without Account' "
                  "for the file named .db. Only the file named .db and database files whose name "
                  "starts with ez or is longer than 25 characters are read. Alarm State and Full "
@@ -42,7 +42,7 @@ __artifacts_v2__ = {
                  "stored 1, 2 and 3 as Low, Medium and High. Those labels are this parser's "
                  "rendering, and no source for those meanings is recorded here.",
         "paths": ('*/com.mm.android.DMSS/databases/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "shield",
     },
     "get_dmss_cloud": {
@@ -52,14 +52,14 @@ __artifacts_v2__ = {
         "creation_date": "2023-04-13",
         "last_update_date": "2023-04-13",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "Account is the database file name without its .db ending, or 'Without Account' "
                  "for the file named .db. Only the file named .db and database files whose name "
                  "starts with ez or is longer than 25 characters are read. Shared Enabled shows a "
                  "stored 0 as Off and a stored 1 as On, which is this parser's rendering of the "
                  "stored shareEnable value; no source for that meaning is recorded here.",
         "paths": ('*/com.mm.android.DMSS/databases/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "cloud",
     },
     "get_dmss_notifications": {
@@ -67,9 +67,9 @@ __artifacts_v2__ = {
         "description": "Cached IoT smart-home notifications from the Dahua DMSS app (per account)",
         "author": "Evangelos Dragonas (@theAtropos4n6)",
         "creation_date": "2023-04-13",
-        "last_update_date": "2026-08-01",
+        "last_update_date": "2026-12-08",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "Alarm Notification renders the stored alarmTypeStr token as a readable label "
                  "(for example gwMsg_AlarmLocal_PassiveInfrared as 'Motion detected'). Those "
                  "token-to-label meanings are not documented in the data, and no source or "
@@ -94,14 +94,14 @@ __artifacts_v2__ = {
         "creation_date": "2023-04-13",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "Files with lowercase .jpg, .mp4 or .dav suffixes are reported unless their "
                  "staged path contains .thumb. A video substring in a directory or filename does "
                  "not establish a thumbnail relationship and is not used to exclude JPG candidates. "
                  "Reported file paths and media identify the retained evidence files; no "
                  "parent-video association is inferred.",
         "paths": ('*/Android/data/com.mm.android.DMSS/files/Download/snapshot/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "video",
     }
 }
@@ -254,8 +254,8 @@ def get_dmss_notifications(context):
     for db_path, account in _iot_dbs(files_found):
         for r in _run(db_path, NOTIF_SQL):
             source_path = db_path
-            data_list.append((account, _ms_to_utc(r[0]), r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]))
-    data_headers = ('Account', ('Timestamp', 'datetime'), 'Device Reported Time', 'Area Name', 'Nickname',
+            data_list.append((_ms_to_utc(r[0]), r[1], account, r[2], r[3], r[4], r[5], r[6], r[7], r[8]))
+    data_headers = (('Timestamp', 'datetime'), 'Device Reported Time', 'Account', 'Area Name', 'Nickname',
                     'Device Name', 'Alarm Device ID', 'Alarm Message ID', 'Alarm Notification', 'Checked')
     return data_headers, data_list, context.get_relative_path(source_path)
 

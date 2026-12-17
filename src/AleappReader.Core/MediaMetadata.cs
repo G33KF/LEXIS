@@ -18,10 +18,8 @@ public static class MediaMetadata
 
     public static IReadOnlyList<Tag> Read(Stream s)
     {
-        IReadOnlyList<MetadataExtractor.Directory> dirs;
-        try { dirs = ImageMetadataReader.ReadMetadata(s); }
-        catch (Exception e) when (e is ImageProcessingException or IOException or ArgumentException or InvalidOperationException
-                                      or IndexOutOfRangeException or NotSupportedException) { return []; }
+        if (!s.CanSeek) s = Buffered(s); // read twice: by the reader, then for what it does not parse (ImageOrigin)
+        var dirs = Dirs(s);
         var list = new List<Tag>();
         void Sum(string name, string? v) { if (!string.IsNullOrWhiteSpace(v)) list.Add(new(Summary, name, v.Trim())); }
 
@@ -38,6 +36,12 @@ public static class MediaMetadata
             Sum("Created (movie header, UTC)", mov.GetDescription(QuickTimeMovieHeaderDirectory.TagCreated));
             Sum("Duration", mov.GetDescription(QuickTimeMovieHeaderDirectory.TagDuration));
         }
+        var origin = ImageOrigin.Of(dirs, s);
+        if (origin is not null)
+        {
+            Sum("AI generation (file indicators)", ImageOrigin.Show(origin.Generated));
+            Sum("Editing (file indicators)", ImageOrigin.Show(origin.Edited));
+        }
 
         foreach (var d in dirs.Where(d => !Skipped.Contains(d.Name)))
         {
@@ -48,7 +52,34 @@ public static class MediaMetadata
                     if (v.Trim() != "") list.Add(new(d.Name, k, Clip(v)));
             foreach (var e in d.Errors) list.Add(new(d.Name, "Reader note", e));
         }
+        if (origin is not null)
+            foreach (var x in origin.Signs)
+                list.Add(new("Origin indicators", $"{x.Kind} ({ImageOrigin.Show(x.Strength)}{(x.Declared ? ", declared in the file" : "")})", x.Text));
         return list;
+    }
+
+    /// <summary>The EXIF GPS position of a picture; null when it has none or cannot be read, or the position is out of range, not finite or 0,0.</summary>
+    public static (double Lat, double Lon)? Gps(Stream s) =>
+        Dirs(s).OfType<GpsDirectory>().FirstOrDefault()?.GetGeoLocation() is { } g ? GeoExtractor.Coord(g.Latitude, g.Longitude) : null;
+
+    // ponytail: MetadataExtractor seeks, so a stream that cannot (a zip or tar.gz member, an encrypted backup's file) is read
+    // into memory first, its first 64 MB only: metadata past that in a larger file (a long video's moov at the end) is not read
+    const int MaxBuffered = 64 << 20;
+
+    internal static IReadOnlyList<MetadataExtractor.Directory> Dirs(Stream s)
+    {
+        try { return ImageMetadataReader.ReadMetadata(s.CanSeek ? s : Buffered(s)); }
+        catch (Exception e) when (e is ImageProcessingException or IOException or ArgumentException or InvalidOperationException
+                                      or IndexOutOfRangeException or NotSupportedException) { return []; }
+    }
+
+    internal static MemoryStream Buffered(Stream s)
+    {
+        var ms = new MemoryStream();
+        var buf = new byte[81920];
+        for (int n; ms.Length < MaxBuffered && (n = s.Read(buf, 0, (int)Math.Min(buf.Length, MaxBuffered - ms.Length))) > 0;) ms.Write(buf, 0, n);
+        ms.Position = 0;
+        return ms;
     }
 
     static string Clip(string v) => v.Length > 500 ? v[..500] + "…" : v.Trim();

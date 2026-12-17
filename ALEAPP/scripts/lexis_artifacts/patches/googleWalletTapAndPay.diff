@@ -1,0 +1,25 @@
+--- a/scripts/artifacts/googleWalletTapAndPay.py
++++ b/scripts/lexis_artifacts/LEXIS_GoogleWalletTapAndPay.py
+@@ -225,7 +225,8 @@
+ 
+ 
+ def _table(context, headers, lead, query, convert):
+-    """Rows of every <hash>_tapandpay.db, Android User and File Name Hash after the lead timestamp column.
++    """Rows of every <hash>_tapandpay.db, Android User and File Name Hash after the lead timestamp column, Source File
++    (the database of the row) last.
+ 
+     Every storage copy that reads differently is read, and the rows the copies share are reported once."""
+     file_rows, sources = [], []
+@@ -248,9 +249,9 @@
+             db.close()
+         owner = (android_user(relative), name[:-len('_tapandpay.db')])
+         converted = [tuple(convert(row)) for row in rows]
+-        file_rows.append((file_found, [row[:lead] + owner + row[lead:] for row in converted]))
+-    return (tuple(headers[:lead]) + ('Android User', 'File Name Hash') + tuple(headers[lead:]),
+-            union_view_rows(context, file_rows), '\n'.join(sources))
++        file_rows.append((file_found, [row[:lead] + owner + row[lead:] + (relative,) for row in converted]))
++    return (tuple(headers[:lead]) + ('Android User', 'File Name Hash') + tuple(headers[lead:]) + ('Source File',),
++            union_view_rows(context, file_rows, ignore=(len(headers) + 2,)), '\n'.join(sources))
+ 
+ 
+ def _cache(row):

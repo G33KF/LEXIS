@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-05",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "Easy Voice Recorder",
+        "category": "Photos & Media",
         "sample_data": {
             "emu_a15_oss_v10": "Easy Voice Recorder 2.10.3 | 4 rows",
         },
@@ -41,7 +41,7 @@ __artifacts_v2__ = {
                  "rows; the recording flow itself is not exercised here, and a sample from a "
                  "device that actually recorded would close that gap.",
         "paths": ('*/com.coffeebeanventures.easyvoicerecorder/databases/evr.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "mic",
     },
     "easyvoicerecorder_settings": {
@@ -52,7 +52,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-05",
         "last_update_date": "2026-09-05",
         "requirements": "none",
-        "category": "Easy Voice Recorder",
+        "category": "Photos & Media",
         "sample_data": {
             "emu_a15_oss_v10": "Easy Voice Recorder 2.10.3 | 8 rows",
         },
@@ -76,7 +76,7 @@ __artifacts_v2__ = {
                  "advertising and consent settings. Values are shown as stored.",
         "paths": ('*/com.coffeebeanventures.easyvoicerecorder/shared_prefs/'
                   'com.coffeebeanventures.easyvoicerecorder_preferences.xml',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "settings",
     },
 }

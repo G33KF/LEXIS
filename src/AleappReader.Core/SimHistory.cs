@@ -17,16 +17,19 @@ public sealed record SimCard(string Iccid, string Number, string Imsi, string Ca
 
 /// <summary>
 /// Every SIM card the device recorded, merged from the LEAPP's device information (the SIM records "Slot 1 -> ICCID: … |
-/// MSISDN: … | Last Update: …", the last known ICCID, IMSI or phone number) and the artifacts with an ICCID or an IMSI column,
+/// MSISDN: … | Last Update: …", or iOS "subscriber_id: … | subscriber_mdn: …", the last known ICCID, IMSI or phone number)
+/// and the artifacts with an ICCID or an IMSI column,
 /// or a phone number column in one named for SIM cards or subscribers (Android siminfo, Google's Constellation
 /// verifications, iOS CellularUsage subscriber info). A card is its ICCID; a record without one joins the card with the
 /// same IMSI, else the only card with the same number, else stands as its own card. Dates only where a source records one.
+/// The country only from a source named for SIM cards or subscribers: a call log's Country ISO is where the call was made.
+/// iOS subscriber_id is not read as an ICCID: iLEAPP does not establish that it is one.
 /// </summary>
 public static class SimHistory
 {
     static readonly Regex Iccid = new(@"\bicc", RegexOptions.IgnoreCase);
     static readonly Regex Imsi = new(@"\bimsi\b", RegexOptions.IgnoreCase);
-    static readonly Regex Number = new(@"^((sim |reported )?phone ?number|number|msisdn|mdn|line number)$", RegexOptions.IgnoreCase);
+    static readonly Regex Number = new(@"^((sim |reported )?phone ?number|number|msisdn|mdn|line number|subscriber[ _]mdn)( \(as stored\))?$", RegexOptions.IgnoreCase);
     static readonly Regex Carrier = new(@"carrier name|operator|^carrier$", RegexOptions.IgnoreCase);
     static readonly Regex DisplayName = new(@"display name", RegexOptions.IgnoreCase);
     static readonly Regex Slot = new(@"\bslot\b", RegexOptions.IgnoreCase);
@@ -62,10 +65,11 @@ public static class SimHistory
                 int Col(Regex k) => cols.FindIndex(c => !c.IsDateTime && k.IsMatch(c.Display.Trim()));
                 if (Col(Iccid) < 0 && Col(Imsi) < 0 && !(Col(Number) >= 0 && SimName.IsMatch(a.Name))) continue;
                 var t = cols.FindIndex(c => c.IsDateTime);
+                var sim = SimName.IsMatch(a.Name);
                 foreach (var row in ArtifactQuery.All(con, a))
                 {
                     DateTimeOffset? at = t >= 0 && ValueFormatter.TryEpoch(row.Values[t], out var d) ? d : null;
-                    Add(seen, k => Col(k) is var i and >= 0 ? ValueFormatter.Format(row.Values[i], cols[i]) : null,
+                    Add(seen, k => (sim || k != Country) && Col(k) is var i and >= 0 ? ValueFormatter.Format(row.Values[i], cols[i]) : null,
                         t >= 0 ? ValueFormatter.Format(row.Values[t], cols[t]) : "", at, a.Name);
                 }
             }
@@ -88,9 +92,10 @@ public static class SimHistory
     static DateTimeOffset? Parse(string text) =>
         DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? d : null;
 
-    // ICCIDs compared on their digits (a trailing F pads some), numbers on their last nine digits (with or without the country code)
+    // ICCIDs compared on their digits (a trailing F pads some), numbers as CrossDevice.PhoneKey keys them (with the country
+    // code every digit equal; without, the only international number ending with it, resolved in Merge)
     static string IccidKey(string s) => new(s.Where(char.IsAsciiDigit).ToArray());
-    static string NumberKey(string s) => new string(s.Where(char.IsAsciiDigit).ToArray()) is var d && d.Length > 9 ? d[^9..] : d;
+    static string NumberKey(string s) => CrossDevice.PhoneKey(s, true) ?? new string(s.Where(char.IsAsciiDigit).ToArray());
 
     static IReadOnlyList<SimCard> Merge(List<Seen> seen)
     {
@@ -114,7 +119,13 @@ public static class SimHistory
             else if (s.Imsi != "")
                 card = byImsi.TryGetValue(s.Imsi, out var c) ? c : New();
             else
-                card = byNumber.TryGetValue(NumberKey(s.Number), out var set) && set.Count == 1 ? set.First() : New();
+            {
+                var n = NumberKey(s.Number);
+                var alias = CrossDevice.PhoneAliases(byNumber.Keys.Append(n));
+                string R(string k) => alias.GetValueOrDefault(k, k);
+                var set = byNumber.Where(kv => n != "" && R(kv.Key) == R(n)).SelectMany(kv => kv.Value).Distinct().ToList();
+                card = set.Count == 1 ? set[0] : New();
+            }
             Register(card, s);
         }
         static string All(IEnumerable<string> xs) => string.Join("\n", xs.Where(x => x != "").Distinct(StringComparer.OrdinalIgnoreCase));

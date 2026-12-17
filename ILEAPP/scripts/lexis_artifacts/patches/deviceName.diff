@@ -1,0 +1,61 @@
+--- a/scripts/artifacts/deviceName.py
++++ b/scripts/lexis_artifacts/LEXIS_DeviceName.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/deviceName.py (ILEAPP upstream 1cac6390) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "deviceName": {
+         "name": "Device Name and Lockdown Data Ark",
+@@ -22,7 +24,10 @@
+                  "other values as text. -TimeIntervalSince1970 is shown as stored and not converted, so it is "
+                  "not on the timeline: what lockdownd records there is not established. A file that cannot be "
+                  "read, is empty or is not a plist dictionary is logged and gives no row. Checked on "
+-                 "iphone11_ios17; also seen on a private sample.",
++                 "iphone11_ios17; also seen on a private sample. "
++                 "LEXIS: the six bookkeeping keys are rows too; Time is filled only for keys ending in "
++                 "TimeIntervalSince1970, read as a Unix time in UTC (what lockdownd records there is not "
++                 "established); Source File names the plist of each row.",
+         "paths": ('*/root/Library/Lockdown/data_ark.plist',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | 17 rows",
+@@ -35,11 +40,21 @@
+ }
+ 
+ import json
++from datetime import datetime, timezone
+ 
+ from scripts.ilapfuncs import artifact_processor, device_info, get_plist_file_content, logfunc
+ 
+ BOOKKEEPING = {'-ActivationStateAcknowledged', '-BootSessionID', '-HasSiDP', '-PairRecordProtectionClass',
+                '-ProtocolVersion', '-UseRaptorCerts'}
++
++
++def _unix(value):
++    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
++        return ''
++    try:
++        return datetime.fromtimestamp(value, tz=timezone.utc)
++    except (OverflowError, OSError, ValueError):
++        return ''
+ 
+ 
+ def _text(value):
+@@ -52,7 +67,7 @@
+ 
+ @artifact_processor
+ def deviceName(context):
+-    data_headers = ('Plist Key', 'Recorded Value')
++    data_headers = ('Plist Key', 'Recorded Value', ('Time', 'datetime'), 'Source File')  # LEXIS: last two
+     data_list, sources = [], []
+     for found in sorted(str(path) for path in context.get_files_found()):
+         content = get_plist_file_content(found)
+@@ -64,6 +79,7 @@
+         if '-DeviceName' in content:
+             device_info("Device Information", "Device Name", content['-DeviceName'], found)
+         for key, value in sorted(content.items(), key=lambda item: str(item[0])):
+-            if str(key) not in BOOKKEEPING:
+-                data_list.append((str(key), _text(value)))
++            # LEXIS: the bookkeeping keys are kept, and a Time and Source File follow the public columns
++            when = _unix(value) if str(key).endswith('TimeIntervalSince1970') else ''
++            data_list.append((str(key), _text(value), when, context.get_relative_path(found)))
+     return data_headers, data_list, '\n'.join(sources)

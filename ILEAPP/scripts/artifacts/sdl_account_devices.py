@@ -23,8 +23,8 @@ __artifacts_v2__ = {
         ),
         "paths": (
             '*/otctl_status.txt',
-            '*/sysdiagnose_*.tar.gz'),
-        "output_types": "standard",
+            '*/sysdiagnose_*.tar.gz', '*/*_sysdiagnose.tar.gz'),
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "device-mobile",
         "sample_data": {
             "felix23_ios16": "iOS 16.5 | 2 rows",

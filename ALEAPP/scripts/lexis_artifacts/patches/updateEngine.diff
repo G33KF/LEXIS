@@ -1,0 +1,88 @@
+--- a/scripts/artifacts/updateEngine.py
++++ b/scripts/lexis_artifacts/LEXIS_UpdateEngine.py
+@@ -12,7 +12,8 @@
+                  "AOSP update_engine (26f0c1a3eeeca9e7dbe9f22748d93c05049ff2ee, "
+                  "UpdatePrefsAndReportUpdateMetricsOnReboot) saves boot-id, previous-version and previous-slot "
+                  "when the stored version or slot changes or the version is missing. "
+-                 "These values can predate the last boot.",
++                 "These values can predate the last boot. "
++                 "LEXIS reads a byte-identical copy of a key under a second root once.",
+         "paths": ('*/misc/update_engine/prefs/*',),
+         "output_types": "standard",
+         "artifact_icon": "settings",
+@@ -37,7 +38,8 @@
+         "category": "Logs & Diagnostics",
+         "notes": "Line time has no year or time zone. The clock can change within one file. "
+                  "Line counts blank lines in the file. Unrecognized lines stay in Message. "
+-                 "AOSP update_engine uses local time in FileLogger::GetPrefix.",
++                 "AOSP update_engine uses local time in FileLogger::GetPrefix. "
++                 "LEXIS reads a byte-identical copy of a file under a second root once.",
+         "paths": ('*/misc/update_engine_log/update_engine.*',),
+         "output_types": ["html", "tsv", "lava"],
+         "artifact_icon": "file-text",
+@@ -63,7 +65,12 @@
+         "notes": "The name records a daemon start in local time with no zone. A restart can occur without a boot. "
+                  "File Modified comes from the extraction. A time with no zone stays as text. "
+                  "Exit Code comes from the last termination message from the daemon. "
+-                 "Both log reports skip and log unsupported names before reading the file.",
++                 "Both log reports skip and log unsupported names before reading the file. "
++                 "LEXIS reads a byte-identical copy of a file under a second root once. "
++                 "LEXIS adds File Time minus Last Line Time: File Modified minus the last line time read as if UTC, "
++                 "with the year of the file name (the next year when the line month is earlier) and without the "
++                 "microseconds, as +H:MM:SS. It is arithmetic, not a time zone: a whole number of hours there is "
++                 "consistent with a local zone and does not prove one.",
+         "paths": ('*/misc/update_engine_log/update_engine.*',),
+         "output_types": "standard",
+         "artifact_icon": "list",
+@@ -154,6 +161,7 @@
+ 
+ def _files(context, label, logs=False):
+     paths = sorted(map(str, unique_files(context)), key=lambda path: (os.path.basename(path), path))
++    seen = set()  # LEXIS: a byte-identical copy of the same key under a second root is read once
+     for path in paths:
+         if logs:
+             match = _NAME.fullmatch(os.path.basename(path))
+@@ -170,6 +178,9 @@
+         except OSError as ex:
+             logfunc(f'{label}: {context.get_relative_path(path)} not read: {type(ex).__name__}')
+             continue
++        if (_rel_key(path, _PREFS_DIR), raw) in seen:
++            continue
++        seen.add((_rel_key(path, _PREFS_DIR), raw))
+         yield path, raw
+ 
+ 
+@@ -187,6 +198,20 @@
+             if all(c.isprintable() or c in '\t\r\n' for c in text):
+                 return text, 'UTF-8'
+     return raw.hex(), 'Hex'
++
++
++def _offset(file_stamp, name_time, line_time):
++    """LEXIS: the file time minus the last line time read as UTC, with the year taken from the file name."""
++    if not (file_stamp and name_time and line_time):
++        return ''
++    year = int(name_time[:4]) + (1 if line_time[:2] < name_time[4:6] else 0)
++    try:
++        line = datetime.datetime.strptime(f'{year}{line_time[:11]}', '%Y%m%d/%H%M%S')
++    except ValueError:
++        return ''
++    seconds = round((file_stamp - line.replace(tzinfo=datetime.timezone.utc)).total_seconds())
++    sign, seconds = ('-' if seconds < 0 else '+'), abs(seconds)
++    return f'{sign}{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}'
+ 
+ 
+ def _lines(raw):
+@@ -236,9 +261,10 @@
+         exits = [e.group(1) for e in (_EXIT.match(m.group(4)) for m in parsed) if e]
+         stamp, reading = _times(context, file_found)
+         data_list.append((stamp, reading, name_time, first, last, len(lines),
+-                          exits[-1] if exits else '', sum(1 for m in parsed if m.group(2) == 'ERROR'), name))
++                          exits[-1] if exits else '', sum(1 for m in parsed if m.group(2) == 'ERROR'), name,
++                          _offset(stamp, name_time, last)))
+     data_headers = (('File Modified', 'datetime'), 'File Modified (no zone, as stored)',
+                     'Log File Name Time (as stored, zone not proven)', 'First Line Time (as stored, zone not proven)',
+                     'Last Line Time (as stored, zone not proven)', 'Lines',
+-                    'Exit Code (as stored)', 'Error Lines', 'Log File')
++                    'Exit Code (as stored)', 'Error Lines', 'Log File', 'File Time minus Last Line Time')
+     return data_headers, data_list, '\n'.join(source_paths)

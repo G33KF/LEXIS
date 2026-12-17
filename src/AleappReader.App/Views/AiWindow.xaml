@@ -1,19 +1,22 @@
-<Window x:Class="AleappReader.App.Views.AiWindow"
+﻿<Window x:Class="AleappReader.App.Views.AiWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AleappReader.App"
         xmlns:vm="clr-namespace:AleappReader.App.ViewModels"
         xmlns:app="clr-namespace:AleappReader.App"
-        Title="AI analysis" Height="760" Width="1180" WindowStartupLocation="CenterOwner" Background="{StaticResource PanelBrush}">
+        Title="{local:T 'AI analysis'}" Height="760" Width="1180" WindowStartupLocation="CenterOwner" Background="{StaticResource PanelBrush}">
     <DockPanel Margin="14">
         <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock Style="{StaticResource ViewTitle}" Text="AI analysis"/>
-            <TextBlock Text="{Binding ScopeText}" FontWeight="SemiBold" Margin="0,2,0,0" TextWrapping="Wrap"/>
+            <TextBlock Style="{StaticResource ViewTitle}" Text="{local:T 'AI analysis'}"/>
+            <TextBlock Text="{Binding ScopeShown}" FontWeight="SemiBold" Margin="0,2,0,0" TextWrapping="Wrap"/>
+            <TextBlock Text="{local:T 'Summary, questions, thematic review and the media read the whole device. To explain the values of some records, select them (or check them) in a table or a chat and choose AI from the right-click menu.'}"
+                       Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Visibility="{Binding IsDevice, Converter={StaticResource Vis}}"/>
             <TextBlock Text="{Binding StoreText}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding StoreText}"/>
         </StackPanel>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Close" IsCancel="True"/>
-            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="AI settings" Command="{Binding OpenSettingsCommand}" IsEnabled="{Binding Idle}" Margin="0,0,6,0"/>
-            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Stop" Command="{Binding CancelCommand}" Visibility="{Binding Busy, Converter={StaticResource Vis}}"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Close'}" IsCancel="True" Click="Close_Click"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'AI settings'}" Command="{Binding OpenSettingsCommand}" IsEnabled="{Binding Idle}" Margin="0,0,6,0"/>
+            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Stop'}" Command="{Binding CancelCommand}" Visibility="{Binding Busy, Converter={StaticResource Vis}}"/>
             <ProgressBar DockPanel.Dock="Right" Width="120" Height="6" IsIndeterminate="True" Margin="8,0" Visibility="{Binding Busy, Converter={StaticResource Vis}}"/>
             <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </DockPanel>
@@ -23,83 +26,86 @@
                 <StackPanel IsEnabled="{Binding Idle}">
                     <Button Command="{Binding CompleteAnalysisCommand}" HorizontalAlignment="Stretch" Margin="0,0,0,10" Padding="10,6"
                             Background="#2B2B2B" Foreground="White" BorderThickness="0"
-                            ToolTip="Choose the data categories and write the objective: the AI reads all their records (and, if asked, translates, describes pictures, transcribes audio first), keeps what bears on the objective and writes a cited report">
+                            ToolTip="{local:T 'Choose the data categories and write the objective: the AI reads all their records (and, if asked, translates, describes pictures, transcribes audio first), keeps what bears on the objective and writes a cited report'}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="💀" FontFamily="Segoe UI Emoji" FontSize="16" VerticalAlignment="Center"/>
-                            <TextBlock Text="  COMPLETE ANALYSIS" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock Text="{local:T '  COMPLETE ANALYSIS'}" FontWeight="Bold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <TextBlock Text="Nothing here for the AI: no records, data, images or audio it can read, and the Claude CLI is not allowed in AI settings."
+                    <TextBlock Text="{local:T 'Nothing here for the AI: no records, data, images or audio it can read, and the Claude CLI is not allowed in AI settings.'}"
                                Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Visibility="{Binding HasNothing, Converter={StaticResource Vis}}"/>
                     <StackPanel Visibility="{Binding HasData, Converter={StaticResource Vis}}">
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="The data shown"/>
-                        <TextBlock Text="{Binding TextModel, StringFormat=Model: {0}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <Button Style="{StaticResource FlatButton}" Content="Explain it (what it is, each value)" Command="{Binding ExplainDataCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="{local:T 'The data shown'}"/>
+                        <TextBlock Text="{Binding TextModel, StringFormat={local:T 'Model: {0}'}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <Button Style="{StaticResource FlatButton}" Content="{local:T 'Explain it (what it is, each value)'}" Command="{Binding ExplainDataCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"/>
                     </StackPanel>
                     <StackPanel Visibility="{Binding HasRecords, Converter={StaticResource Vis}}">
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="Read the records"/>
-                        <TextBlock Text="{Binding TextModel, StringFormat=Model: {0}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                        <Button Style="{StaticResource FlatButton}" Content="Summarize" Command="{Binding SummarizeCommand}" Visibility="{Binding CanSummarize, Converter={StaticResource Vis}}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"/>
-                        <Button Style="{StaticResource FlatButton}" Content="Explain every technical value" Command="{Binding ExplainCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"
-                                ToolTip="What each record is and what each of its values means; shown in each record's details, in the AI section"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="{local:T 'Read the records'}"/>
+                        <TextBlock Text="{Binding TextModel, StringFormat={local:T 'Model: {0}'}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <Button Style="{StaticResource FlatButton}" Content="{local:T 'Summarize'}" Command="{Binding SummarizeCommand}" Visibility="{Binding CanSummarize, Converter={StaticResource Vis}}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"/>
+                        <Button Style="{StaticResource FlatButton}" Content="{local:T 'Explain every technical value'}" Command="{Binding ExplainCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"
+                                Visibility="{Binding CanExplain, Converter={StaticResource Vis}}"
+                                ToolTip="{local:T 'What each record is and what each of its values means; shown in each record\'s details, in the AI section'}"/>
                         <DockPanel Margin="0,6,0,0" Visibility="{Binding CanTranslate, Converter={StaticResource Vis}}">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Translate" Command="{Binding TranslateCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}"/>
-                            <TextBlock DockPanel.Dock="Left" Text="Into" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Translate'}" Command="{Binding TranslateCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}"/>
+                            <TextBlock DockPanel.Dock="Left" Text="{local:T 'Into'}" VerticalAlignment="Center" Margin="0,0,6,0"/>
                             <TextBox Text="{Binding Language, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"/>
                         </DockPanel>
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="Search the records" Margin="0,12,0,4"/>
-                        <TextBlock Text="Question"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="{local:T 'Search the records'}" Margin="0,12,0,4"/>
+                        <TextBlock Text="{local:T 'Question'}"/>
                         <TextBox Text="{Binding Question, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" Height="60" VerticalScrollBarVisibility="Auto"/>
                         <DockPanel Margin="0,4,0,0">
-                            <CheckBox DockPanel.Dock="Right" Content="Web search" IsChecked="{Binding WebSearch}" VerticalAlignment="Center"
-                                      ToolTip="Questions and Explain search the web first. The words searched are shown before they leave (words with digits or @ dropped) and logged; the results are reference, not evidence, and the answer marks what rests on them with (web: address)."/>
-                            <Button Style="{StaticResource FlatButton}" Content="Ask about these records" Command="{Binding AskQuestionCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"/>
+                            <CheckBox DockPanel.Dock="Right" Content="{local:T 'Web search'}" IsChecked="{Binding WebSearch}" VerticalAlignment="Center"
+                                      ToolTip="{local:T 'Questions and Explain search the web first. The words searched are shown before they leave (words with digits or @ dropped) and logged; the results are reference, not evidence, and the answer marks what rests on them with (web: address).'}"/>
+                            <Button Style="{StaticResource FlatButton}" Content="{local:T 'Ask about these records'}" Command="{Binding AskQuestionCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"/>
                         </DockPanel>
-                        <TextBlock Text="Thematic review" Margin="0,10,0,2"/>
+                        <TextBlock Text="{local:T 'Thematic review'}" Margin="0,10,0,2"/>
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Review" Command="{Binding ThematicReviewCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}"
-                                    ToolTip="In batches of 30 records; stopped, it resumes where it left off"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Review'}" Command="{Binding ThematicReviewCommand}" IsEnabled="{Binding Text, Source={x:Static app:AiState.Instance}}"
+                                    ToolTip="{local:T 'In batches of 30 records; stopped, it resumes where it left off'}"/>
                             <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" DisplayMemberPath="Name"/>
                         </DockPanel>
                         <TextBlock Text="{Binding Theme.Indicators}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                     </StackPanel>
                     <StackPanel Visibility="{Binding HasImages, Converter={StaticResource Vis}}" Margin="0,12,0,0">
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="Images"/>
-                        <TextBlock Text="{Binding VisionModel, StringFormat=Model: {0}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="{local:T 'Images'}"/>
+                        <TextBlock Text="{Binding VisionModel, StringFormat={local:T 'Model: {0}'}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                         <Button Style="{StaticResource FlatButton}" Content="{Binding ImagesText}" Command="{Binding ClassifyImagesCommand}" IsEnabled="{Binding Vision, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"
-                                ToolTip="JPEG, PNG, GIF and WebP; one category per image with a confidence. Stopped, it resumes"/>
-                        <Button Style="{StaticResource FlatButton}" Content="Describe and read the text (OCR)" Command="{Binding DescribeImagesCommand}" IsEnabled="{Binding Vision, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"
-                                ToolTip="What each image shows, its text as written, and that text translated into the answer language. Stopped, it resumes"/>
+                                ToolTip="{local:T 'JPEG, PNG, GIF and WebP; one category per image with a confidence. Stopped, it resumes'}"/>
+                        <Button Style="{StaticResource FlatButton}" Content="{local:T 'Describe and read the text (OCR)'}" Command="{Binding DescribeImagesCommand}" IsEnabled="{Binding Vision, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"
+                                ToolTip="{local:T 'What each image shows, its text as written, and that text translated into the answer language. Stopped, it resumes'}"/>
+                        <Button Style="{StaticResource FlatButton}" Content="{local:T 'Check if AI Generated (AI second opinion)'}" Command="{Binding ImageOriginsCommand}" IsEnabled="{Binding Vision, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"
+                                ToolTip="{local:T 'The indicators read from each file (C2PA, digital source type, generation parameters, software, edit history, camera metadata) and the image go to the vision model, which raises, lowers or keeps each grade by one step at most; a grade the file declares is not lowered. Stopped, it resumes'}"/>
                     </StackPanel>
                     <TextBlock Text="{Binding SkippedText}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
                                Visibility="{Binding SkippedText, Converter={StaticResource Vis}}"/>
                     <StackPanel Visibility="{Binding HasVideos, Converter={StaticResource Vis}}" Margin="0,12,0,0">
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="Video"/>
-                        <TextBlock Text="{Binding VideoModel, StringFormat=Model: {0}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="{local:T 'Video'}"/>
+                        <TextBlock Text="{Binding VideoModel, StringFormat={local:T 'Model: {0}'}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                         <Button Style="{StaticResource FlatButton}" Content="{Binding VideosText}" Command="{Binding AnalyseVideosCommand}" IsEnabled="{Binding Video, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"
-                                ToolTip="Frames taken as set in AI settings › Video, each described; the audio track transcribed; one timeline per video"/>
+                                ToolTip="{local:T 'Frames taken as set in AI settings › Video, each described; the audio track transcribed; one timeline per video'}"/>
                     </StackPanel>
                     <StackPanel Visibility="{Binding HasAudio, Converter={StaticResource Vis}}" Margin="0,12,0,0">
-                        <TextBlock Style="{StaticResource SectionHeader}" Text="Audio"/>
-                        <TextBlock Text="{Binding TranscriptionModel, StringFormat=Model: {0}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <TextBlock Style="{StaticResource SectionHeader}" Text="{local:T 'Audio'}"/>
+                        <TextBlock Text="{Binding TranscriptionModel, StringFormat={local:T 'Model: {0}'}}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                         <Button Style="{StaticResource FlatButton}" Content="{Binding AudioText}" Command="{Binding TranscribeCommand}" IsEnabled="{Binding Audio, Source={x:Static app:AiState.Instance}}" HorizontalAlignment="Left"/>
                     </StackPanel>
                     <StackPanel Visibility="{Binding ClaudeAllowed, Converter={StaticResource Vis}}" Margin="0,12,0,0">
                         <TextBlock Style="{StaticResource SectionHeader}" Text="Claude CLI"/>
-                        <TextBlock Text="Leaves this machine: asks before each run. Uses the question above; Claude reads the case through LEXIS's read-only tools."
-                                   Foreground="#B3261E" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                        <TextBlock Text="{local:T 'Leaves this machine: asks before each run. Uses the question above; Claude reads the case through LEXIS\'s read-only tools.'}"
+                                   Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
                         <TextBox Text="{Binding Question, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" Height="60" VerticalScrollBarVisibility="Auto"
                                  Visibility="{Binding HasRecords, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
-                        <Button Style="{StaticResource FlatButton}" Content="Ask Claude (CLI)" Command="{Binding AskClaudeCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"/>
+                        <Button Style="{StaticResource FlatButton}" Content="{local:T 'Ask Claude (CLI)'}" Command="{Binding AskClaudeCommand}" HorizontalAlignment="Left" Margin="0,4,0,0"/>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
             <TabControl Grid.Column="1">
-                <TabItem Header="Results">
+                <TabItem Header="{local:T 'Results'}">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                         <DockPanel>
-                        <ComboBox DockPanel.Dock="Top" ItemsSource="{Binding Kinds}" SelectedItem="{Binding KindFilter}" Margin="0,0,0,4" ToolTip="Show one kind of result only"/>
+                        <ComboBox DockPanel.Dock="Top" ItemsSource="{Binding Kinds}" SelectedItem="{Binding KindFilter}" ItemTemplate="{StaticResource Choice}" Margin="0,0,0,4" ToolTip="{local:T 'Show one kind of result only'}"/>
                         <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding Selected}">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
@@ -116,55 +122,91 @@
                                    Visibility="{Binding HasSelected, Converter={StaticResource Vis}, ConverterParameter=invert}"/>
                         <DockPanel Grid.Column="1" Margin="10,0,0,0" Visibility="{Binding HasSelected, Converter={StaticResource Vis}}">
                             <TextBlock DockPanel.Dock="Top" Text="{x:Static vm:AiViewModel.Caveat}"
-                                       FontWeight="SemiBold" Foreground="#B26A00" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                       FontWeight="SemiBold" Foreground="{StaticResource WarnTextBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
                             <Border DockPanel.Dock="Top" Background="{StaticResource AccentSoftBrush}" Padding="8,5" CornerRadius="3">
                                 <DockPanel>
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Copy" Command="{Binding CopyResultCommand}"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Copy'}" Command="{Binding CopyResultCommand}"/>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Export…'}" Command="{Binding ExportResultCommand}" Margin="0,0,6,0"
+                                            ToolTip="{local:T 'HTML, Word or PDF: the citations numbered, each source at the end as it is in the case'}"/>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Selected.Label}" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                                        <TextBlock Text="{Binding Selected.Scope, StringFormat=Over: {0}}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Selected.Scope, StringFormat={local:T 'Over: {0}'}}" TextWrapping="Wrap"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
-                            <Expander DockPanel.Dock="Top" Header="Prompt" Margin="0,4,0,0">
+                            <Expander DockPanel.Dock="Top" Header="{local:T 'Prompt'}" Margin="0,4,0,0">
                                 <TextBox Text="{Binding Selected.Prompt, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="140" VerticalScrollBarVisibility="Auto"/>
                             </Expander>
-                            <TextBlock DockPanel.Dock="Top" Text="{Binding UnknownText}" Foreground="#B3261E" TextWrapping="Wrap" Margin="0,4,0,0"
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding UnknownText}" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Margin="0,4,0,0"
                                        Visibility="{Binding UnknownText, Converter={StaticResource Vis}}"/>
                             <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
-                                <TextBlock DockPanel.Dock="Top" Text="Cited records (click to open)" Foreground="{StaticResource MutedBrush}"/>
-                                <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding Selected.Cited}">
-                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Button Style="{StaticResource FlatButton}" Content="{Binding}" Margin="0,2,4,0"
-                                                        Command="{Binding DataContext.OpenCiteCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"/>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
+                                <TextBlock DockPanel.Dock="Top" Text="{local:T 'Records of this result: cited, numbered as cited, then read but not cited (double click to open)'}"
+                                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                                <ListBox ItemsSource="{Binding SelectedRecords}" MaxHeight="120" BorderThickness="0">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock x:Name="t" Text="{Binding Text}" ToolTip="{Binding Key}" Background="Transparent">
+                                                <TextBlock.InputBindings>
+                                                    <MouseBinding Gesture="LeftDoubleClick" Command="{Binding DataContext.OpenCiteCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                  CommandParameter="{Binding Key}"/>
+                                                </TextBlock.InputBindings>
+                                            </TextBlock>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Cited}" Value="False">
+                                                    <Setter TargetName="t" Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                             </DockPanel>
                             <TextBox Text="{Binding Selected.Output, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0"
                                      FontFamily="Segoe UI" FontSize="13"/>
                         </DockPanel>
                     </Grid>
                 </TabItem>
-                <TabItem Header="Send log">
+                <TabItem Header="{local:T 'Send log'}">
                     <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="200"/></Grid.RowDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="200"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                         <DataGrid ItemsSource="{Binding Sends}" SelectedItem="{Binding SelectedSend}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single">
                             <DataGrid.Columns>
-                                <DataGridTextColumn Header="When (UTC)" Binding="{Binding At, StringFormat=yyyy-MM-dd HH:mm:ss}" Width="140"/>
-                                <DataGridTextColumn Header="Provider" Binding="{Binding Provider}" Width="140"/>
-                                <DataGridTextColumn Header="Where" Binding="{Binding Where}" Width="70"/>
-                                <DataGridTextColumn Header="Model" Binding="{Binding Model}" Width="140"/>
-                                <DataGridTextColumn Header="Purpose" Binding="{Binding Purpose}" Width="*"/>
-                                <DataGridTextColumn Header="Characters" Binding="{Binding Sent.Length, StringFormat=N0}" Width="90"/>
+                                <!-- the outcome of each send (Task 153): waiting, answered, answered with nothing usable, not answered -->
+                                <DataGridTemplateColumn Header="" Width="Auto" SortMemberPath="State">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Mark}" ToolTip="{Binding Outcome}" HorizontalAlignment="Center" FontWeight="Bold" FontSize="14">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding State}" Value="ok"><Setter Property="Foreground" Value="#2E7D32"/></DataTrigger>
+                                                            <DataTrigger Binding="{Binding State}" Value="warn"><Setter Property="Foreground" Value="#E65100"/></DataTrigger>
+                                                            <DataTrigger Binding="{Binding State}" Value="fail"><Setter Property="Foreground" Value="#C62828"/></DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTextColumn Header="{local:T 'When (UTC)'}" Binding="{Binding At, Converter={StaticResource ShownDate}}" Width="140"/>
+                                <DataGridTextColumn Header="{local:T 'Answer (UTC)'}" Binding="{Binding Done, Converter={StaticResource ShownDate}}" Width="140"/>
+                                <DataGridTextColumn Header="{local:T 'Provider'}" Binding="{Binding Provider}" Width="140"/>
+                                <DataGridTextColumn Header="{local:T 'Where'}" Binding="{Binding Where}" Width="70"/>
+                                <DataGridTextColumn Header="{local:T 'Model'}" Binding="{Binding Model}" Width="140"/>
+                                <DataGridTextColumn Header="{local:T 'Purpose'}" Binding="{Binding Purpose}" Width="*"/>
+                                <DataGridTextColumn Header="{local:T 'Characters'}" Binding="{Binding Sent.Length, StringFormat=N0}" Width="90"/>
+                                <DataGridTextColumn Header="{local:T 'Outcome'}" Binding="{Binding Outcome}" Width="260"/>
                             </DataGrid.Columns>
                         </DataGrid>
                         <TextBox Grid.Row="1" Margin="0,6,0,0" Text="{Binding SelectedSend.Sent, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                 ToolTip="Exactly what was sent"/>
+                                 ToolTip="{local:T 'Exactly what was sent'}"/>
+                        <DockPanel Grid.Row="2" Margin="0,6,0,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Cancel the request'}" Command="{Binding CancelSendCommand}"
+                                    ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="{local:T 'The selected request, still waiting for its answer (⏳), is cancelled: its job notes it as not answered; a run of many stores goes on with the next'}"/>
+                            <TextBlock VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                       Text="{local:T '⏳ waiting for the answer · ✓ answered · ⚠ answered, not usable · ✗ not answered (error or cancelled)'}"/>
+                        </DockPanel>
                     </Grid>
                 </TabItem>
             </TabControl>

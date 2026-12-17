@@ -8,7 +8,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-04",
         "last_update_date": "2026-09-04",
         "requirements": "none",
-        "category": "Chromium Sessions",
+        "category": "Browsers",
         "notes": "Read from the Sessions/Tabs_<number> files a Chromium browser writes under "
                  "Library/Application Support, with the vendored snss_parser. The pattern carries "
                  "no bundle name because an app's data container is named by an identifier, so "
@@ -49,7 +49,7 @@ __artifacts_v2__ = {
             "abe_ios16": "iOS 16.5 | 0 rows",
             "adams_iphone12mini": "iOS 17.1.1 | 0 rows",
             "ai16_ios26_sysdiag": "iOS 26.5.2 | 0 rows",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "cookbook_ios1751": "iOS 17.5.1 | 0 rows",
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 7 rows",
@@ -82,7 +82,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-04",
         "last_update_date": "2026-09-04",
         "requirements": "none",
-        "category": "Chromium Sessions",
+        "category": "Browsers",
         "notes": "Read from the same Tabs_<number> files, from the command Chromium calls "
                  "kCommandSelectedNavigationInTab. Unlike the navigation entries this record is "
                  "not a pickle but a fixed structure of a tab id, the selected navigation index "
@@ -103,7 +103,7 @@ __artifacts_v2__ = {
             "abe_ios16": "iOS 16.5 | 0 rows",
             "adams_iphone12mini": "iOS 17.1.1 | 0 rows",
             "ai16_ios26_sysdiag": "iOS 26.5.2 | 0 rows",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "cookbook_ios1751": "iOS 17.5.1 | 0 rows",
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 3 rows",

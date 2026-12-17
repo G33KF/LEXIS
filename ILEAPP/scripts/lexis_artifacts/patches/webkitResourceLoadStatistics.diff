@@ -1,0 +1,25 @@
+--- a/scripts/artifacts/webkitResourceLoadStatistics.py
++++ b/scripts/lexis_artifacts/LEXIS_WebkitResourceLoadStatistics.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/webkitResourceLoadStatistics.py (ILEAPP upstream c2398578) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ """WebKit Intelligent Tracking Prevention domain statistics and relationships."""
+ 
+ import json
+@@ -7,6 +9,7 @@
+ from datetime import date, timedelta
+ 
+ from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly
++from scripts.lexis_artifacts.lexis_ios import PLIST_ERRORS
+ from scripts.webkit_helpers import (
+     OWNER_HEADERS, WebKitOwnerResolver, evidence_path, unix_timestamp,
+ )
+@@ -227,7 +230,7 @@
+         try:
+             with open(path, 'rb') as handle:
+                 value = plistlib.load(handle)
+-        except (OSError, plistlib.InvalidFileException) as error:
++        except (OSError, *PLIST_ERRORS) as error:
+             logfunc(f'Could not read WebKit statistics {evidence_path(context, path)}: {type(error).__name__}')
+             continue
+         yield path, _dicts(value, 'browsingStatistics'), _dicts(value, 'operatingDates'), resolver.resolve(path)

@@ -1,12 +1,14 @@
 __artifacts_v2__ = {
     "discordChats": {
         "name": "Discord - Chats",
-        "description": "Parses Discord chat messages from fsCachedData and the local KV storage database",
+        "description": "Parses Discord chat messages from fsCachedData and the local KV storage database, "
+                       "including KV storage messages another state in its write-ahead log holds and "
+                       "the current state does not",
         "author": "Original Unknown, John Hyla & @stark4n6",
         "creation_date": "2025-06-23",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-10-26",
         "requirements": "none",
-        "category": "Discord",
+        "category": "Messaging",
         "notes": "Direction is Sent when the message author id equals the account id taken from "
                  "the kv-storage/@account.<id> path in the same app container, and Received "
                  "otherwise. Where the container holds no such path the account id is unknown, the "
@@ -19,7 +21,30 @@ __artifacts_v2__ = {
                  "are not reported. Message Type shows Message, Call, User Joined and Reply for "
                  "type values 0, 3, 7 and 19; other values are shown as stored. Reference for the "
                  "four type values: Discord Developer Documentation, 'Message Resource', "
-                 "https://docs.discord.com/developers/resources/message",
+                 "https://docs.discord.com/developers/resources/message. "
+                 "Conversation, Server Name, Server ID, Channel Name and DM Recipients come from "
+                 "the channel and server records the app caches in the kv_cache0 table of the "
+                 "kv-storage database in the same app container, matched on Channel ID. For a "
+                 "server channel, Conversation is the server name (or the server id when no server record is cached) and #channel name; for a "
+                 "channel with no guild_id it is the channel name, or 'DM:' and the recipients "
+                 "from the record's rawRecipients (username and user id). When rawRecipients is absent the ids in recipients are used. The DM label is given to any cached channel with no guild_id and no name; the channel type is not checked. In tested samples every such channel had type 1, which the Discord Developer Documentation lists as a direct message between users (https://docs.discord.com/developers/resources/channel). When the channel is "
+                 "not cached those columns are blank and Conversation shows the Channel ID. In "
+                 "tested samples every row's channel was cached where the container held a "
+                 "kv-storage database: 127 of 127 rows on dexter_ios18 in server channels, 205 "
+                 "of 334 on iphone11_ios17 in a server channel and the other 129 in a channel "
+                 "with no guild_id, and all 22 on hc_ios18_7 and all 4 on iphone12_ios18 in a "
+                 "channel with no guild_id. No kv-storage database was found on hickman_ios13, so its 10 "
+                 "rows show the Channel ID. Channel Name was blank on every row in a channel "
+                 "with no guild_id. "
+                 "Record Origin. Live rows come from a normal read of messages0. Recovered rows do not: their key, columns a to f of messages0, is held by another state in the database's write-ahead log and absent from the current one. messages0 declares no primary key; the unique index messages0_by_key on a to f is what makes a row one message, so a row whose key the current state still holds is not reported, whatever its older versions held. Recovery Method and Recovery Location are filled in only on Recovered rows. Why a Recovered row is absent is not established here. States are read by scripts/sqlite_wal.py: each earlier committed state of the log's current generation (state n is the database after the first n committed transactions, and state 0 the database file without its log), the previous generation's left-over frames where its checks pass, and frames after the last commit. A Recovered message is reported once per key (one row per attachment, as for Live rows), as the newest committed state holding its key stored it, else the previous generation's newest left-over commit, else the frames after the last commit. Recovery Location names the committed states the key was read in, with their first and last numbers, and the previous log generation with the first and last numbers of its left-over commits; for a key read only after the last commit it names the log's frames after the last commit. Recovery Method is WAL committed states, or WAL uncommitted frames for a key read only after the last commit. The previous-generation and uncommitted-frame paths were not exercised on these images or by the unit test. "
+                 "Only KV Storage rows can be Recovered; fsCachedData rows are Live. On "
+                 "falken_ios26 one Recovered row was returned, read in committed states 0 to 3; "
+                 "the same Message ID was on 3 Live fsCachedData rows, so its content was already "
+                 "in this artifact. On dexter_ios18, hc_ios18_7, hc_ios26 and iphone11_ios17 no "
+                 "Recovered row was returned, so Record Origin held Live on every row and Recovery "
+                 "Method and Recovery Location were empty on every row; on dexter_ios18 none of the "
+                 "previous generation's 15 commits could be read. iphone12_ios18 had an empty (0-byte) "
+                 "log beside the database, which the reader treats as no log.",
         "paths": (
             "*/activation_record.plist",
             "*/com.hammerandchisel.discord/fsCachedData/*",
@@ -31,7 +56,7 @@ __artifacts_v2__ = {
         "data_views": {
             "conversation": {
                 "conversationDiscriminatorColumn": "Channel ID",
-                "conversationLabelColumn": "Channel ID",
+                "conversationLabelColumn": "Conversation",
                 "textColumn": "Content",
                 "directionColumn": "Direction",
                 "directionSentValue": "Sent",
@@ -44,6 +69,8 @@ __artifacts_v2__ = {
             "hickman_ios15": "204 rows from fsCachedData and KV storage; 30 attachment rows; 11 cached media matches",
             "ctf2020_ios12": "iOS 12.4 | com.disney.MyDisneyExperience, com.nordstrom.shopping, com.plainvanillacorp.quizup | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 127 rows",
+            "falken_ios26": "iOS 26.2.1 | 135 rows (1 Recovered)",
+            "hc_ios26": "iOS 26.5.2 | 24 rows",
             "felix_ios17": "iOS 17.6.1 | AppLock - photo lock 1.2.6 | 0 rows",
             "fsfull002_ios17": "iOS 17.1 | 0 rows",
             "hc_ios18_7": "iOS 18.7.8 | 22 rows",
@@ -64,12 +91,14 @@ __artifacts_v2__ = {
 import hashlib
 import json
 import math
+import plistlib
 import re
 from datetime import datetime
 from os.path import basename, dirname, isfile, normcase, normpath
 
-import biplist
 
+from scripts.artifacts.discordServers import (ORIGIN_LIVE, ORIGIN_RECOVERED, discord_channel_context,
+                                              discord_kv_lookup, discord_removed_messages)
 from scripts.ilapfuncs import (
     artifact_processor,
     check_in_media,
@@ -168,7 +197,8 @@ def _activation_resolution(files_found):
         if not str(file_found).endswith("activation_record.plist"):
             continue
 
-        plist = biplist.readPlist(str(file_found))
+        with open(str(file_found), 'rb') as activation_file:
+            plist = plistlib.load(activation_file)
         account_token = plist["AccountToken"].decode("utf-8")
         matches = re.findall(r'"(.*?)" = "(.*?)";', account_token, re.DOTALL)
         model_id = {key: value for key, value in matches}.get("ProductType")
@@ -250,7 +280,15 @@ def _embed_values(message):
     return embed_author, author_url, author_icon_url, embedded_url, embedded_description, footer_text, footer_icon_url
 
 
-def _message_rows(message, files_found, resolution, source_type, source_file, context, account_id):
+def _kv_lookups_by_container(files_found):
+    dbs = {}
+    for db_file in _kv_storage_dbs(files_found):
+        dbs.setdefault(_application_container(db_file), []).append(db_file)
+    return {container: discord_kv_lookup(db_files) for container, db_files in dbs.items()}
+
+
+def _message_rows(message, files_found, resolution, source_type, source_file, context, account_id, lookup,
+                  provenance=(ORIGIN_LIVE, '', '')):
     # Some cached message entries are plain strings rather than objects
     if not isinstance(message, dict):
         return []
@@ -265,7 +303,10 @@ def _message_rows(message, files_found, resolution, source_type, source_file, co
     edited_timestamp = _discord_timestamp(message.get("edited_timestamp"))
     call_ended = _discord_timestamp((message.get("call") or {}).get("ended_timestamp"))
     embed_values = _embed_values(message)
+    channel_id = message.get("channel_id", "")
+    conversation, server_name, server_id, channel_name, recipients = discord_channel_context(channel_id, *lookup)
 
+    origin, method, location = provenance
     rows = []
     for media_ref, attachment_filename, attachment_link in _attachment_rows(message, files_found, resolution):
         rows.append((
@@ -274,9 +315,15 @@ def _message_rows(message, files_found, resolution, source_type, source_file, co
             call_ended,
             _direction(author_id, account_id),
             sender,
-            message.get("channel_id", ""),
+            conversation,
             message.get("content", ""),
             media_ref,
+            origin,
+            channel_id,
+            server_name,
+            server_id,
+            channel_name,
+            recipients,
             author.get("username", ""),
             author.get("global_name") or author.get("globalName") or author.get("display_name") or "",
             author.get("bot", ""),
@@ -289,6 +336,8 @@ def _message_rows(message, files_found, resolution, source_type, source_file, co
             *embed_values,
             source_type,
             _source_path(context, source_file),
+            method,
+            location,
         ))
 
     return rows
@@ -322,9 +371,13 @@ def _kv_storage_dbs(files_found):
 
 
 def _kv_storage_messages(db_file):
+    """Yield (db_file, message, provenance) for messages0 rows: the current state's, then
+    those only another state in the write-ahead log holds."""
     query = "SELECT data FROM messages0"
-    for record in get_sqlite_db_records(db_file, query):
-        blob_data = record[0]
+    blobs = [(record[0], (ORIGIN_LIVE, "", "")) for record in get_sqlite_db_records(db_file, query)]
+    blobs.extend((blob, (ORIGIN_RECOVERED, method, location))
+                 for blob, method, location in discord_removed_messages(db_file))
+    for blob_data, provenance in blobs:
         if len(blob_data) <= 1:
             continue
 
@@ -336,7 +389,7 @@ def _kv_storage_messages(db_file):
 
         message = json_load.get("message")
         if message:
-            yield db_file, message
+            yield db_file, message, provenance
 
 
 @artifact_processor
@@ -347,6 +400,7 @@ def discordChats(context):
         logfunc("Cannot link Discord attachments due to missing resolution")
 
     account_ids = _account_ids_by_container(files_found)
+    lookups = _kv_lookups_by_container(files_found)
     data_list = []
     source_dirs = set()
     for source_file, message in _fs_cache_messages(files_found):
@@ -361,11 +415,12 @@ def discordChats(context):
                 source_file,
                 context,
                 account_id,
+                lookups.get(_application_container(source_file), ({}, {})),
             )
         )
 
     for db_file in _kv_storage_dbs(files_found):
-        for source_file, message in _kv_storage_messages(db_file):
+        for source_file, message, provenance in _kv_storage_messages(db_file):
             source_dirs.add(dirname(source_file))
             account_id = _account_id_for_file(source_file, account_ids)
             data_list.extend(
@@ -377,6 +432,8 @@ def discordChats(context):
                     source_file,
                     context,
                     account_id,
+                    lookups.get(_application_container(source_file), ({}, {})),
+                    provenance,
                 )
             )
 
@@ -386,9 +443,15 @@ def discordChats(context):
         ("Call Ended", "datetime"),
         "Direction",
         "Sender",
-        "Channel ID",
+        "Conversation",
         "Content",
         ("Attachment", "media"),
+        "Record Origin",
+        "Channel ID",
+        "Server Name",
+        "Server ID",
+        "Channel Name",
+        "DM Recipients",
         "Username",
         "Global Name",
         "Bot?",
@@ -407,6 +470,8 @@ def discordChats(context):
         "Footer Icon URL",
         "Source Type",
         "Source File",
+        "Recovery Method",
+        "Recovery Location",
     )
 
     return data_headers, data_list, "\n".join(sorted(source_dirs))

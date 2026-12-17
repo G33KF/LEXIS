@@ -46,6 +46,8 @@ public static partial class MacroCategories
         (R(@"moments|posts?|feeds?|social|stories|tiktok|facebook|instagram|twitter|snapchat|telegram|whatsapp"), Social, "Social Media Activity"),
         (R(@"calendars?|reminders?|events? calendar"), Calendar, "Calendar"),
         (R(@"notes?|memos?"), Memos, "Notes"),
+        (R(@"dynamic code loading|disk stats"), Application, "Installed Applications"), // system package lists, before "files"
+        (R(@"network policy"), Networks, "Network Usage"), // its app policies too, before "apps"
         (R(@"videos?"), Media, "Videos"),
         (R(@"audio|recordings?|music|tracks?|songs?|playlists?|podcasts?"), Media, "Audio"),
         (R(@"images?|photos?|gallery|camera|thumbnails?|screenshots?"), Media, "Images"),
@@ -77,8 +79,8 @@ public static partial class MacroCategories
         [Application, Calendar, Calls, Contacts, DeviceInfo, Finance, Location, Media, Memos, Messages, Networks, Physical, Web, Social, System, Accounts, Other];
 
     // An app's own data folder on the device: Android /data/data/<package>, iOS app containers and backup domains.
-    static readonly Regex AppFolder = new(@"^/(?:data/(?:data|user(?:_de)?/\d+)|(?:sdcard|storage/emulated/\d+)/Android/data" +
-        @"|private/var/mobile/Containers/(?:Data/Application|Shared/AppGroup))/(?<app>[^/]+)/|^AppDomain(?:Group)?-(?<app>[^/]+)/",
+    static readonly Regex AppFolder = new(@"^/(?:data/(?:data|user(?:_de)?/\d+)|(?:sdcard|storage/emulated/\d+)/Android/(?:data|media)" +
+        @"|private/var/(?:mobile/Containers/(?:Data/Application|Shared/AppGroup)|containers/Bundle/Application))/(?<app>[^/]+)/|^AppDomain(?:Group)?-(?<app>[^/]+)/",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // System stores and services, not apps a user opens: their data stays in the macro categories.
     // Vendor stores count too: com.samsung.android.providers.contacts, com.sec.android.provider.logsprovider.
@@ -87,9 +89,12 @@ public static partial class MacroCategories
     // A category named after a kind of data (Call Logs, Contacts, Bluetooth, SMS) is the system's, whoever stores it.
     static readonly HashSet<MacroCategory> SystemKinds = [Calls, Contacts, Networks, DeviceInfo, System];
 
+    /// <summary>A system store or service (Android providers, GMS, System UI…), not an app a user opens.</summary>
+    public static bool IsSystemPackage(string id) => SystemPackage.IsMatch(id);
+
     /// <summary>The app folder (package or container) a device path is in, or null.</summary>
     public static string? AppOf(string devicePath) =>
-        AppFolder.Match(devicePath) is { Success: true } m && !SystemPackage.IsMatch(m.Groups["app"].Value) ? m.Groups["app"].Value : null;
+        AppFolder.Match(devicePath) is { Success: true } m && !IsSystemPackage(m.Groups["app"].Value) ? m.Groups["app"].Value : null;
 
     static bool IsDataKind(string category) =>
         Classify(new ArtifactInfo { Category = category, Name = category, TableName = "", Columns = [] }) is var (macro, type)
@@ -99,16 +104,25 @@ public static partial class MacroCategories
     /// Artifacts grouped by the app they come from: an ALEAPP category is an app's when at least half of its
     /// artifacts read one and the same app folder; categories reading the same folder (Chrome Sync, Chromium) are
     /// one app, named after its largest category. Modules that scan many apps (SQLite journals, MMKV) are not apps.
+    /// A category with two or more artifacts reading folders of apps of one developer (Facebook Messenger: com.facebook.katana
+    /// and com.facebook.orca; WhatsApp: com.whatsapp and com.whatsapp.w4b) is each of those apps', with the artifacts that
+    /// read its folder or no app folder.
     /// </summary>
     public static IReadOnlyList<(string Name, string App, IReadOnlyList<ArtifactInfo> Artifacts)> Applications(IEnumerable<ArtifactInfo> artifacts) =>
         artifacts.GroupBy(a => a.Category).Where(g => !IsDataKind(g.Key))
-            .Select(g => (Category: g, Apps: g.Select(a => EvidenceOrigin.Sources(a).Select(AppOf).OfType<string>().Distinct().ToList()).ToList()))
-            .Select(x => (x.Category, App: x.Apps.SelectMany(a => a).Distinct().ToList() is [var one] && x.Apps.Count(a => a.Count > 0) * 2 >= x.Apps.Count ? one : null))
-            .Where(x => x.App is not null)
-            .GroupBy(x => x.App!, StringComparer.OrdinalIgnoreCase)
+            .Select(g => (Category: g, Apps: g.Select(a => (A: a, In: EvidenceOrigin.Sources(a).Select(AppOf).OfType<string>().Distinct().ToList())).ToList()))
+            .Where(x => x.Apps.Count(a => a.In.Count > 0) * 2 >= x.Apps.Count)
+            .SelectMany(x => x.Apps.SelectMany(a => a.In).Distinct().ToList() is var all && (all.Count == 1 || x.Apps.Count(a => a.In.Count > 0) >= 2 && OneDeveloper(all))
+                ? all.Select(app => (x.Category, App: app, Artifacts: x.Apps.Where(a => a.In.Count == 0 || a.In.Contains(app)).Select(a => a.A).ToList()))
+                : [])
+            .GroupBy(x => x.App, StringComparer.OrdinalIgnoreCase)
             .Select(g => (Name: g.OrderByDescending(x => x.Category.Count()).ThenBy(x => x.Category.Key.Length).First().Category.Key, App: g.Key,
-                          Artifacts: (IReadOnlyList<ArtifactInfo>)g.SelectMany(x => x.Category).ToList()))
+                          Artifacts: (IReadOnlyList<ArtifactInfo>)g.SelectMany(x => x.Artifacts).ToList()))
             .OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+    // the developer of a package is its first two labels (com.facebook.katana: com.facebook); a container GUID has none
+    static bool OneDeveloper(IReadOnlyList<string> apps) =>
+        apps.Select(a => a.Split('.') is { Length: >= 2 } p ? $"{p[0]}.{p[1]}" : null).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is [{ }];
 
     // ALEAPP's Chromium artifacts name Chrome, Brave, Edge and Opera, call Samsung Internet "Browser" (its app_sbrowser
     // folder) and give any other build its package.
@@ -150,8 +164,95 @@ public static partial class MacroCategories
             foreach (var (pattern, macro, type) in Rules)
                 if (pattern.IsMatch(text)) return (macro, type);
         }
-        return (Other, "Other");
+        return Reported.TryGetValue(a.ReportCategory, out var r) ? r
+            : All.FirstOrDefault(m => m.Name == a.ReportCategory) is { } named ? (named, named.Name) // an AI recipe's validated category
+            : (Other, "Other");
     }
+
+    // ALEAPP/iLEAPP 2026-11 file each artifact under a generic category too (ArtifactInfo.ReportCategory): what the rules
+    // above do not place goes to the group that category names. Types outside Written's list, so these stay out of
+    // translations and summaries unless the rules put them there.
+    static readonly Dictionary<string, (MacroCategory Macro, string Type)> Reported = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["AI Assistants"] = (Messages, "AI Assistants"),
+        ["Accounts & Credentials"] = (Accounts, "User Accounts"),
+        ["ALEX Live Data"] = (System, "Logs & Events"),
+        ["Android Bug Report"] = (System, "Logs & Events"),
+        ["Android Intrusion Logging"] = (System, "Logs & Events"),
+        ["App Data Stores"] = (Application, "Application Data"),
+        ["Browsers"] = (Web, "Web History"),
+        ["Calls & Contacts"] = (Calls, "Call Log"),
+        ["Cloud & Files"] = (Media, "Files"),
+        ["Dating"] = (Social, "Dating"),
+        ["Device Activity"] = (Application, "Device Activity"),
+        ["Device Information"] = (DeviceInfo, "Device Info"),
+        ["Email"] = (Messages, "Email Apps"),
+        ["Finance & Payments"] = (Finance, "Transfers & Payments"),
+        ["Health & Fitness"] = (Physical, "Activity Sensor Data"),
+        ["Installed Apps"] = (Application, "Installed Applications"),
+        ["InteractionC"] = (Application, "Application Usage"),
+        ["KDL (Known-data logger)"] = (System, "Logs & Events"),
+        ["Locations & Maps"] = (Location, "Locations"),
+        ["Logs & Diagnostics"] = (System, "Logs & Events"),
+        ["Messaging"] = (Messages, "Messaging Apps"),
+        ["Music, Video & News"] = (Media, "Music, Video & News"),
+        ["Network & Connectivity"] = (Networks, "Network Usage"),
+        ["Photos & Media"] = (Media, "Images"),
+        ["Productivity"] = (Memos, "Productivity"),
+        ["Shopping & Marketplaces"] = (Finance, "Shopping & Marketplaces"),
+        ["Smart Home & Connected Devices"] = (Networks, "Connected Devices"),
+        ["Social Media"] = (Social, "Social Media Data"),
+        ["Sysdiagnose"] = (System, "Logs & Events"),
+        ["Travel & Vehicles"] = (Location, "Travel & Vehicles"),
+        ["WhatsApp Business"] = (Messages, "Messaging Apps"),
+        // the categories LEXIS modules declare (lexis_artifacts): one per app or service, as LEAPP did before 2026-11
+        ["Accounts"] = (Accounts, "User Accounts"),
+        ["Android Backup"] = (System, "Logs & Events"),
+        ["Android Keystore"] = (Accounts, "Passwords"),
+        ["Android System"] = (System, "Logs & Events"),
+        ["Android System Logs"] = (System, "Logs & Events"),
+        ["Apple Push Service"] = (System, "Logs & Events"),
+        ["Bluetooth Connections"] = (Networks, "Bluetooth"),
+        ["bunq"] = (Finance, "Transfers & Payments"),
+        ["Calculator"] = (Application, "Application Data"),
+        ["Call Logs"] = (Calls, "Call Log"),
+        ["Chromium"] = (Web, "Web History"),
+        ["ColorOS Gallery"] = (Media, "Images"),
+        ["CoverMe"] = (Messages, "Messaging Apps"),
+        ["Deleted Message Recovery Apps"] = (Messages, "Messaging Apps"),
+        ["Device Events"] = (System, "Logs & Events"),
+        ["Device Info"] = (DeviceInfo, "Device Info"),
+        ["Device Status"] = (DeviceInfo, "Device Info"),
+        ["Device Usage"] = (Application, "Device Activity"),
+        ["Documents"] = (Media, "Files"),
+        ["Encrypting Media Apps"] = (Media, "Files"),
+        ["File Manager"] = (Media, "Files"),
+        ["Find My"] = (Location, "Locations"),
+        ["Google App"] = (Application, "Application Data"),
+        ["Google Translate"] = (Application, "Application Data"),
+        ["Google Wallet"] = (Finance, "Transfers & Payments"),
+        ["Health"] = (Physical, "Activity Sensor Data"),
+        ["HeyTap Browser"] = (Web, "Web History"),
+        ["HONOR"] = (Application, "Application Data"),
+        ["Huarenjie"] = (Social, "Social Media Data"),
+        ["Identity Services"] = (Accounts, "User Accounts"),
+        ["Keystore"] = (Accounts, "Passwords"),
+        ["Locations"] = (Location, "Locations"),
+        ["Magisk"] = (System, "Logs & Events"),
+        ["Network Usage"] = (Networks, "Network Usage"),
+        ["Permissions"] = (Application, "Permissions"),
+        ["Photos"] = (Media, "Images"),
+        ["Private SMS Box"] = (Messages, "Messaging Apps"),
+        ["Safari Browser"] = (Web, "Web History"),
+        ["Session Messenger"] = (Messages, "Messaging Apps"),
+        ["Skype"] = (Messages, "Messaging Apps"),
+        ["SMS & MMS"] = (Messages, "SMS / MMS"),
+        ["Threads from Instagram"] = (Social, "Social Media Data"),
+        ["Venmo"] = (Finance, "Transfers & Payments"),
+        ["WhatsApp"] = (Messages, "Messaging Apps"),
+        ["WiFi Profiles"] = (Networks, "Wireless Networks"),
+        ["Wipe & Setup"] = (DeviceInfo, "Device Info"),
+    };
 
     // apps known by name, so an app sorts by what it is rather than by its biggest artifact (WhatsApp's contacts, Chrome's cookies)
     static readonly (Regex Pattern, string Kind)[] AppKinds =

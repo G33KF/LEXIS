@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2022-01-12",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Firefox",
+        "category": "Browsers",
         "notes": "Reference: Mozilla application-services, 'places Timestamp is milliseconds on "
                  "Android', "
                  "https://github.com/mozilla/application-services/blob/71d8b70bf62e6911d9d439a559aab56d8bef38b9/components/support/types/src/lib.rs. "
@@ -44,7 +44,7 @@ __artifacts_v2__ = {
         "creation_date": "2022-01-12",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Firefox",
+        "category": "Browsers",
         "notes": "Reference: Mozilla application-services, 'places Timestamp is milliseconds on "
                  "Android', "
                  "https://github.com/mozilla/application-services/blob/71d8b70bf62e6911d9d439a559aab56d8bef38b9/components/support/types/src/lib.rs. "
@@ -75,7 +75,7 @@ __artifacts_v2__ = {
         "creation_date": "2022-01-12",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Firefox",
+        "category": "Browsers",
         "notes": "Reference: Mozilla application-services, 'places Timestamp is milliseconds on "
                  "Android', "
                  "https://github.com/mozilla/application-services/blob/71d8b70bf62e6911d9d439a559aab56d8bef38b9/components/support/types/src/lib.rs. "
@@ -106,7 +106,7 @@ __artifacts_v2__ = {
         "creation_date": "2022-01-12",
         "last_update_date": "2026-08-10",
         "requirements": "none",
-        "category": "Firefox",
+        "category": "Browsers",
         "notes": "This artifact is not limited to org.mozilla.firefox: the path pattern is "
                  "anchored on the files/places.sqlite layout rather than on a package, so "
                  "Gecko-based forks that use that layout are read too, and the Browser column "
@@ -115,7 +115,7 @@ __artifacts_v2__ = {
                  "On the tested emulator Firefox 154.0.1 and Fennec F-Droid 154.0.0 were "
                  "installed side by side and both are reported.",
         "paths": ('*/files/places.sqlite*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "search",
         "sample_data": {
             "emu_a15_oss_v5": "Android 15 | org.mozilla.firefox vc 2016180578, org.mozilla.fennec_fdroid vc 1540020 | 0 rows, checked: moz_places_metadata_search_queries is empty in both stores",
@@ -129,7 +129,7 @@ import os
 import re
 import sqlite3
 
-from scripts.ilapfuncs import artifact_processor, does_table_exist_in_db, logfunc, open_sqlite_db_readonly
+from scripts.ilapfuncs import artifact_processor, does_table_exist_in_db, logfunc, open_sqlite_db_readonly, is_sqlite_sidecar
 from scripts.artifacts.storagePathViews import unique_files
 
 
@@ -151,7 +151,7 @@ def _dbs(context):
     found = []
     for file_found in unique_files(context):
         file_found = str(file_found).replace('\\', '/')
-        if file_found.endswith(('-wal', '-shm', '-journal')):
+        if is_sqlite_sidecar(file_found):
             continue
         if os.path.basename(file_found) == 'places.sqlite':
             found.append(file_found)

@@ -1,0 +1,28 @@
+diff --git a/base/admin/test/scripts/test_hash_staged_files.py b/local/admin/test/scripts/test_hash_staged_files.py
+index 75d1b5b..547f32f 100644
+--- a/base/admin/test/scripts/test_hash_staged_files.py
++++ b/local/admin/test/scripts/test_hash_staged_files.py
+@@ -113,5 +113,23 @@ class TestHashStagedFiles(unittest.TestCase):
+                              (None, kind))
+ 
+ 
++class TestHashAlgorithm(unittest.TestCase):
++    """--hash md5|sha1|sha256: the algorithm named is the one used. No links needed."""
++
++    def test_the_algorithm_named_is_the_one_used(self):
++        tmp = tempfile.mkdtemp(prefix='leapp_hash_algorithm_')
++        self.addCleanup(shutil.rmtree, tmp, True)
++        staged = os.path.join(tmp, 'algo.bin')
++        with open(staged, 'wb') as handle:
++            handle.write(b'bytes')
++        info = FileInfo('evidence/algo.bin', 0, 0)
++        info.sha256 = 'a seeker precomputed this'  # never given as another algorithm's digest
++        for name in ('md5', 'sha1'):
++            self.assertEqual(aleapp.staged_file_record(mock.Mock(spec=[]), staged, info, name),
++                             (hashlib.new(name, b'bytes').hexdigest(), 'file'))
++        self.assertEqual(aleapp.staged_file_record(mock.Mock(spec=[]), staged, info, 'sha256'),
++                         ('a seeker precomputed this', 'file'))
++
++
+ if __name__ == '__main__':
+     unittest.main()

@@ -10,13 +10,13 @@
 __artifacts_v2__ = {    
     "linkedin_account": {
         "name": "LinkedIn - Account",
-        "description": 'Member identifier and profile fields from the voy.authenticatedMemberId and voy.authenticatedDashProfileModel keys of the LinkedIn preferences plist. A dictionary lacking both keys produces no row; the existing six-field projection is retained when either key is present.',
+        "description": 'Member identifier and profile fields from the voy.authenticatedMemberId and voy.authenticatedDashProfileModel keys of the LinkedIn preferences plist. A plist lacking both keys, or whose root is not a dictionary, produces no row; the existing six-field projection is retained when either key is present.',
         "author": '@AlexisBrignoni, Codex',
         "creation_date": "2024-10-01",
-        "last_update_date": '2026-10-07',
+        "last_update_date": '2026-10-09',
         "requirements": "ccl_bplist",
-        "category": "LinkedIn",
-        "notes": 'Row retention tests presence of the two top-level keys, not truthiness or presence of every nested field. A present empty, null or partial profile value retains the existing projection and can still produce blank cells. Non-dictionary decoded roots retain existing behavior. A row does not establish an account, authentication or ownership. Original contribution: Marco Neumann (kalinko@be-binary.de).',
+        "category": "Social Media",
+        "notes": 'Row retention tests presence of the two top-level keys, not truthiness or presence of every nested field. A present empty, null or partial profile value retains the existing projection and can still produce blank cells. A decoded root that is not a dictionary produces no row. A row does not establish an account, authentication or ownership. Original contribution: Marco Neumann (kalinko@be-binary.de).',
         "paths": ('*/Library/Preferences/com.linkedin.LinkedIn.plist'),
         "output_types": "html",
         "artifact_icon": "user"
@@ -29,7 +29,7 @@ __artifacts_v2__ = {
         "creation_date": "2024-10-01",
         "last_update_date": "2026-06-15",
         "requirements": "none",
-        "category": "LinkedIn",
+        "category": "Social Media",
         "notes": "",
         "paths": ('*/Documents/msg_database.sqlite*'),
         "output_types": "standard",
@@ -40,9 +40,9 @@ __artifacts_v2__ = {
         "description": "LinkedIn Conversations",
         "author": "Marco Neumann {kalinko@be-binary.de}",
         "creation_date": "2024-10-01",
-        "last_update_date": "2026-10-04",
+        "last_update_date": "2026-10-31",
         "requirements": "none",
-        "category": "LinkedIn",
+        "category": "Social Media",
         "notes": "Messages with their conversation record where one exists. Sent is 1 when the "
                  "sender's distance value in the message record is SELF and 0 otherwise; no other "
                  "field was used to confirm direction. A message whose conversationUrn has no row "
@@ -53,7 +53,7 @@ __artifacts_v2__ = {
                  "the column is blank when none is. No registered corpus holds this database; the "
                  "query was run on a constructed database only.",
         "paths": ('*/Documents/msg_database.sqlite*'),
-        "output_types": "all", 
+        "output_types": "standard",
         "data_views": {
             "conversation": {
                 "directionSentValue": 1,
@@ -107,8 +107,8 @@ def linkedin_account(context):
     except (IndexError, TypeError, KeyError):
         public_identifier = ''
 
-    if (not isinstance(bplist_data, dict)
-            or 'voy.authenticatedMemberId' in bplist_data
+    if isinstance(bplist_data, dict) and (
+            'voy.authenticatedMemberId' in bplist_data
             or 'voy.authenticatedDashProfileModel' in bplist_data):
         data_list.append((member_id, lastname, firstname, headline, location, public_identifier))
 

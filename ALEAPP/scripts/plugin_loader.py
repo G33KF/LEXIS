@@ -18,7 +18,9 @@ Constants:
 
 """
 
+import functools
 import pathlib
+import sys
 import dataclasses
 import typing
 import importlib.util
@@ -30,6 +32,40 @@ PLUGINPATH = pathlib.Path(__file__).resolve().parent / pathlib.Path("artifacts")
 # declares a standard artifact key replaces it. Shipped inside scripts/, so a frozen build finds
 # it beside the standard folder.
 LEXISPATH = PLUGINPATH.parent / pathlib.Path("lexis_artifacts")
+
+
+def _accounts_wrap(func, name, info):
+    """LEXIS: func run per account (scripts/lexis_artifacts/lexis_accounts.py); func itself if the layer
+    cannot load, so an artifact never fails because of it."""
+    try:
+        from scripts.lexis_artifacts import lexis_accounts  # pylint: disable=import-outside-toplevel
+        return lexis_accounts.wrap(func, name, info)
+    except Exception as ex:  # pylint: disable=broad-exception-caught
+        print(f"Warning: LEXIS accounts layer not applied to '{name}': {ex}")
+        return func
+
+
+# LEXIS: messages of the plugin load (a module skipped, a LEXIS extension not applied), logged by aleapp.py/ileapp.py
+# once the run log is open; filled again by every PluginLoader.
+NOTICES = []
+
+
+def _fallback(func, standard, name, module):
+    """LEXIS (spec 2.3): func, the LEXIS artifact that replaces standard, run in its place; when it raises, standard
+    runs instead and the log says so, so an update of the public module never leaves less than the public artifact.
+    module_ran names the module that produced the artifact, for the run's module status."""
+    @functools.wraps(func)
+    def run(*args, **kwargs):
+        run.module_ran = module
+        try:
+            return func(*args, **kwargs)
+        except Exception as ex:  # pylint: disable=broad-exception-caught
+            from scripts.ilapfuncs import logfunc  # pylint: disable=import-outside-toplevel
+            logfunc(f"LEXIS extension {module} not applied to '{name}': {type(ex).__name__}: {ex}; "
+                    "the public artifact ran instead")
+            run.module_ran = standard.module_name
+            return standard.method(*args, **kwargs)
+    return run
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,6 +109,7 @@ class PluginLoader:
     """
 
     def __init__(self, plugin_paths: typing.Optional[typing.List[pathlib.Path]] = None):
+        NOTICES.clear()
         self._plugin_paths = list(plugin_paths or [PLUGINPATH])
         if PLUGINPATH in self._plugin_paths and LEXISPATH.is_dir() and LEXISPATH not in self._plugin_paths:
             self._plugin_paths.insert(self._plugin_paths.index(PLUGINPATH) + 1, LEXISPATH)
@@ -110,8 +147,18 @@ class PluginLoader:
         for py_file in plugin_path.glob("*.py"):
             if py_file.name == "__init__.py":
                 continue
-            mod = PluginLoader.load_module_lazy(py_file)
-            mod_artifacts = getattr(mod, '__artifacts_v2__', None) or getattr(mod, '__artifacts__', None)
+            try:  # LEXIS, from Alessio Ferrara's fork (github.com/Medvjed80/LEXIS): a module that fails to import
+                # is skipped, it no longer empties the whole list (the lazy loader runs it at the first getattr)
+                mod = PluginLoader.load_module_lazy(py_file)
+                mod_artifacts = getattr(mod, '__artifacts_v2__', None) or getattr(mod, '__artifacts__', None)
+            except Exception as ex:  # pylint: disable=broad-exception-caught
+                message = f"Warning: skipped plugin {py_file.name}: {type(ex).__name__}: {ex}"
+                if plugin_path == LEXISPATH:
+                    message = (f"LEXIS extension {py_file.stem} not applied: {type(ex).__name__}: {ex}; "
+                               "the public module is used")
+                print(message, file=sys.stderr)
+                NOTICES.append(message)
+                continue
             if mod_artifacts is None:
                 continue  # no artifacts defined in this plugin
 
@@ -145,6 +192,8 @@ class PluginLoader:
                     artifact_info = artifact
                     if func:
                         func.artifact_info = artifact_info  # Attach artifact_info to the function
+                        # LEXIS: every account of an app, run per account when proven (lexis_accounts.py)
+                        func = _accounts_wrap(func, name, artifact_info)
 
                 else:
                     # 4. If no v2, then use v1
@@ -161,6 +210,8 @@ class PluginLoader:
                     else:
                         print(f"Info: Overriding artifact key '{name}' from {prev_path.name} "
                               f"with version from {plugin_path.name}/{py_file.name}")
+                        # LEXIS (spec 2.3): when the LEXIS function fails, the public one of the key runs instead
+                        func = _fallback(func, self._plugins[name], name, py_file.stem)
 
                 # Check for duplicate artifact names within the same artifact folder
                 if artifact_name in self._artifact_names:

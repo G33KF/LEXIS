@@ -19,13 +19,13 @@ public static partial class AboutWindow
         foreach (Match m in Url().Matches(text))
         {
             block.Inlines.Add(new Run(text[at..m.Index]));
-            var link = new Hyperlink(new Run(m.Value)) { NavigateUri = new Uri(m.Value), ToolTip = "Open in the browser" };
+            var link = new Hyperlink(new Run(m.Value)) { NavigateUri = new Uri(m.Value), ToolTip = Core.Loc.T("Open in the browser") };
             link.RequestNavigate += (_, e) => Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
             block.Inlines.Add(link);
             at = m.Index + m.Length;
         }
         block.Inlines.Add(new Run(text[at..]));
-        var ok = new Button { Content = "OK", IsDefault = true, IsCancel = true, Padding = new Thickness(18, 3, 18, 3), Margin = new Thickness(0, 0, 16, 12), HorizontalAlignment = HorizontalAlignment.Right };
+        var ok = new Button { Content = Core.Loc.T("OK"), IsDefault = true, IsCancel = true, Padding = new Thickness(18, 3, 18, 3), Margin = new Thickness(0, 0, 16, 12), HorizontalAlignment = HorizontalAlignment.Right };
         var dock = new DockPanel();
         DockPanel.SetDock(ok, Dock.Bottom);
         dock.Children.Add(ok);

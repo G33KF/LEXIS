@@ -13,15 +13,16 @@ public static class RecordWindow
         if (main.SessionOf(r.Artifact) is not { } s) return;
         var d = new DetailsViewModel(main);
         d.ShowRecord(s, r.Artifact, r.Columns, r.RowId, r.Values);
-        Open(d, Body(d, new RecordDetailsView()), $"{r.Artifact.Name} · record #{r.RowId}", 760);
+        Open(d, Body(d, new RecordDetailsView()), r.Artifact.Name + " · " + Core.Loc.T("record #{0}", r.RowId), 760);
     }
 
     /// <summary>A photo to zoom, a video or audio with its player, or a PDF, at full size beside its details and the
     /// messages it went through (<paramref name="history"/>, <paramref name="copies"/>: the gallery's).</summary>
-    public static void ShowMedia(MainViewModel main, MediaRef m, MediaUse? use, IReadOnlyList<MediaUse>? history = null, IReadOnlyList<MediaUse>? copies = null)
+    public static void ShowMedia(MainViewModel main, MediaRef m, MediaUse? use, IReadOnlyList<MediaUse>? history = null, IReadOnlyList<MediaUse>? copies = null,
+        CaseSession? session = null)
     {
         var d = new DetailsViewModel(main);
-        d.ShowMedia(m, use, history, copies);
+        d.ShowMedia(m, use, history, copies, session);
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 200 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -52,11 +53,13 @@ public static class RecordWindow
     static void Open(DetailsViewModel d, UIElement content, string title, double width)
     {
         var area = SystemParameters.WorkArea;
-        new Window
+        var window = new Window
         {
             Title = title, Width = Math.Min(width, area.Width - 40), Height = Math.Min(860, area.Height - 40), DataContext = d, Content = content,
             Owner = Application.Current.MainWindow, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = System.Windows.Media.Brushes.White,
-        }.Show();
+        };
+        window.SetResourceReference(Control.BackgroundProperty, "SurfaceBrush"); // White in Classic
+        window.SetResourceReference(Control.ForegroundProperty, "TextBrush");
+        window.Show();
     }
 }

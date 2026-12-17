@@ -5,13 +5,14 @@ __artifacts_v2__ = {
         "description": "Home screen layout: apps, folders, widgets and the dock, per screen page",
         "author": "@JamesHabben",
         "creation_date": "2026-06-24",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "iOS Screens",
+        "category": "Device Activity",
         "notes": "Parsed from SpringBoard/IconState.plist. Items are listed in the order the plist "
                  "stores them; that this is the order on screen was not checked against a device. Only "
-                 "the first IconState.plist found is read. Entries that are not an app identifier, a "
-                 "folder or a sized widget entry are not reported. See 'iOS Home Screen Layout - "
+                 "the first IconState.plist found is read, and the run log gives the count of any "
+                 "others. Entries that are not an app identifier, a folder or a sized widget entry "
+                 "are not reported, and the run log gives their count. See 'iOS Home Screen Layout - "
                  "Visual' for a rendered image of each screen.",
         "paths": ('**/SpringBoard/IconState.plist',),
         "output_types": ["html","lava","tsv"],
@@ -41,7 +42,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "iOS Screens",
+        "category": "Device Activity",
         "notes": "A PNG is rendered per screen page from SpringBoard/IconState.plist as a visual "
                  "reference. It is not a picture of the screen: items are laid out four to a row, at "
                  "most four items of a folder or stack are shown and long names are cut. The 'iOS Home "
@@ -74,7 +75,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "iOS Screens",
+        "category": "Device Activity",
         "notes": "Wallpaper files in the cpbitmap format are converted to PNG when possible. A "
                  "cpbitmap file is converted with the first row alignment that fits its size; the "
                  "Status column names the alignment used. Variant is derived by this module from "
@@ -103,34 +104,43 @@ __artifacts_v2__ = {
         "description": "Image files in folders named output.layerStack",
         "author": "@JamesHabben",
         "creation_date": "2026-06-24",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-10-31",
         "requirements": "none",
-        "category": "iOS Screens",
+        "category": "Device Activity",
         "notes": "Image files in folders named output.layerStack are reported. The paths match "
                  "any folder of that name and do not check that it sits in a PosterBoard "
                  "container. HEIC/HEIF image layers "
-                 "are converted to PNG for reporting. No run against a registered image is "
-                 "recorded for this artifact.",
+                 "are converted to PNG for reporting. Extensions are matched in either case: "
+                 "on iphone11_ios17 all 250 image layers in such folders end in .HEIC, which "
+                 "lowercase-only patterns did not match off Windows.",
         "paths": (
-            '**/output.layerStack/*.heic',
-            '**/output.layerStack/*.jpg',
-            '**/output.layerStack/*.jpeg',
-            '**/output.layerStack/*.png',
+            '**/output.layerStack/*.[hH][eE][iI][cC]',
+            '**/output.layerStack/*.[jJ][pP][gG]',
+            '**/output.layerStack/*.[jJ][pP][eE][gG]',
+            '**/output.layerStack/*.[pP][nN][gG]',
         ),
         "output_types": "standard",
-        "artifact_icon": "photo"
+        "artifact_icon": "photo",
+        "sample_data": {
+            "iphone11_ios17": "iOS 17.3 | 250 rows",
+        },
     }
 }
 
+import hashlib
 import io
 import os
 import plistlib
+import shutil
 import struct
+import tempfile
 from pathlib import Path
 
 from packaging import version
+import heicreader
 from PIL import Image, ImageDraw, ImageFont
-from pillow_heif import register_heif_opener
+
+from scripts.context import Context
 
 from scripts.ilapfuncs import (
     artifact_processor,
@@ -165,11 +175,12 @@ def _font(size):
 
 
 def _find_plist(context):
-    for file_found in context.get_files_found():
-        file_found = str(file_found)
-        if file_found.endswith('IconState.plist'):
-            return file_found
-    return ''
+    matched = [str(file_found) for file_found in context.get_files_found()
+               if str(file_found).endswith('IconState.plist')]
+    if len(matched) > 1:
+        logfunc(f'iOS Home Screen Layout: {len(matched) - 1} other IconState.plist file(s) '
+                'not read; only the first one found is read')
+    return matched[0] if matched else ''
 
 
 def _load(context):
@@ -324,9 +335,27 @@ def _convert_cpbitmap_to_png(cpbitmap_path, png_path, ios_version=''):
 
 
 def _convert_heic_to_png(heic_path, png_path):
-    register_heif_opener()
-    with Image.open(heic_path) as image:
-        image.convert('RGBA').save(png_path, 'PNG')
+    heicreader.to_pil(heic_path).convert('RGBA').save(png_path, 'PNG')
+
+
+def _conversion_dir():
+    """A scratch folder for images converted to PNG, removed when the artifact finishes.
+
+    The converted file used to be written beside the staged evidence, inside the report's
+    data folder, which holds the copy of the extraction the report presents as the source.
+    That added a file to it for every image converted. The folder is made in the report's
+    output folder, so check_in_media can still hard link from it on the same volume.
+    """
+    output_params = Context.get_output_params()
+    base = getattr(output_params, 'output_folder_base', None)
+    return tempfile.mkdtemp(prefix='_converting_', dir=base if base and os.path.isdir(base) else None)
+
+
+def _converted_png_path(work_dir, file_found):
+    """Where to write the PNG of one source file. The name is unique per source path:
+    check_in_media may hard link to it, so a later file must never be saved over it."""
+    digest = hashlib.sha1(str(file_found).encode('utf-8', 'surrogatepass')).hexdigest()
+    return Path(work_dir) / f'{digest}.png'
 
 
 @artifact_processor
@@ -338,9 +367,12 @@ def icons_screen(context):
     if not plist:
         return data_headers, data_list, source_path
 
+    unreported = 0
     for page_index, page in enumerate(plist.get('iconLists', [])):
         screen = f'Page {page_index}'
-        for item in _iter_items(page):
+        items = _iter_items(page)
+        unreported += max(0, len(page) - len(items))
+        for item in items:
             if item['kind'] == 'app':
                 data_list.append((screen, 'App', item['name'], '', ''))
             elif item['kind'] == 'folder':
@@ -354,6 +386,10 @@ def icons_screen(context):
 
     for bundle in plist.get('buttonBar', []):
         data_list.append(('Dock', 'App', bundle, '', ''))
+
+    if unreported:
+        logfunc(f'iOS Home Screen Layout: {unreported} entry(ies) not reported, being neither '
+                'an app identifier, a folder nor a sized widget entry')
 
     return data_headers, data_list, source_path
 
@@ -402,52 +438,56 @@ def springboard_wallpaper(context):
     source_dirs = set()
     ios_version = context.get_installed_os_version()
 
-    for file_found in context.get_files_found():
-        file_found = str(file_found)
-        source_dirs.add(os.path.dirname(file_found))
-        source_path = context.get_relative_path(file_found)
-        filename = _path_name(file_found)
-        suffix = Path(filename).suffix.lower()
-        variant = _springboard_variant(filename)
-        created_at, modified_at = _file_timestamps(context, file_found)
-        media_ref = None
+    work_dir = _conversion_dir()
+    try:
+        for file_found in context.get_files_found():
+            file_found = str(file_found)
+            source_dirs.add(os.path.dirname(file_found))
+            source_path = context.get_relative_path(file_found)
+            filename = _path_name(file_found)
+            suffix = Path(filename).suffix.lower()
+            variant = _springboard_variant(filename)
+            created_at, modified_at = _file_timestamps(context, file_found)
+            media_ref = None
 
-        if suffix == _CPBITMAP_EXT:
-            png_path = Path(file_found).with_suffix('.png')
-            try:
-                alignment = _convert_cpbitmap_to_png(file_found, png_path, ios_version)
-                media_ref = check_in_media(file_found, filename, png_path,
-                                           force_type='image/png', force_extension='png')
-                status = f'Converted cpbitmap to PNG (alignment {alignment})'
-            except (OSError, ValueError) as ex:
-                logfunc(f'Failed to convert cpbitmap wallpaper {file_found}: {ex}')
-                status = 'Found, but cpbitmap conversion failed'
-        elif suffix in _HEIC_EXTS:
-            png_path = Path(file_found).with_suffix('.png')
-            try:
-                _convert_heic_to_png(file_found, png_path)
-                media_ref = check_in_media(file_found, filename, png_path,
-                                           force_type='image/png', force_extension='png')
-                status = 'Converted HEIC to PNG'
-            except (OSError, ValueError) as ex:
-                logfunc(f'Failed to convert HEIC wallpaper {file_found}: {ex}')
-                status = 'Found, but HEIC conversion failed'
-        else:
-            try:
-                media_ref = check_in_media(file_found, filename)
-            except OSError as ex:
-                logfunc(f'Failed to check in SpringBoard wallpaper media {file_found}: {ex}')
-            status = 'Media checked in' if media_ref else 'Found, but media check-in failed'
+            if suffix == _CPBITMAP_EXT:
+                png_path = _converted_png_path(work_dir, file_found)
+                try:
+                    alignment = _convert_cpbitmap_to_png(file_found, png_path, ios_version)
+                    media_ref = check_in_media(file_found, filename, png_path,
+                                               force_type='image/png', force_extension='png')
+                    status = f'Converted cpbitmap to PNG (alignment {alignment})'
+                except (OSError, ValueError) as ex:
+                    logfunc(f'Failed to convert cpbitmap wallpaper {file_found}: {ex}')
+                    status = 'Found, but cpbitmap conversion failed'
+            elif suffix in _HEIC_EXTS:
+                png_path = _converted_png_path(work_dir, file_found)
+                try:
+                    _convert_heic_to_png(file_found, png_path)
+                    media_ref = check_in_media(file_found, filename, png_path,
+                                               force_type='image/png', force_extension='png')
+                    status = 'Converted HEIC to PNG'
+                except (OSError, ValueError, heicreader.HeicReaderError) as ex:
+                    logfunc(f'Failed to convert HEIC wallpaper {file_found}: {ex}')
+                    status = 'Found, but HEIC conversion failed'
+            else:
+                try:
+                    media_ref = check_in_media(file_found, filename)
+                except OSError as ex:
+                    logfunc(f'Failed to check in SpringBoard wallpaper media {file_found}: {ex}')
+                status = 'Media checked in' if media_ref else 'Found, but media check-in failed'
 
-        data_list.append((
-            created_at,
-            modified_at,
-            media_ref,
-            variant,
-            filename,
-            status,
-            source_path,
-        ))
+            data_list.append((
+                created_at,
+                modified_at,
+                media_ref,
+                variant,
+                filename,
+                status,
+                source_path,
+            ))
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
     return data_headers, data_list, '\n'.join(sorted(source_dirs))
 
@@ -467,41 +507,45 @@ def posterboard_wallpaper(context):
     data_list = []
     source_dirs = set()
 
-    for file_found in context.get_files_found():
-        file_found = str(file_found)
-        source_dirs.add(os.path.dirname(file_found))
-        source_path = context.get_relative_path(file_found)
-        filename = _path_name(file_found)
-        suffix = Path(filename).suffix.lower()
-        layer_name = _posterboard_layer_name(filename)
-        created_at, modified_at = _file_timestamps(context, file_found)
-        media_ref = None
+    work_dir = _conversion_dir()
+    try:
+        for file_found in context.get_files_found():
+            file_found = str(file_found)
+            source_dirs.add(os.path.dirname(file_found))
+            source_path = context.get_relative_path(file_found)
+            filename = _path_name(file_found)
+            suffix = Path(filename).suffix.lower()
+            layer_name = _posterboard_layer_name(filename)
+            created_at, modified_at = _file_timestamps(context, file_found)
+            media_ref = None
 
-        if suffix in _HEIC_EXTS:
-            png_path = Path(file_found).with_suffix('.png')
-            try:
-                _convert_heic_to_png(file_found, png_path)
-                media_ref = check_in_media(file_found, filename, png_path,
-                                           force_type='image/png', force_extension='png')
-                status = 'Converted HEIC to PNG'
-            except (OSError, ValueError) as ex:
-                logfunc(f'Failed to convert HEIC wallpaper {file_found}: {ex}')
-                status = 'Found, but HEIC conversion failed'
-        else:
-            try:
-                media_ref = check_in_media(file_found, filename)
-            except OSError as ex:
-                logfunc(f'Failed to check in PosterBoard wallpaper media {file_found}: {ex}')
-            status = 'Media checked in' if media_ref else 'Found, but media check-in failed'
+            if suffix in _HEIC_EXTS:
+                png_path = _converted_png_path(work_dir, file_found)
+                try:
+                    _convert_heic_to_png(file_found, png_path)
+                    media_ref = check_in_media(file_found, filename, png_path,
+                                               force_type='image/png', force_extension='png')
+                    status = 'Converted HEIC to PNG'
+                except (OSError, ValueError, heicreader.HeicReaderError) as ex:
+                    logfunc(f'Failed to convert HEIC wallpaper {file_found}: {ex}')
+                    status = 'Found, but HEIC conversion failed'
+            else:
+                try:
+                    media_ref = check_in_media(file_found, filename)
+                except OSError as ex:
+                    logfunc(f'Failed to check in PosterBoard wallpaper media {file_found}: {ex}')
+                status = 'Media checked in' if media_ref else 'Found, but media check-in failed'
 
-        data_list.append((
-            created_at,
-            modified_at,    
-            media_ref,
-            layer_name,
-            filename,
-            status,
-            source_path,
-        ))
+            data_list.append((
+                created_at,
+                modified_at,
+                media_ref,
+                layer_name,
+                filename,
+                status,
+                source_path,
+            ))
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
     return data_headers, data_list, '\n'.join(sorted(source_dirs))

@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Kiwix",
+        "category": "Music, Video & News",
         "notes": "One row per entry in the HistoryRoomEntity table of databases/KiwixRoom.db. "
                  "Each row carries the article title and its in content URL, the name of the ZIM "
                  "file the entry names, and the zimReaderSource value as stored (the zimFilePath "
@@ -40,7 +40,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Kiwix",
+        "category": "Music, Video & News",
         "notes": "One row per entry in the RecentSearchRoomEntity table of databases/KiwixRoom.db. Each "
                  "row carries the searchTerm, zimId and url fields of the app's "
                  "RecentSearchRoomEntity (kiwix/kiwix-android, "
@@ -51,7 +51,7 @@ __artifacts_v2__ = {
                  "rows here. On the tested device the database's content sat in the KiwixRoom.db "
                  "-wal sidecar, so the sidecar is in the paths.",
         "paths": ('*/org.kiwix.kiwixmobile*/databases/KiwixRoom.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "search",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | org.kiwix.kiwixmobile.standalone vc 6231767 | 0 rows; in-content search table present and empty, confirmed by reading it",

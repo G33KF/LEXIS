@@ -8,7 +8,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-04",
         "last_update_date": "2026-09-04",
         "requirements": "none",
-        "category": "Houseparty",
+        "category": "Calls & Contacts",
         "notes": "Read from class_RealmNote in Documents/houseparty.rocky.realm with the vendored "
                  "realm_parser. Houseparty was a group video chat app; its publisher announced on 9 "
                  "September 2021 that the app was being pulled from the app stores that day and would "
@@ -57,7 +57,7 @@ __artifacts_v2__ = {
             "abe_ios16": "iOS 16.5 | 0 rows",
             "adams_iphone12mini": "iOS 17.1.1 | 0 rows",
             "ai16_ios26_sysdiag": "iOS 26.5.2 | 0 rows",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "cookbook_ios1751": "iOS 17.5.1 | 0 rows",
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",
@@ -102,7 +102,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-04",
         "last_update_date": "2026-09-04",
         "requirements": "none",
-        "category": "Houseparty",
+        "category": "Calls & Contacts",
         "notes": "Read from class_RealmRoom in the app's Realm store, with the session joined from "
                  "class_RealmRoomSession through the row's own latestSession link and the server host joined "
                  "from class_RealmMediaServerEndpoint through the session's mediaServer link. A room row records "
@@ -126,7 +126,7 @@ __artifacts_v2__ = {
             "abe_ios16": "iOS 16.5 | 0 rows",
             "adams_iphone12mini": "iOS 17.1.1 | 0 rows",
             "ai16_ios26_sysdiag": "iOS 26.5.2 | 0 rows",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "cookbook_ios1751": "iOS 17.5.1 | 0 rows",
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",
@@ -161,7 +161,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-04",
         "last_update_date": "2026-09-04",
         "requirements": "none",
-        "category": "Houseparty",
+        "category": "Calls & Contacts",
         "notes": "Read from class_RealmUser in the app's Realm store, with the public profile "
                  "joined from class_RealmPublicUser through the row's own publicUser link, the "
                  "settings from class_RealmUserSettings through its settings link, and the "
@@ -196,7 +196,7 @@ __artifacts_v2__ = {
             "abe_ios16": "iOS 16.5 | 0 rows",
             "adams_iphone12mini": "iOS 17.1.1 | 0 rows",
             "ai16_ios26_sysdiag": "iOS 26.5.2 | 0 rows",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "cookbook_ios1751": "iOS 17.5.1 | 0 rows",
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",
@@ -231,7 +231,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-04",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Houseparty",
+        "category": "Calls & Contacts",
         "notes": "Read from class_RealmPublicUser in the app's Realm store, with presence joined "
                  "from class_RealmUserPresence, the relationship from "
                  "class_RealmRelationshipInfo, the address book name from "
@@ -265,7 +265,7 @@ __artifacts_v2__ = {
             "abe_ios16": "iOS 16.5 | 0 rows",
             "adams_iphone12mini": "iOS 17.1.1 | 0 rows",
             "ai16_ios26_sysdiag": "iOS 26.5.2 | 0 rows",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "cookbook_ios1751": "iOS 17.5.1 | 0 rows",
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",
@@ -298,7 +298,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-04",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Houseparty",
+        "category": "Calls & Contacts",
         "notes": "Read from class_RealmContact in the app's Realm store, one row per phone number, with the "
                  "matched account joined from class_RealmPublicUser through the row's own user link and the "
                  "contact record joined from class_RealmLocalContact through its contacts link list. "
@@ -322,13 +322,13 @@ __artifacts_v2__ = {
                  "when the row itself carries none. There is no timestamp in these rows.",
         "paths": ('*/Documents/houseparty.rocky.realm',
                   '*/Documents/houseparty.rocky.phonenumbers'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "book",
         "sample_data": {
             "abe_ios16": "iOS 16.5 | 0 rows",
             "adams_iphone12mini": "iOS 17.1.1 | 0 rows",
             "ai16_ios26_sysdiag": "iOS 26.5.2 | 0 rows",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "cookbook_ios1751": "iOS 17.5.1 | 0 rows",
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",

@@ -7,8 +7,11 @@ TOOLS below) and rewrites every raster the app, its reports and its README use:
     square   the tile at a fixed size (README, app window, report, web UI)
     banner   the tile extended into a rounded plate with the tool name beside
              it (GUI header and HTML report header), rendered once at 640 px
-             tall and scaled to each height
-    icns     the macOS app icon, every size rendered from the vector
+             tall and scaled to each height. The HTML report's banner is
+             REPORT_BANNER_H tall, twice the 80 px the report shows it at,
+             so it stays sharp on a high-density (Retina) screen
+    icns     the macOS app icon, every size rendered from the vector, with the
+             tile lightly shaded (see MAC_SHADE)
     ico      the Windows icon, every size rendered from the vector
 
 The plate color is the tile's own fill and its corner radius is the tile's, so
@@ -39,12 +42,15 @@ import tempfile
 
 from PIL import Image, ImageDraw, ImageFont
 
+REPORT_BANNER_H = 160   # each html_parts.py shows it at height:80px
+
 TOOLS = {
     "iLEAPP": {
         "marker": "ileappGUI.py",
         "svg": "assets/iLEAPP_logo.svg",
         "square": {"assets/icon.png": 256, "scripts/_elements/logo.png": 512},
-        "banner": {"assets/iLEAPP_logo.png": 51, "scripts/_elements/iLEAPP_banner.png": 80},
+        "banner": {"assets/iLEAPP_logo.png": 51,
+                   "scripts/_elements/iLEAPP_banner.png": REPORT_BANNER_H},
         "icns": ["assets/icon.icns"],
         "ico": [],
     },
@@ -52,7 +58,8 @@ TOOLS = {
         "marker": "aleappGUI.py",
         "svg": "assets/ALEAPP_logo.svg",
         "square": {"assets/icon.png": 256, "scripts/_elements/logo.png": 512},
-        "banner": {"assets/ALEAPP_logo.png": 51, "scripts/_elements/ALEAPP_banner.png": 80},
+        "banner": {"assets/ALEAPP_logo.png": 51,
+                   "scripts/_elements/ALEAPP_banner.png": REPORT_BANNER_H},
         "icns": ["assets/icon.icns"],
         "ico": [],
     },
@@ -60,7 +67,8 @@ TOOLS = {
         "marker": "rleappGUI.py",
         "svg": "assets/RLEAPP_logo.svg",
         "square": {"assets/icon.png": 256, "scripts/_elements/logo.png": 512},
-        "banner": {"assets/RLEAPP_logo.png": 51, "scripts/_elements/RLEAPP_banner.png": 70},
+        "banner": {"assets/RLEAPP_logo.png": 51,
+                   "scripts/_elements/RLEAPP_banner.png": REPORT_BANNER_H},
         "icns": ["assets/icon.icns"],
         "ico": [],
     },
@@ -68,16 +76,17 @@ TOOLS = {
         "marker": "vleappGUI.py",
         "svg": "assets/VLEAPP_logo.svg",
         "square": {"assets/icon.png": 256, "scripts/_elements/logo.png": 512},
-        "banner": {"assets/VLEAPP_logo.png": 51, "scripts/_elements/VLEAPP_banner.png": 80},
+        "banner": {"assets/VLEAPP_logo.png": 51,
+                   "scripts/_elements/VLEAPP_banner.png": REPORT_BANNER_H},
         "icns": ["assets/icon.icns"],
         "ico": [],
     },
     "DLEAPP": {
         "marker": "dleappGUI.py",
         "svg": "assets/DLEAPP_logo.svg",
-        "square": {"assets/DLEAPP_logo.png": 1024, "assets/icon.png": 256,
-                   "scripts/_elements/logo.png": 512},
-        "banner": {"assets/DLEAPP_banner.png": 640, "scripts/_elements/DLEAPP_banner.png": 640},
+        "square": {"assets/icon.png": 256, "scripts/_elements/logo.png": 512},
+        "banner": {"assets/DLEAPP_logo.png": 51,
+                   "scripts/_elements/DLEAPP_banner.png": REPORT_BANNER_H},
         "icns": ["assets/icon.icns"],
         "ico": [],
     },
@@ -101,7 +110,12 @@ TOOLS = {
     },
 }
 
-ICNS_SIZES = [16, 32, 128, 256, 512]          # each also rendered @2x
+ICNS_SIZES = [16, 32, 128, 256, 512]          # each rendered @2x
+ICNS_ONLY_2X = (16, 32)   # macOS's dark icon style puts a black frame around these at 1x
+# macOS's dark icon style repaints a tile of one flat color black, outlines and all. A tile
+# this much lighter at the top and darker at the bottom keeps its color (seen on macOS 27.2.1,
+# at 16 to 512 px, where 0.04 was enough too).
+MAC_SHADE = 0.08
 ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 BANNER_DESIGN_H = 640
 INK = (0, 0, 0)
@@ -236,15 +250,34 @@ def make_banner(mark, name, color, radius_frac, height=BANNER_DESIGN_H):
     return banner
 
 
+def shade_tile(svg):
+    """The SVG with the tile's flat fill shaded from top to bottom."""
+    tile, _ = tile_rect(svg)
+    color, _ = tile_style(svg)
+    top = "#%02x%02x%02x" % tuple(round(c + (255 - c) * MAC_SHADE) for c in color)
+    bottom = "#%02x%02x%02x" % tuple(round(c * (1 - MAC_SHADE)) for c in color)
+    shade = ('<defs><linearGradient id="mac-shade" x1="0" y1="0" x2="0" y2="1">'
+             f'<stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/>'
+             '</linearGradient></defs>')
+    return svg.replace(tile, shade + re.sub(r"fill:#[0-9a-fA-F]{6}", "fill:url(#mac-shade)", tile,
+                                            count=1), 1)
+
+
 def build_icns(svg_path, root, rel):
     """Pack every icon size, rendered from the vector, into a macOS .icns."""
     if not shutil.which("iconutil"):
         print(f"skip {rel} (iconutil is macOS only)")
         return
-    with tempfile.TemporaryDirectory(suffix=".iconset") as work:
+    with tempfile.TemporaryDirectory(suffix=".iconset") as work, \
+            tempfile.TemporaryDirectory() as tmp:
+        shaded = os.path.join(tmp, "shaded.svg")
+        with open(svg_path, "r", encoding="utf-8") as src, \
+                open(shaded, "w", encoding="utf-8") as out:
+            out.write(shade_tile(src.read()))
         for s in ICNS_SIZES:
-            render(svg_path, s).save(os.path.join(work, f"icon_{s}x{s}.png"))
-            render(svg_path, s * 2).save(os.path.join(work, f"icon_{s}x{s}@2x.png"))
+            if s not in ICNS_ONLY_2X:
+                render(shaded, s).save(os.path.join(work, f"icon_{s}x{s}.png"))
+            render(shaded, s * 2).save(os.path.join(work, f"icon_{s}x{s}@2x.png"))
         subprocess.run(["iconutil", "-c", "icns", work, "-o", os.path.join(root, rel)],
                        check=True)
     print(f"wrote {rel}")

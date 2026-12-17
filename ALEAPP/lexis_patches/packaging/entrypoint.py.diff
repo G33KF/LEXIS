@@ -1,0 +1,29 @@
+diff --git a/base/packaging/entrypoint.py b/local/packaging/entrypoint.py
+index 3d6524d..8e167d2 100644
+--- a/base/packaging/entrypoint.py
++++ b/local/packaging/entrypoint.py
+@@ -59,8 +59,24 @@ def give_output_somewhere_to_go():
+                                     errors='backslashreplace'))
+ 
+ 
++def utf8_streams(streams=None):
++    """Writes the output as UTF-8, whatever the console's code page.
++
++    A frozen build ignores PYTHONIOENCODING, so where its output goes to a pipe (a tool
++    reading the log) Python writes in the locale's code page, cp1252 on most Windows
++    machines, and a single path or name outside it raised UnicodeEncodeError in the log
++    and ended the run. Anything still not encodable is written escaped, never fatal.
++    It ignores PYTHONUNBUFFERED too, so each line is passed on as it is written: a tool
++    reading the log through a pipe otherwise got nothing until 8 KB had piled up.
++    """
++    for stream in (sys.stdout, sys.stderr) if streams is None else streams:
++        if stream is not None and hasattr(stream, 'reconfigure'):
++            stream.reconfigure(encoding='utf-8', errors='backslashreplace', line_buffering=True)
++
++
+ def main():
+     give_output_somewhere_to_go()
++    utf8_streams()
+     sys.argv[1:] = user_arguments(sys.argv[1:])
+     if wants_window(sys.argv[1:]):
+         # aleappGUI builds and runs its window when it is imported.

@@ -34,12 +34,12 @@ public sealed partial class CaseOverviewViewModel : ObservableObject
         Devices = [.. c.Devices.Select(d => new DeviceCard(d))];
         CaseInfo =
         [
-            .. new[] { new Field("Name", c.Name), new Field("Number", c.Number) }.Where(f => f.Value != ""),
-            new("Case file", c.IsDefault ? "None: the reports opened on their own" : c.File),
-            new("Devices", string.Join("\n", c.Devices.Select(d => $"{d.Label} ({d.Platform})"))),
-            new("Artifacts with data", Devices.Sum(d => d.Artifacts).ToString("N0")),
-            new("Records", Devices.Sum(d => d.Records).ToString("N0")),
-            new("Tagged items", Devices.Sum(d => d.Tagged).ToString("N0")),
+            .. new[] { new Field(Core.Loc.T("Name"), c.Name), new Field(Core.Loc.T("Number"), c.Number) }.Where(f => f.Value != ""),
+            new(Core.Loc.T("Case file"), c.IsDefault ? Core.Loc.T("None: the reports opened on their own") : c.File),
+            new(Core.Loc.T("Devices"), string.Join("\n", c.Devices.Select(d => $"{d.Label} ({d.Platform})"))),
+            new(Core.Loc.T("Artifacts with data"), Devices.Sum(d => d.Artifacts).ToString("N0")),
+            new(Core.Loc.T("Records"), Devices.Sum(d => d.Records).ToString("N0")),
+            new(Core.Loc.T("Tagged items"), Devices.Sum(d => d.Tagged).ToString("N0")),
         ];
         _ = LoadAsync();
     }
@@ -49,7 +49,7 @@ public sealed partial class CaseOverviewViewModel : ObservableObject
         await Task.WhenAll(Devices.Select(LoadAsync));
         var shared = Devices.SelectMany(d => d.NameList.Distinct(StringComparer.OrdinalIgnoreCase)).GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
             .Where(g => g.Count() > 1).Select(g => g.Key).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-        SharedNames = Devices.Count < 2 ? "" : shared.Count == 0 ? "No name recorded as a user's on more than one device." : List(shared, 30);
+        SharedNames = Devices.Count < 2 ? "" : shared.Count == 0 ? Core.Loc.T("No name recorded as a user's on more than one device.") : List(shared, 30);
     }
 
     static async Task LoadAsync(DeviceCard card)
@@ -67,17 +67,17 @@ public sealed partial class CaseOverviewViewModel : ObservableObject
             card.Identity = identity;
             IReadOnlyList<string> Rows(string title) => [.. groups.FirstOrDefault(g => g.Title == title)?.Rows.Select(r => r.Value) ?? []];
             card.NameList = Rows("Names and nicknames");
-            card.Names = card.NameList.Count == 0 ? "None recorded" : List(card.NameList, 8);
+            card.Names = card.NameList.Count == 0 ? Core.Loc.T("None recorded") : List(card.NameList, 8);
             var phones = Rows("Phone numbers");
-            card.Phones = phones.Count == 0 ? "None recorded" : List(phones, 6);
+            card.Phones = phones.Count == 0 ? Core.Loc.T("None recorded") : List(phones, 6);
         }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
         {
-            card.Names = card.Phones = "Not read: " + e.Message;
+            card.Names = card.Phones = Core.Loc.T("Not read: {0}", e.Message);
         }
     }
 
-    static string List(IReadOnlyList<string> xs, int max) => string.Join(", ", xs.Take(max)) + (xs.Count > max ? $" and {xs.Count - max} more" : "");
+    static string List(IReadOnlyList<string> xs, int max) => string.Join(", ", xs.Take(max)) + (xs.Count > max ? " " + Core.Loc.T("and {0} more", xs.Count - max) : "");
 
     [RelayCommand]
     void OpenDevice(DeviceCard? card) { if (card is not null) _main.SelectDevice(card.Device); }
@@ -85,7 +85,7 @@ public sealed partial class CaseOverviewViewModel : ObservableObject
     [RelayCommand]
     void Rename(DeviceCard? card) { if (card is not null) _main.RenameDevice(card.Device); }
 
-    public string EditText => !Case.IsDefault ? "Edit case…" : Case.Devices.Count > 0 ? "Make a case of these devices…" : "New case…";
+    public string EditText => !Case.IsDefault ? Core.Loc.T("Edit case…") : Case.Devices.Count > 0 ? Core.Loc.T("Make a case of these devices…") : Core.Loc.T("New case…");
 
     [RelayCommand]
     void Edit() => _main.InvestigationCase(Case);

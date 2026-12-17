@@ -81,7 +81,7 @@ public static partial class PortableCase
     static List<ArtifactInfo> Chosen(CaseSession s, PortableSelection sel)
     {
         var tagged = sel.TaggedOnly ? s.Tags.All().Select(t => t.TableName).ToHashSet() : null;
-        return s.Manifest.Artifacts.Where(a => (sel.Tables?.Contains(a.TableName) ?? true) && (tagged?.Contains(a.TableName) ?? true)).ToList();
+        return s.Manifest.Artifacts.Where(a => !AiReadTables.Is(a) && (sel.Tables?.Contains(a.TableName) ?? true) && (tagged?.Contains(a.TableName) ?? true)).ToList();
     }
 
     /// <summary>The extraction files the selection carries, with -wal/-shm/-journal beside each when there is one, and
@@ -121,13 +121,14 @@ public static partial class PortableCase
     public static void Build(CaseSession s, string zipPath, PortableSelection sel, string? reader, string readerExe = "AleappReader.exe",
         IProgress<string>? log = null, CancellationToken ct = default, IProgress<(long Done, long Total)>? bytes = null, ECDsa? signer = null)
     {
-        var staging = Path.Combine(Path.GetTempPath(), "AleappReader", "pc_" + Guid.NewGuid().ToString("N"));
+        var staging = Path.Combine(TempWork.Root, "AleappReader", "pc_" + Guid.NewGuid().ToString("N"));
         try
         {
             Directory.CreateDirectory(staging);
-            var (caseFiles, counts) = sel.Tables is null && !sel.TaggedOnly ? (CaseFilesAll(s, sel.Media, staging), null) : Stage(s, staging, sel, log);
+            var (caseFiles, counts, carried) = sel.Tables is null && !sel.TaggedOnly ? (CaseFilesAll(s, sel.Media, staging), null, []) : Stage(s, staging, sel, log);
             var fs = FileSystemFiles(s, sel, ct);
-            caseFiles.Insert(0, (WriteManifest(s, staging, counts, sel.Describe(), sel.FileSystemContent(), fs), Path.GetFileName(s.ManifestPath)));
+            var times = CarriedTimes(s, carried.Concat(fs.Select(f => f.Rel)), ct);
+            caseFiles.Insert(0, (WriteManifest(s, staging, counts, sel.Describe(), sel.FileSystemContent(), fs, times), Path.GetFileName(s.ManifestPath)));
             // written aside and moved in place when complete, so a cancelled or failed build leaves no half-written zip
             var part = zipPath + ".part";
             File.Delete(part);
@@ -157,6 +158,8 @@ public static partial class PortableCase
                 }
                 File.Move(part, zipPath, overwrite: true);
             }
+            // the disk full again while the zip closes (its directory written last) would hide the message of the first
+            catch (IOException e) when (DiskFull(e)) { throw new InvalidOperationException(Loc.T("The portable case could not be written: {0}", e.Message), e); }
             finally { try { File.Delete(part); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
             if (reader is not null) PlaceReader(Path.GetDirectoryName(Path.GetFullPath(zipPath))!, Path.GetFileName(zipPath), reader, readerExe, log, ct);
             log?.Report("Portable case written: " + zipPath);
@@ -167,6 +170,66 @@ public static partial class PortableCase
             try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    /// <summary>Packs a report folder, just made, as the case's archive: every file under Case/ with SHA256SUMS.txt over
+    /// them, as a portable case, so LEXIS checks it on every opening. Written aside, checked, moved in place (never over
+    /// an existing file); only then is the folder removed. A folder that cannot be removed stays, and the log says so.
+    /// To reopen it: README.txt inside (listed in the sums) says how, and a LEXIS case file beside it (name.lexiscase,
+    /// the zip as its device by a relative path, so the two move together) opens it; one already there is never replaced.</summary>
+    public static void Archive(string reportDir, string zipPath, IProgress<string>? log = null, CancellationToken ct = default, string number = "")
+    {
+        if (File.Exists(zipPath)) throw new IOException("An archive with this name already exists: " + zipPath);
+        var part = zipPath + ".part";
+        File.Delete(part);
+        try
+        {
+            using (var zip = ZipFile.Open(part, ZipArchiveMode.Create))
+            {
+                var sums = new StringBuilder();
+                foreach (var f in Directory.EnumerateFiles(reportDir, "*", SearchOption.AllDirectories))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var name = $"{CaseDir}/{Path.GetRelativePath(reportDir, f).Replace('\\', '/')}";
+                    using var input = File.OpenRead(f);
+                    sums.Append(AddHashed(zip, input, name, File.GetLastWriteTime(f), null, ct)).Append("  ").Append(name).Append('\n');
+                }
+                using (var readme = new MemoryStream(Encoding.UTF8.GetBytes(ArchiveReadme(Path.GetFileName(zipPath)))))
+                    sums.Append(AddHashed(zip, readme, ArchiveReadmeName, DateTime.Now, null, ct)).Append("  ").Append(ArchiveReadmeName).Append('\n');
+                Text(zip, HashFile, sums.ToString());
+            }
+            if (Check(part, ct) is not { Intact: true } check)
+                throw new InvalidDataException("The archive does not match what was packed; the report folder is kept: " + reportDir);
+            File.Move(part, zipPath);
+            log?.Report($"Case archive written and checked: {zipPath} ({check.Sums.Count} files)");
+        }
+        finally { try { File.Delete(part); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        try { Directory.Delete(reportDir, true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log?.Report("The report folder could not be removed: " + e.Message); }
+        var caseFile = Path.ChangeExtension(zipPath, LexisCase.Extension);
+        if (File.Exists(caseFile)) return;
+        var label = Path.GetFileNameWithoutExtension(zipPath);
+        try
+        {
+            new LexisCase(label, number, [new LexisDevice(Path.GetFullPath(zipPath), label, LexisCase.Palette[0])]).Save(caseFile);
+            log?.Report("LEXIS case file to reopen the archive: " + caseFile);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        { log?.Report("The LEXIS case file could not be written beside the archive (open the zip itself with File > Open LEXIS file): " + e.Message); }
+    }
+
+    public const string ArchiveReadmeName = "README.txt";
+
+    /// <summary>The text at the root of a case archive: what it is and how to reopen it.</summary>
+    public static string ArchiveReadme(string zipName) => string.Join("\r\n",
+        "LEXIS case archive: " + zipName,
+        "",
+        "To reopen it:",
+        "- open " + Path.ChangeExtension(zipName, LexisCase.Extension) + ", kept beside this zip, with LEXIS (double-click it where LEXIS was",
+        "  installed with its installer, or File > Open LEXIS file in LEXIS);",
+        "- or, in LEXIS, File > Open LEXIS file and choose this zip.",
+        "Do not unpack it to work on it: LEXIS checks every file against SHA256SUMS.txt each time it opens it, and never writes",
+        "into the zip. The case file beside it keeps the examiner's work (cases, chains of events) and is not covered by",
+        "SHA256SUMS.txt.") + "\r\n";
 
     static void PlaceReader(string dir, string zipName, string reader, string readerExe, IProgress<string>? log, CancellationToken ct)
     {
@@ -202,6 +265,22 @@ public static partial class PortableCase
         return found.Count == 1 ? found[0] : null;
     }
 
+    /// <summary>The times of the extraction's files the case carries (its copied files, the sources of its records and
+    /// media) as the report or the extraction records them (<see cref="ExtractionFiles.TimesOf"/>): its zip records only
+    /// when they were written, and the extraction may not travel.</summary>
+    // ponytail: a whole-report case carries the report's _file_path_list instead; one made from a report older than the
+    // times carries none for its media (the Details say to analyze again)
+    static Dictionary<string, ExtractionFiles.FileTimes> CarriedTimes(CaseSession s, IEnumerable<string> paths, CancellationToken ct)
+    {
+        var all = new Dictionary<string, ExtractionFiles.FileTimes>(StringComparer.Ordinal);
+        foreach (var p in paths.Where(p => !WindowsPath().IsMatch(p))) // an old report's path of the examiner's machine stays out
+        {
+            ct.ThrowIfCancellationRequested();
+            if (ExtractionFiles.Normalize(p) is { Length: > 0 } k && !all.ContainsKey(k) && ExtractionFiles.TimesOf(s, p).Times is { } t) all[k] = t;
+        }
+        return all;
+    }
+
     static List<(string Src, string Rel)> CaseFilesAll(CaseSession s, bool media, string staging)
     {
         var files = new List<(string, string)> { (s.DbPath, Path.GetFileName(s.DbPath)) };
@@ -209,17 +288,35 @@ public static partial class PortableCase
         foreach (var dir in media ? ["media", "data"] : new[] { "data" })
         {
             var full = Path.Combine(s.RootDir, dir);
+            // a portable case opened from its zip leaves these files there: written out (checked) so they travel too
+            if (s.Deferred is { } d)
+                foreach (var p in d.Paths.Where(p => p.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)).ToList())
+                    d.Materialize(p);
             if (Directory.Exists(full))
                 files.AddRange(Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories).Select(f => (f, Path.GetRelativePath(s.RootDir, f))));
         }
         if (File.Exists(s.Tags.Path)) files.Add((s.Tags.Path, TagStore.FileName));
         if (media) files.AddRange(SilkAudio.ForExport(s, staging, null)); // the voice messages already decoded, played without decoding again
+        files.AddRange(Transcripts(s, staging, null));
         return files;
+    }
+
+    /// <summary>The newest transcription of each audio the case carries (<paramref name="keys"/>, [media#id]; every one when
+    /// null), as the examiner left it, in an AI base of its own: the reader shows it in the Details and the chat pages.</summary>
+    static List<(string Src, string Rel)> Transcripts(CaseSession s, string staging, IReadOnlySet<string>? keys)
+    {
+        var store = AiStore.For(s);
+        if (!File.Exists(store.Path)) return [];
+        var ids = store.Transcripts().Where(kv => keys?.Contains(kv.Key) ?? true).Select(kv => kv.Value.Result.Id).Distinct().ToList();
+        if (ids.Count == 0) return [];
+        var dest = Path.Combine(staging, AiStore.FileName);
+        store.CopyTo(dest, ids);
+        return [(dest, AiStore.FileName)];
     }
 
     /// <summary>Copies the selected artifacts' rows (rowids kept, so tags still match), ALEAPP's copies of their source
     /// files and the media they reference.</summary>
-    static (List<(string, string)> Files, Dictionary<string, long> Counts) Stage(CaseSession s, string staging, PortableSelection sel, IProgress<string>? log)
+    static (List<(string, string)> Files, Dictionary<string, long> Counts, List<string> Carried) Stage(CaseSession s, string staging, PortableSelection sel, IProgress<string>? log)
     {
         var tagged = sel.TaggedOnly
             ? s.Tags.All().GroupBy(t => t.TableName).ToDictionary(g => g.Key, g => g.Select(t => t.RowId).ToHashSet())
@@ -233,6 +330,9 @@ public static partial class PortableCase
         using var src = s.OpenDb();
         using var dst = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Pooling = false }.ToString());
         dst.Open();
+        // from Alessio Ferrara's fork (github.com/Medvjed80/LEXIS): LAVA declares media_item_id REFERENCES _lava_media_items,
+        // and references are copied before the items they point to; set outside the transaction, where SQLite ignores it
+        Exec(dst, "PRAGMA foreign_keys=OFF");
         using var tx = dst.BeginTransaction();
         foreach (var art in arts)
         {
@@ -260,6 +360,7 @@ public static partial class PortableCase
 
         // Media tables: same schema as the source, only the referenced rows.
         var mediaFiles = new List<string>();
+        var carried = arts.SelectMany(EvidenceOrigin.RecordedSources).ToList(); // the device's files whose times travel
         if (CreateSql(src, "_lava_media_items") is { } itemsSql && CreateSql(src, "_lava_media_references") is { } refsSql)
         {
             Exec(dst, itemsSql);
@@ -275,16 +376,19 @@ public static partial class PortableCase
                 q.Parameters.AddWithValue("@id", id);
                 if (q.ExecuteScalar() is string itemId) CopyRow(src, dst, "_lava_media_items", "id", itemId);
                 if (m.Exists) mediaFiles.Add(m.LocalFile());
+                if (m.SourcePath is { Length: > 0 } sp) carried.Add(sp);
             }
         }
         tx.Commit();
 
         // The media files and ALEAPP's copies of the source files (for their SHA-256), at the same place in the case.
         var copies = arts.SelectMany(EvidenceOrigin.RecordedSources)
-            .Select(p => s.ResolveInCase(Path.Combine("data", p.Replace('\\', '/').TrimStart('/')))).OfType<string>().Where(File.Exists);
+            .Select(p => s.ResolveInCase(Path.Combine("data", p.Replace('\\', '/').TrimStart('/')))).OfType<string>()
+            .Select(f => s.Deferred?.Has(f) == true ? s.Deferred.Materialize(f) : f).Where(File.Exists);
         foreach (var f in mediaFiles.Concat(copies).Distinct(StringComparer.OrdinalIgnoreCase))
             files.Add((f, Path.GetRelativePath(s.RootDir, f)));
         files.AddRange(SilkAudio.ForExport(s, staging, mediaFiles)); // only the chosen voice messages' decoded audio
+        files.AddRange(Transcripts(s, staging, mediaIds.Select(id => AiText.Key("media", id)).ToHashSet(StringComparer.Ordinal)));
         if (File.Exists(s.Tags.Path))
         {   // only the chosen artifacts' tags and notes travel, and the files' tags when the tagged files do
             var tags = Path.Combine(staging, TagStore.FileName);
@@ -302,7 +406,7 @@ public static partial class PortableCase
             }
             files.Add((tags, TagStore.FileName));
         }
-        return (files, counts);
+        return (files, counts, carried);
     }
 
     [GeneratedRegex(@"^([A-Za-z]:[\\/]|\\\\)")]
@@ -311,7 +415,8 @@ public static partial class PortableCase
     /// <summary>The manifest of the package: only the copied artifacts with their new record counts, no path of the
     /// examiner's machine (a path keeps only its file or folder name), the data source frozen in portable_case.</summary>
     static string WriteManifest(CaseSession s, string staging, IReadOnlyDictionary<string, long>? counts, string content,
-                                string? fsContent = null, IReadOnlyList<PortableFile>? fs = null)
+                                string? fsContent = null, IReadOnlyList<PortableFile>? fs = null,
+                                IReadOnlyDictionary<string, ExtractionFiles.FileTimes>? times = null)
     {
         var root = JsonNode.Parse(File.ReadAllText(s.ManifestPath))!.AsObject();
         if (counts is not null && root["artifacts"] is JsonObject cats)
@@ -348,6 +453,7 @@ public static partial class PortableCase
                 ["files"] = new JsonArray((fs ?? []).Select(f => (JsonNode)new JsonObject
                     { ["path"] = f.Rel, ["device_path"] = EvidenceOrigin.DevicePath(f.Rel), ["size"] = f.Size, ["read_from"] = f.Origin }).ToArray()),
             };
+        if (times is { Count: > 0 }) root["portable_case"]!["file_times"] = System.Text.Json.JsonSerializer.SerializeToNode(times, ExtractionFiles.TimesJson);
         var path = Path.Combine(staging, Path.GetFileName(s.ManifestPath));
         File.WriteAllText(path, root.ToJsonString(new() { WriteIndented = true }));
         return path;
@@ -395,7 +501,11 @@ public static partial class PortableCase
         {
             var name = $"{CaseDir}/{ExtractionDir}/{rel}";
             log?.Report("Adding " + name);
-            var sha = AddHashed(zip, src, name, null, wrote, ct);
+            string sha;
+            try { sha = AddHashed(zip, src, name, null, wrote, ct); }
+            // the case's own disk full: the run ends here and says so, never blaming the extraction's files
+            catch (IOException e) when (DiskFull(e))
+            { throw new InvalidOperationException(Loc.T("The portable case could not be written: {0}", e.Message), e); }
             sums.Append(sha).Append("  ").Append(name).Append('\n');
             if (check && s.ResolveInCase(Path.Combine("data", rel)) is { } copy && File.Exists(copy))
             {
@@ -416,22 +526,14 @@ public static partial class PortableCase
             throw new InvalidDataException($"{different.Count} file(s) of the extraction differ from ALEAPP's copies, the portable case was not written: {EvidenceOrigin.Join(different)}");
     }
 
+    static bool DiskFull(IOException e) => e.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027);
+
     static string AddHashed(ZipArchive zip, Stream input, string name, DateTime? modified, Action<int>? wrote = null, CancellationToken ct = default)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Fastest);
         if (modified is { } m) entry.LastWriteTime = m;
         using var output = entry.Open();
-        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buf = new byte[1 << 20];
-        int n;
-        while ((n = input.Read(buf, 0, buf.Length)) > 0)
-        {
-            ct.ThrowIfCancellationRequested(); // a single video can take minutes
-            sha.AppendData(buf, 0, n);
-            output.Write(buf, 0, n);
-            wrote?.Invoke(n);
-        }
-        return Convert.ToHexString(sha.GetHashAndReset()).ToLowerInvariant();
+        return EvidenceOrigin.CopyHashed(input, output, wrote, ct).Sha;
     }
 
     static void Text(ZipArchive zip, string name, string content)
@@ -497,9 +599,12 @@ public static partial class PortableCase
 
     /// <summary>Unpacks a zip into <paramref name="dir"/>, leaving out the entries under <paramref name="skip"/> and those
     /// <paramref name="defer"/> picks (both read from the zip when needed), refusing any entry that would land outside the
-    /// folder. Returns the deferred entries by the full path they would have had.</summary>
-    public static Dictionary<string, string> Extract(string zipPath, string dir, string? skip, Func<string, bool>? defer = null)
+    /// folder. Returns the deferred entries by the full path they would have had. With <paramref name="check"/>, each file is
+    /// hashed as it is written: one <see cref="Check"/> found matching SHA256SUMS.txt that no longer does means the zip
+    /// changed between the check and the unpacking, and the case is not opened (what the check already found is only reported).</summary>
+    public static Dictionary<string, string> Extract(string zipPath, string dir, string? skip, Func<string, bool>? defer = null, PackageCheck? check = null)
     {
+        var reported = check is null ? [] : check.Problems.Select(p => p[(p.IndexOf(": ", StringComparison.Ordinal) + 2)..]).ToHashSet(StringComparer.Ordinal);
         var root = Path.GetFullPath(dir) + Path.DirectorySeparatorChar;
         var deferred = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         using var zip = ZipFile.OpenRead(zipPath);
@@ -511,7 +616,11 @@ public static partial class PortableCase
             if (e.FullName.EndsWith('/')) { Directory.CreateDirectory(dest); continue; }
             if (defer?.Invoke(e.FullName) == true) { deferred.TryAdd(dest, e.FullName); continue; }
             Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            e.ExtractToFile(dest, overwrite: false);
+            if (check is null || !check.Sums.TryGetValue(e.FullName, out var want) || reported.Contains(e.FullName)) { e.ExtractToFile(dest, overwrite: false); continue; }
+            string sha;
+            using (var src = e.Open()) using (var file = new FileStream(dest, FileMode.CreateNew)) sha = EvidenceOrigin.CopyHashed(src, file).Sha;
+            File.SetLastWriteTime(dest, e.LastWriteTime.DateTime); // as ExtractToFile: FindManifest picks the newest
+            if (sha != want) throw new IOException($"{e.FullName} in the portable case does not match SHA256SUMS.txt: the zip changed after it was checked.");
         }
         return deferred;
     }
@@ -526,6 +635,9 @@ public sealed class DeferredFiles(string zipPath, IReadOnlyDictionary<string, st
     ZipArchive? _zip;
 
     public bool Has(string fullPath) => entries.ContainsKey(fullPath);
+
+    /// <summary>The full paths of the files left in the zip.</summary>
+    public IEnumerable<string> Paths => entries.Keys;
 
     public long Size(string fullPath)
     {
@@ -564,11 +676,9 @@ public sealed class DeferredFiles(string zipPath, IReadOnlyDictionary<string, st
         lock (_lock)
         {
             var e = Entry(fullPath);
-            using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var st = e.Open();
-            var buf = new byte[1 << 16];
-            for (int n; (n = st.Read(buf)) > 0;) { sha.AppendData(buf, 0, n); dest.Write(buf, 0, n); }
-            if (!sums.TryGetValue(e.FullName, out var want) || Convert.ToHexStringLower(sha.GetHashAndReset()) != want)
+            var sha = EvidenceOrigin.CopyHashed(st, dest).Sha;
+            if (!sums.TryGetValue(e.FullName, out var want) || sha != want)
                 throw new IOException($"{e.FullName} in the portable case does not match SHA256SUMS.txt: the zip changed after it was opened.");
         }
     }

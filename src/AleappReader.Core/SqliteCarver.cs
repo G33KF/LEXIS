@@ -48,7 +48,11 @@ public static class SqliteCarver
     /// rollback journal when it is kept away from the database (beside it, SQLite would roll it back on opening).</summary>
     public static CarveResult Carve(string db, Func<string, bool>? wanted = null, string? journalPath = null)
     {
-        // Bytes first, before SQLite opens anything.
+        // Bytes first, before SQLite opens anything. ponytail: the carver holds the file in memory (a few times over);
+        // past what one array holds it says so instead of failing; read pages from a stream if such databases turn up.
+        foreach (var f in new[] { db, db + "-wal", journalPath ?? db + "-journal" })
+            if (File.Exists(f) && new FileInfo(f).Length > Array.MaxLength)
+                return new([], [$"{Path.GetFileName(f)} is larger than 2 GB: too large to carve; its live records are read as usual."]);
         var main = File.ReadAllBytes(db);
         var wal = File.Exists(db + "-wal") ? File.ReadAllBytes(db + "-wal") : null;
         journalPath ??= db + "-journal";
@@ -145,8 +149,9 @@ public static class SqliteCarver
         return ((v << 8) | b[i + 8], i + 9);
     }
 
+    // a size past what a buffer can hold is no record (free space read as a varint); never truncated to a wrong int
     static int? Size(long serial) => serial < 0 ? null : serial < 10 ? Sizes[serial] : serial < 12 ? null
-        : (int)(serial % 2 == 0 ? (serial - 12) / 2 : (serial - 13) / 2);
+        : (serial % 2 == 0 ? (serial - 12) / 2 : (serial - 13) / 2) is var n && n <= Array.MaxLength ? (int)n : null;
 
     static object? Value(long serial, ReadOnlySpan<byte> raw, bool strict) => serial switch
     {
@@ -235,7 +240,7 @@ public static class SqliteCarver
             }
             return new(values, j);
         }
-        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentOutOfRangeException or DecoderFallbackException) { return null; }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentOutOfRangeException or DecoderFallbackException or OverflowException) { return null; }
     }
 
     /// <summary>Every cell of a table leaf page: rowid, the whole payload (overflow followed in the current image), and
@@ -439,10 +444,31 @@ public static class SqliteCarver
             var pk = cols.Where(c => c.Pk).ToList();
             var alias = pk.Count == 1 && pk[0].Type.Equals("INTEGER", StringComparison.OrdinalIgnoreCase) ? pk[0].Name : null;
             var ai = alias is null ? (int?)null : cols.FindIndex(c => c.Name == alias);
-            tables.Add(new Table(name, cols.Select(c => c.Name).ToArray(),
-                cols.Select((c, k) => k == ai ? Aff.Alias : Affinity(c.Type)).ToArray(), ai, root));
+            var names = cols.Select(c => c.Name).ToArray();
+            var aff = cols.Select((c, k) => k == ai ? Aff.Alias : Affinity(c.Type)).ToArray();
+            Relax(con, name, names, aff);
+            tables.Add(new Table(name, names, aff, ai, root));
         }
         return tables;
+    }
+
+    /// <summary>A column declared INTEGER or NUMERIC keeps a text or blob value as it is given (an ISO date in an INTEGER
+    /// column). Where a live row of the table holds one, a deleted row may too: that column then admits every type. A table
+    /// with no such live row keeps the strict rule, which is what tells a record from other free bytes (sqlite_carver.py's _relax).</summary>
+    static void Relax(SqliteConnection con, string table, string[] names, Aff[] aff)
+    {
+        var numeric = Enumerable.Range(0, aff.Length).Where(k => aff[k] is Aff.Int or Aff.Num).ToList();
+        if (numeric.Count == 0) return;
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = $"SELECT {string.Join(", ", numeric.Select(k => $"max(typeof({ArtifactQuery.Q(names[k])}) IN ('text', 'blob'))"))} FROM {ArtifactQuery.Q(table)}";
+        try
+        {
+            using var r = cmd.ExecuteReader();
+            if (r.Read())
+                for (var i = 0; i < numeric.Count; i++)
+                    if (!r.IsDBNull(i) && r.GetInt64(i) != 0) aff[numeric[i]] = Aff.Any;
+        }
+        catch (SqliteException) { } // unreadable: the strict rule stays
     }
 
     /// <summary>Table → the keys of its live rows, without the rowid alias.</summary>

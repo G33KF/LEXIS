@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using AleappReader.Core;
@@ -9,13 +9,13 @@ namespace AleappReader.App.ViewModels;
 /// Opened on several devices it is the joint timeline: their events merged, each marked with its device's colour.</summary>
 public partial class TimelineViewModel : ObservableObject, IRefreshable
 {
-    static readonly TimelineEvent Loading = new(0, new ArtifactInfo { Category = "", Name = "", TableName = "", Columns = [] }, new ColumnInfo("", "", null), -1, [], []);
+    static readonly TimelineEvent Pending = new(0, new ArtifactInfo { Category = "", Name = "", TableName = "", Columns = [] }, new ColumnInfo("", "", null), -1, [], []);
     readonly MainViewModel _main;
     readonly IReadOnlyList<Device> _devices;
     int _version;
 
     public bool IsJoint => _devices.Count > 1;
-    public string Title => IsJoint ? "Joint Timeline" : "Timeline";
+    public string Title => IsJoint ? Core.Loc.T("Joint Timeline") : Core.Loc.T("Timeline");
     /// <summary>The artifacts with dated records, each with its event count and whether its events are shown.</summary>
     public ObservableCollection<ActivityChoice> Activities { get; } = [];
     public System.ComponentModel.ICollectionView ActivitiesView { get; }
@@ -25,22 +25,24 @@ public partial class TimelineViewModel : ObservableObject, IRefreshable
     [ObservableProperty] private IReadOnlyList<DayBar> days = [];
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(EmptyText))] private VirtualRows<TimelineEvent>? events;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PeriodText))] private DateTime? from;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PeriodText))] private DateTime? to;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PeriodText))] [NotifyCanExecuteChangedFor(nameof(OpenCoeCommand))] private DateTime? from;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PeriodText))] [NotifyCanExecuteChangedFor(nameof(OpenCoeCommand))] private DateTime? to;
     /// <summary>Narrows the artifact list in the picker (not the events).</summary>
     [ObservableProperty] private string activityFilter = "";
     [ObservableProperty] private string filter = "";
     [ObservableProperty] private bool descending;
     [ObservableProperty] private TimelineEvent? selected;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CountText))] private long total;
+    /// <summary>The events are being worked out: on opening, and after a filter, period or device change.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(EmptyText))] [NotifyPropertyChangedFor(nameof(CountText))] private bool loading = true;
 
-    public string CountText => Total == 0 ? "No events" : $"{Total:N0} events";
-    public string EmptyText => Events is null || Total > 0 ? "" : Filter != "" || Shown() is not null || From is not null || To is not null || DeviceChoices.Any(c => !c.IsChecked) ? "No events match the filters" : "No events";
-    public string ActivitiesText => Activities.Count(a => a.IsChecked) is var n && n == Activities.Count ? "All artifacts" : $"{n} of {Activities.Count} artifacts";
+    public string CountText => Loading ? Core.Loc.T("Loading…") : Total == 0 ? Core.Loc.T("No events") : Core.Loc.T("{0:N0} events", Total);
+    public string EmptyText => Loading || Events is null || Total > 0 ? "" : Filter != "" || Shown() is not null || From is not null || To is not null || DeviceChoices.Any(c => !c.IsChecked) ? Core.Loc.T("No events match the filters") : Core.Loc.T("No events");
+    public string ActivitiesText => Activities.Count(a => a.IsChecked) is var n && n == Activities.Count ? Core.Loc.T("All artifacts") : Core.Loc.T("{0} of {1} artifacts", n, Activities.Count);
     public string PeriodText => (From, To) switch
     {
-        (null, null) => "Whole period",
-        _ => $"{From?.ToString("yyyy-MM-dd") ?? "…"} → {To?.ToString("yyyy-MM-dd") ?? "…"}",
+        (null, null) => Core.Loc.T("Whole period"),
+        _ => $"{(From is { } f ? ValueFormatter.Shown(DateOnly.FromDateTime(f)) : "…")} → {(To is { } t ? ValueFormatter.Shown(DateOnly.FromDateTime(t)) : "…")}",
     };
 
     public TimelineViewModel(MainViewModel main, IReadOnlyList<Device> devices)
@@ -56,7 +58,10 @@ public partial class TimelineViewModel : ObservableObject, IRefreshable
     async Task InitAsync()
     {
         var sessions = _devices.Select(d => d.Session).ToList();
-        foreach (var (a, n) in await Task.Run(() => Timeline.Activities(sessions))) Activities.Add(new ActivityChoice(a, n, ActivityToggled));
+        IReadOnlyList<(string Activity, long Count)> acts;
+        try { acts = await Task.Run(() => Timeline.Activities(sessions)); }
+        catch (Exception e) { Loading = false; _main.Status = Core.Loc.T("Timeline: {0}", e.Message); return; }
+        foreach (var (a, n) in acts) Activities.Add(new ActivityChoice(a, n, ActivityToggled));
         OnPropertyChanged(nameof(ActivitiesText));
         await LoadAsync();
     }
@@ -72,15 +77,30 @@ public partial class TimelineViewModel : ObservableObject, IRefreshable
         var sessions = _devices.Select(x => x.Session).ToList();
         Timeline.View view;
         IReadOnlyList<DayCount> perDay;
-        try { (view, perDay) = await Task.Run(() => { var v = Timeline.Open(sessions, f, a, d, dev, from, to); return (v, v.PerDay()); }); }
-        catch (Microsoft.Data.Sqlite.SqliteException e) { _main.Status = "Timeline: " + e.Message; return; }
+        Loading = true;
+        try
+        {
+            (view, perDay) = await Task.Run(() =>
+            {
+                var v = Timeline.Open(sessions, f, a, d, dev, from, to);
+                return (v, version == _version ? v.PerDay() : []); // a newer period already asked: no histogram for this one
+            });
+        }
+        catch (Exception e) // any failure is said, not left as an empty grid
+        {
+            if (version == _version) { Loading = false; _main.Status = Core.Loc.T("Timeline: {0}", e.Message); }
+            return;
+        }
         if (version != _version) return;
         Total = view.Count;
         _tags.Clear();
         Func<long, int, IReadOnlyList<TimelineEvent>> fetch = (start, n) => Mark(view.Fetch(start, n));
-        Events = new VirtualRows<TimelineEvent>(view.Count, fetch, () => Loading with { });
+        Events = new VirtualRows<TimelineEvent>(view.Count, fetch, () => Pending with { },
+            e => { if (version == _version) _main.Status = Core.Loc.T("Timeline: {0}", e.Message); });
         var max = Math.Max(1, perDay.Count == 0 ? 1 : perDay.Max(x => x.Count));
-        Days = perDay.Select(x => new DayBar(x, 2 + 38.0 * x.Count / max, $"{x.Day:yyyy-MM-dd ddd}: {x.Count:N0} events")).ToList();
+        Days = perDay.Select(x => new DayBar(x, 2 + 38.0 * x.Count / max, Core.Loc.T("{0}: {1:N0} events", $"{ValueFormatter.Shown(x.Day)}{x.Day: ddd}", x.Count))).ToList();
+        await Events.GetAsync(0); // the indicator stays until the first rows are on screen, not only until they are counted
+        if (version == _version) Loading = false;
     }
 
     // ponytail: tags read when a page loads; a row tagged afterwards shows its dot once the timeline reloads
@@ -119,6 +139,20 @@ public partial class TimelineViewModel : ObservableObject, IRefreshable
 
     [RelayCommand]
     void ClearPeriod() => (From, To) = (null, null);
+
+    /// <summary>A period is set (From and To, in order): without it the COE on the period has nothing to open.</summary>
+    bool HasPeriod() => ValueFormatter.Days(From, To) is ({ } f, { } t) && f <= t;
+
+    /// <summary>A COE on the period of the From/To filter: the case's COE for the joint Timeline of a saved case, else the device's.</summary>
+    [RelayCommand(CanExecute = nameof(HasPeriod))]
+    void OpenCoe()
+    {
+        var (f, t) = ValueFormatter.Days(From, To);
+        if (f is null || t is null || f > t) return;
+        var c = _devices.Count > 1 ? _main.CaseOf(_devices[0].Session) : null;
+        _main.OpenCoeOnPeriod(c is { IsDefault: false } ? CoeScope.Of(c) : CoeScope.Of(_devices[0]), f.Value, t.Value, PeriodText);
+    }
+
     partial void OnDescendingChanged(bool value) => ApplyFilter();
 
     partial void OnSelectedChanged(TimelineEvent? value)

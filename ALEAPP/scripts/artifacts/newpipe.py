@@ -1,12 +1,12 @@
 __artifacts_v2__ = {
     "newpipe_watch_history": {
         "name": "NewPipe - Watch History",
-        "description": "Parses the video watch history recorded by the NewPipe Android client.",
+        "description": "Rows of the stream_history table kept by the NewPipe Android client, with the stored access date and repeat count for each stream. A row can be written without playback.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "NewPipe",
+        "category": "Music, Video & News",
         "notes": "One row per stream_history entry in databases/newpipe.db, joined to the streams "
                  "table it references. Each row carries the stored Access Date and Repeat Count "
                  "and the stream's title, uploader, url, duration and type as the client cached "
@@ -45,7 +45,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "NewPipe",
+        "category": "Music, Video & News",
         "notes": "One row per search_history entry in databases/newpipe.db. Each row is a query recorded in "
                  "the search history, with its Creation Date and the service it was run against. "
                  "In NewPipe's HistoryRecordManager.onSearched (read at tag v0.27.7, commit "
@@ -73,7 +73,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "NewPipe",
+        "category": "Music, Video & News",
         "notes": "One row per subscriptions entry in databases/newpipe.db: the channel name, its url, "
                  "avatar url, the subscriber count and description as cached, and the notification "
                  "mode. A subscription is a local record held by the client on this device. "
@@ -82,7 +82,7 @@ __artifacts_v2__ = {
                  "no subscribe timestamp, so when the user subscribed cannot be established from it. "
                  "The row lives in the newpipe.db WAL sidecar on the tested device.",
         "paths": ('*/org.schabi.newpipe/databases/newpipe.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "users",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | org.schabi.newpipe vc 1015 | 1 rows",
@@ -90,12 +90,12 @@ __artifacts_v2__ = {
     },
     "newpipe_playback_positions": {
         "name": "NewPipe - Playback Positions",
-        "description": "Parses the saved playback resume positions kept by the NewPipe Android client.",
+        "description": "Rows of the stream_state table kept by the NewPipe Android client, with the stored progress value for each stream. A row can be written without playback.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "NewPipe",
+        "category": "Music, Video & News",
         "notes": "One row per stream_state entry in databases/newpipe.db, joined to its stream. "
                  "Progress Time is the stored progress_time value in milliseconds. In NewPipe's "
                  "HistoryRecordManager (read at tag v0.27.7, commit 81b4e3f9; the tested build is "
@@ -111,7 +111,7 @@ __artifacts_v2__ = {
                  "of its own; the Access Date for the same stream is in the Watch History artifact. "
                  "The row lives in the newpipe.db WAL sidecar on the tested device.",
         "paths": ('*/org.schabi.newpipe/databases/newpipe.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "player-play",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | org.schabi.newpipe vc 1015 | 1 rows",
@@ -124,7 +124,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "NewPipe",
+        "category": "Music, Video & News",
         "notes": "One row per stream in each local playlist, from the playlists and "
                  "playlist_stream_join tables of databases/newpipe.db joined to streams, in the "
                  "playlist's stored order. Local playlists are lists held in the client's own "
@@ -135,7 +135,7 @@ __artifacts_v2__ = {
                  "was not observed. The "
                  "data lives in the newpipe.db WAL sidecar on the tested device.",
         "paths": ('*/org.schabi.newpipe/databases/newpipe.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "playlist",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | org.schabi.newpipe vc 1015 | 0 rows; local playlists table present and empty, confirmed by reading it",

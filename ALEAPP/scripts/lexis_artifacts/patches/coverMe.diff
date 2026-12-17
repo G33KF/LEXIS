@@ -1,0 +1,192 @@
+--- a/scripts/artifacts/coverMe.py
++++ b/scripts/lexis_artifacts/LEXIS_CoverMe.py
+@@ -152,6 +152,7 @@
+     },
+ }
+ 
++import json
+ import re
+ import sqlite3
+ from collections import defaultdict
+@@ -182,7 +183,10 @@
+ 
+ 
+ def _read(context, name, table, sql, convert):
+-    """Combine equivalent storage views while keeping users and separate stores apart."""
++    """Combine equivalent storage views while keeping users and separate stores apart.
++
++    Each row ends with Source File, the database it came from, left out when the views are compared. sql is the SQL
++    text, or a function of the database path returning it."""
+     stores, sources = [], []
+     for path, user in user_files(context, name, keep_differing_views=True):
+         relative = context.get_relative_path(path)
+@@ -195,10 +199,10 @@
+         scope = canonical_path(relative)[0]
+         converted = []
+         try:
+-            for row in db.execute(null_absent_columns(path, sql)):
++            for row in db.execute(null_absent_columns(path, sql(path) if callable(sql) else sql)):
+                 values = convert(row)
+                 if values is not None:
+-                    converted.append((scope, user, *values))
++                    converted.append((scope, user, *values, relative))
+         except sqlite3.Error as ex:
+             logfunc(f'CoverMe: {relative} could not finish {table}: {type(ex).__name__}')
+         finally:
+@@ -206,19 +210,31 @@
+         if converted:
+             stores.append((path, converted))
+             sources.append(path)
+-    return union_view_rows(context, stores), sources
++    width = next((len(rows[0]) for _, rows in stores if rows), 0)
++    return union_view_rows(context, stores, ignore=(width - 1,)), sources
+ 
+ 
+ def _report(headers, lead, rows, sources):
+     records = [(*row[2:lead + 2], row[1], *row[lead + 2:]) for row in rows]
+-    return headers[:lead] + ('Android User',) + headers[lead:], records, '\n'.join(sources)
++    return headers[:lead] + ('Android User',) + headers[lead:] + ('Source File',), records, '\n'.join(sources)
++
++
++_PROFILE_OTHER = ('gender', 'birthday', 'city', 'state', 'company', 'aboutme', 'headPath', 'versionCode',
++                  'friendVersionCode')
++
++
++def _account(row):
++    other = {k: v for k, v in zip(_PROFILE_OTHER, row[7:]) if v not in (None, '')}
++    return (*_plain(row[:7]), json.dumps(other, ensure_ascii=False) if other else '')
+ 
+ 
+ @artifact_processor
+ def coverme_account(context):
+-    sql = 'SELECT userId, kexinId, countryId, id FROM myProfile ORDER BY id'
+-    headers = ('User ID', 'CoverMe ID', 'Country ID (as stored)', 'Record ID')
+-    return _report(headers, 0, *_read(context, 'kexin.db', 'myProfile', sql, _plain))
++    sql = ('SELECT userId, kexinId, countryId, id, fullName, mobile, email, ' + ', '.join(_PROFILE_OTHER)
++           + ' FROM myProfile ORDER BY id')
++    headers = ('User ID', 'CoverMe ID', 'Country ID (as stored)', 'Record ID', 'Full Name (ciphertext)', 'Mobile',
++               'E-mail', 'Other Profile Fields')
++    return _report(headers, 0, *_read(context, 'kexin.db', 'myProfile', sql, _account))
+ 
+ 
+ def _number(row):
+@@ -228,12 +244,13 @@
+ @artifact_processor
+ def coverme_private_numbers(context):
+     sql = """SELECT gainTime, expireTime, phoneNumber, displayName, countryCode, areaCode, status, primaryFlag,
+-                    silentFlag, suspendFlag, callForwardFlag, forwardNumber, autoSMSReply, payType, userId, _id
++                    silentFlag, suspendFlag, callForwardFlag, forwardNumber, autoSMSReply, payType, userId, _id,
++                    autoSMSContent
+              FROM tb_private_number ORDER BY _id"""
+     headers = (('Gain Time (as stored)', 'datetime'), ('Expires', 'datetime'), 'Number', 'Display Name',
+                'Country Code', 'Area Code', 'Status (as stored)', 'Primary (as stored)', 'Silent (as stored)',
+                'Suspended (as stored)', 'Call Forward (as stored)', 'Forward Number', 'Auto SMS Reply (as stored)',
+-               'Pay Type (as stored)', 'Owner ID', 'Record ID')
++               'Pay Type (as stored)', 'Owner ID', 'Record ID', 'Auto SMS Text')
+     return _report(headers, 2, *_read(context, 'kexin.db', 'tb_private_number', sql, _number))
+ 
+ 
+@@ -260,23 +277,31 @@
+ 
+ @artifact_processor
+ def coverme_private_calls(context):
+-    sql = """SELECT call_time, call_type, call_length, my_country_code, friend_country_code, _id
++    sql = """SELECT call_time, call_type, call_length, my_country_code, friend_country_code, _id, myPhone, friendPhone,
++                    userId
+              FROM tb_private_history ORDER BY call_time, _id"""
+     headers = (('Call Time', 'datetime'), ('Call End (computed)', 'datetime'), 'Call Type (as stored)',
+-               'Length (ms, as stored)', 'My Country Code', 'Other Country Code', 'Record ID')
++               'Length (ms, as stored)', 'My Country Code', 'Other Country Code', 'Record ID',
++               'My Number (ciphertext)', 'Other Number (ciphertext)', 'Owner (userId, as stored)')
+     return _report(headers, 2, *_read(context, 'kexin.db', 'tb_private_history', sql, _call))
+ 
+ 
+ def _messages(context):
+-    sql = """SELECT m.chatGroupId, g.groupId, g.groupOwnerId, m.time, m.lockBeginTime, m.isSelf, m.chatterName,
+-                    m.messgeType, m.isReadedFlag, m.isDeleteFromRemote, m.jucoreMsgId, m._id
+-             FROM chatgroupmessage m LEFT JOIN chatgroup g ON g.id = m.chatGroupId ORDER BY m.time, m._id"""
++    def sql(path):
++        # an older kexin.db without chatgroup: the messages are still read, without their chat's ids
++        chat = does_table_exist_in_db(path, 'chatgroup')
++        return f"""SELECT m.chatGroupId, {'g.groupId, g.groupOwnerId' if chat else 'NULL, NULL'}, m.time,
++                    m.lockBeginTime, m.isSelf, m.chatterName, m.messgeType, m.isReadedFlag, m.isDeleteFromRemote,
++                    m.jucoreMsgId, m._id, m.message, CASE WHEN m.subMessage IS m.message THEN NULL ELSE m.subMessage END,
++                    m.lockLevel, m.aeskeyDecryptFailed, m.messageHigh, m.fileProgress, m.isSelf
++             FROM chatgroupmessage m{' LEFT JOIN chatgroup g ON g.id = m.chatGroupId' if chat else ''}
++             ORDER BY m.time, m._id"""
+     return _read(context, 'kexin.db', 'chatgroupmessage', sql, _plain)
+ 
+ 
+ @artifact_processor
+ def coverme_chats(context):
+-    sql = 'SELECT id, groupId, groupOwnerId, groupType, groupName FROM chatgroup ORDER BY id'
++    sql = 'SELECT id, groupId, groupOwnerId, groupType, groupName, lastLockLevel, lastLockTime FROM chatgroup ORDER BY id'
+     groups, sources = _read(context, 'kexin.db', 'chatgroup', sql, _plain)
+     messages, _ = _messages(context)
+     times = defaultdict(list)
+@@ -290,7 +315,8 @@
+         known = [t for t in stamps if t]
+         rows.append((*group[:2], min(known, default=''), max(known, default=''), len(stamps), *group[2:]))
+     headers = ('First Message (as stored)', 'Last Message (as stored)', 'Messages', 'Local Chat ID',
+-               'Chat ID', 'Owner ID', 'Group Type (as stored)', 'Name (as stored)')
++               'Chat ID', 'Owner ID', 'Group Type (as stored)', 'Name (as stored)', 'Last Lock Level (as stored)',
++               'Last Lock Time (as stored)')
+     return _report(headers, 2, rows, sources)
+ 
+ 
+@@ -303,34 +329,40 @@
+         rows.append((scope, user, time, _time(lock, 1), local, chat, direction, *rest))
+     headers = ('Time (as stored)', ('Lock Begin', 'datetime'), 'Local Chat ID', 'Chat ID', 'Direction',
+                'Chatter Name', 'Message Type (as stored)', 'Read Flag (as stored)', 'Remote Delete (as stored)',
+-               'Server Message ID', 'Record ID')
++               'Server Message ID', 'Record ID', 'Text (ciphertext)', 'Sub Message (ciphertext, when different)',
++               'Lock Level (as stored)', 'Decrypt Failed (as stored)', 'Message High (as stored)',
++               'File Progress (as stored)', 'Is Self (as stored)')
+     return _report(headers, 2, rows, sources)
+ 
+ 
+ @artifact_processor
+ def coverme_hidden_album(context):
+-    sql = """SELECT CASE WHEN videoFlag THEN videoUrl ELSE imageUrl END, videoFlag, videoTime, receiveTime,
+-                    aId, albumType, msgId, _id FROM albumdata ORDER BY _id"""
++    def sql(path):
++        name = ('(SELECT a.albumName FROM album a WHERE a._id = albumdata.aId)'
++                if does_table_exist_in_db(path, 'album') else 'NULL')
++        return f"""SELECT CASE WHEN videoFlag THEN videoUrl ELSE imageUrl END, videoFlag, videoTime, receiveTime,
++                    aId, albumType, msgId, _id, {name} FROM albumdata ORDER BY _id"""
+     headers = ('Path (as stored)', 'Video (as stored)', 'Video Time (as stored)', 'Received (as stored)',
+-               'Album ID', 'Album Type (as stored)', 'Message ID', 'Record ID')
++               'Album ID', 'Album Type (as stored)', 'Message ID', 'Record ID', 'Album Name (ciphertext)')
+     return _report(headers, 0, *_read(context, 'kexin.db', 'albumdata', sql, _plain))
+ 
+ 
+ def _event(row):
+-    labels = f'{row[1] or ""} {row[2] or ""}'
+-    if not _ACTIVITY.search(labels) or _ACCESS.search(labels):
+-        return None
++    # LEXIS: every event, not only the call and messaging labels (_ACTIVITY without _ACCESS)
+     return (_time(row[0]), *_plain(row[1:]))
+ 
+ 
+ @artifact_processor
+ def coverme_app_events(context):
+-    sql = """SELECT json_extract(data, '$.time'), json_extract(data, '$.category'), json_extract(data, '$.event'),
+-                    CASE WHEN json_type(data, '$.index') = 'integer' THEN json_extract(data, '$.index') END,
+-                    appVersion, id
+-             FROM dt_event_list
+-             WHERE json_valid(data) AND json_type(data, '$.event') = 'text'
+-               AND (json_type(data, '$.category') IS NULL OR json_type(data, '$.category') = 'text')
+-             ORDER BY id"""
+-    headers = (('Time', 'datetime'), 'Category', 'Event', 'Index', 'App Version', 'Record ID')
++    # nested CASE: SQLite does not promise to skip json_type on text that is not JSON
++    sql = """SELECT CASE WHEN json_valid(data) THEN json_extract(data, '$.time') END,
++                    CASE WHEN json_valid(data) THEN json_extract(data, '$.category') END,
++                    CASE WHEN json_valid(data) THEN json_extract(data, '$.event') END,
++                    CASE WHEN json_valid(data) THEN
++                        CASE WHEN json_type(data, '$.index') = 'integer' THEN json_extract(data, '$.index') END END,
++                    appVersion, id, CASE WHEN json_valid(data) THEN json_extract(data, '$.value') END, sessionid,
++                    CASE WHEN json_valid(data) THEN NULL ELSE data END
++             FROM dt_event_list ORDER BY id"""
++    headers = (('Time', 'datetime'), 'Category', 'Event', 'Index', 'App Version', 'Record ID', 'Value', 'Session ID',
++               'Data (as stored, when not JSON)')
+     return _report(headers, 1, *_read(context, 'dt_event.db', 'dt_event_list', sql, _event))

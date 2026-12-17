@@ -10,9 +10,9 @@ __artifacts_v2__ = {
         "creation_date": "2025-06-02",
         "last_update_date": "2026-09-14",
         "requirements": "Acquisition that contains SystemVersion.plist",
-        "category": "IOS Build",
+        "category": "Device Information",
         "notes": "Reads System/Library/CoreServices/SystemVersion.plist from the extraction and, inside "
-                 "each sysdiagnose_*.tar.gz archive, logs/SystemVersion/SystemVersion.plist; other "
+                 "each sysdiagnose_*.tar.gz or *_sysdiagnose.tar.gz archive, logs/SystemVersion/SystemVersion.plist; other "
                  "SystemVersion.plist members of an archive, such as logs/Splat/OS/SystemVersion.plist, "
                  "are not read. A copy whose ProductVersion is empty is not reported, and a file matched "
                  "more than once is read once. When the extraction holds several copies, only those "
@@ -27,8 +27,8 @@ __artifacts_v2__ = {
                  "sysdiagnose archive by C_Peter",
         "paths": (
             "*/System/Library/CoreServices/SystemVersion.plist",
-            "*/sysdiagnose_*.tar.gz"),
-        "output_types": ["standard", "tsv", "none"],
+            "*/sysdiagnose_*.tar.gz", "*/*_sysdiagnose.tar.gz"),
+        "output_types": ['html', 'tsv', 'lava', 'none'],
         "artifact_icon": "git-commit",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 6 rows",

@@ -1,8 +1,9 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 
 namespace AleappReader.Core.Tests;
 
+[Collection("Display settings")] // some set the display time zone, which the tests of other classes read
 public class CoreTests : IDisposable
 {
     readonly SyntheticCase _c = new();
@@ -50,6 +51,31 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void A_date_search_in_sql_reads_the_time_as_the_grid_shows_it()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        long Count(string f) => ArtifactQuery.Query(con, chat, new PageRequest(Filter: f)).Total;
+        Assert.Equal(1, Count("\"2024-05-01 10:00\""));
+        try
+        {
+            ValueFormatter.Zone = TimeZoneInfo.CreateCustomTimeZone("p2", TimeSpan.FromHours(2), "p2", "p2");
+            Assert.Equal(1, Count("\"2024-05-01 12:00\""));   // T0 as shown in UTC+2
+            Assert.Equal(0, Count("\"2024-05-01 10:00\""));   // its UTC text is not what is shown
+            Assert.Equal(1, Count("/^2024-05-01 12:01/"));    // regexes too
+        }
+        finally { ValueFormatter.Zone = TimeZoneInfo.Utc; }
+        try
+        {
+            ValueFormatter.DateFormat = "dd/MM/yyyy";
+            Assert.Equal(1, Count("\"01/05/2024 10:00\""));  // as the grid shows it with that format
+            Assert.Equal(1, Count("\"2024-05-01 10:00\""));  // the ISO form still found
+        }
+        finally { ValueFormatter.DateFormat = "yyyy-MM-dd"; }
+    }
+
+    [Fact]
     public void Column_filters_bind_values_and_ignore_unknown_columns()
     {
         using var s = CaseSession.Open(_c.Report);
@@ -76,6 +102,21 @@ public class CoreTests : IDisposable
         Assert.Equal("Samsung Internet (Browser)", MacroCategories.BrowserLabel("Browser"));
         Assert.Equal("Chrome", MacroCategories.BrowserLabel("Chrome"));
         Assert.Equal(4, Count(F("1=1) OR (1", "equals", "x")));       // not a column: ignored, never SQL
+    }
+
+    [Fact]
+    public void Sorting_a_text_column_puts_its_numbers_in_number_order()
+    {
+        using var con = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        con.Open();
+        using (var cmd = con.CreateCommand())
+        {
+            cmd.CommandText = "CREATE TABLE t (size TEXT); INSERT INTO t VALUES ('10'), ('2'), ('abc'), ('1.5'), ('-3'), ('');";
+            cmd.ExecuteNonQuery();
+        }
+        var a = new ArtifactInfo { Category = "c", Name = "n", TableName = "t", Columns = [new ColumnInfo("size", "Size", null)] };
+        Assert.Equal(["", "abc", "-3", "1.5", "2", "10"], ArtifactQuery.Query(con, a, new PageRequest(SortColumn: "size")).Rows.Select(r => r.Values[0]));
+        Assert.Equal(["10", "2", "1.5", "-3", "abc", ""], ArtifactQuery.Query(con, a, new PageRequest(SortColumn: "size", Descending: true)).Rows.Select(r => r.Values[0]));
     }
 
     [Fact]
@@ -139,6 +180,12 @@ public class CoreTests : IDisposable
             // 25 October: 02:30 happens twice, the first as a lower bound and the second as an upper one
             Assert.Equal(U(10, 25, 0, 30), ValueFormatter.ToUnixSeconds(new DateTime(2026, 10, 25, 2, 30, 0)));
             Assert.Equal(U(10, 25, 1, 30), ValueFormatter.ToUnixSeconds(new DateTime(2026, 10, 25, 2, 30, 0), upper: true));
+            // a COE on the instant 02:30 of that day is its own minute (the first of the two), not the hour between them;
+            // From and To both at 02:30 take both
+            var instant = Coe.CoeDocument.ParsePeriod("25/10/2026 02:30", "", "");
+            Assert.Equal((U(10, 25, 0, 30), 59L, 900L), (instant.From, instant.To - instant.From, instant.Around));
+            var both = Coe.CoeDocument.ParsePeriod("25/10/2026 02:30", "25/10/2026 02:30", "");
+            Assert.Equal((U(10, 25, 0, 30), 3659L), (both.From, both.To - both.From));
             // the day of the change is 23 and 25 hours long, each end at its own offset
             var (from, to) = ValueFormatter.Days(new DateTime(2026, 3, 29), new DateTime(2026, 3, 29));
             Assert.Equal((U(3, 28, 23, 0), U(3, 29, 22, 0) - 1), (from!.Value, to!.Value));
@@ -218,6 +265,98 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void The_whole_extraction_gallery_keeps_the_report_media_and_adds_only_the_files_the_report_lacks()
+    {
+        File.Delete(Path.Combine(_c.Report, "media", "bbb.png"));
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var report = new MediaResolver(s).All(con);
+        Assert.Null(s.Extraction); // detached: the gallery is the report's media, nothing is added
+        var dir = Path.Combine(_c.Root, "gallery-extraction");
+        Directory.CreateDirectory(Path.Combine(dir, "Dump", "data"));
+        var bytes = File.ReadAllBytes(Path.Combine(_c.Report, "media", "aaa.jpg")); // the report's copy of /data/a.jpg
+        foreach (var f in new[] { "a.jpg", "b.png", "c.jpg", "notes.txt" }) File.WriteAllBytes(Path.Combine(dir, "Dump", "data", f), bytes);
+        using var x = ExtractionFiles.Open(dir)!;
+        // a.jpg is the report's /data/a.jpg: listed once, as the report's; the report's b.png has no copy in media/, so the
+        // extraction's stays, the one that opens; c.jpg only the extraction has
+        Assert.Equal(["Dump/data/b.png", "Dump/data/c.jpg"], x.MediaNotIn(report).Order());
+
+        // a zip keeps paths whose case differs, as Android does: A.jpg is another file; a JPEG rendered from c.jpg (embedded)
+        // is not c.jpg; a report file recorded as "/data/d.jpg " is not the extraction's d.jpg, nor "/data/e.jpg" the file
+        // " Dump/data/e.jpg"; a copy of other bytes is not f.jpg; the report's one copy of /data/a.jpg hides one file of two
+        var zip = Path.Combine(_c.Root, "gallery-extraction.zip");
+        using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            foreach (var f in new[] { "Dump/data/a.jpg", "Dump/data/A.jpg", "Dump/data/c.jpg", "Dump/data/d.jpg", " Dump/data/e.jpg", "Dump/data/f.jpg", "data/a.jpg" })
+                using (var e = z.CreateEntry(f).Open()) e.Write(f.EndsWith("f.jpg") ? bytes[1..] : bytes);
+        using var xz = ExtractionFiles.Open(zip)!;
+        var a = report.Single(m => m.Exists);
+        Assert.Equal([" Dump/data/e.jpg", "Dump/data/A.jpg", "Dump/data/c.jpg", "Dump/data/d.jpg", "Dump/data/f.jpg", "data/a.jpg"],
+            xz.MediaNotIn([.. report, a with { SourcePath = "/data/c.jpg", Embedded = true }, a with { SourcePath = "/data/d.jpg " },
+                a with { SourcePath = "/data/e.jpg" }, a with { SourcePath = "/data/f.jpg" }]).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_JPEG_a_module_rendered_from_a_HEIC_names_the_HEIC_as_its_original()
+    {
+        const string heic = "/private/var/mobile/Media/DCIM/100APPLE/IMG_0001.HEIC";
+        var jpeg = new MediaRef("r", "IMG_0001.HEIC.jpg", "image/jpeg", heic, null, null, "photosDbexif", "a") { Embedded = true };
+        Assert.Equal(heic, jpeg.RenderedFrom);
+        Assert.Null((jpeg with { Embedded = false }).RenderedFrom); // the file itself
+        Assert.Null((jpeg with { SourcePath = "/data/msgstore.db" }).RenderedFrom); // a blob of a database is no picture's rendering
+        Assert.Null((jpeg with { SourcePath = "/private/var/mobile/Media/DCIM/100APPLE/IMG_0002.JPG" }).RenderedFrom); // same format
+    }
+
+    [Fact]
+    public void The_documents_view_is_the_report_documents_and_the_extraction_documents_the_report_lacks()
+    {
+        static MediaRef M(string name, string? mime = null, string? source = null) => new("r", name, mime, source, null, null, "m", "a");
+        Assert.True(RawFiles.IsDocument(M("x", source: "/sdcard/WhatsApp/Media/WhatsApp Documents/Busta paga.pdf")));
+        Assert.True(RawFiles.IsDocument(M("contract.docx")));
+        Assert.True(RawFiles.IsDocument(M("blob", "application/pdf"))); // a PDF recorded with no extension, by its MIME type
+        Assert.False(RawFiles.IsDocument(M("photo.jpg")));
+        Assert.False(RawFiles.IsDocument(M("x", source: "/data/data/com.google.android.apps.maps/cache/map_cache.key")));
+        Assert.False(RawFiles.IsDocument(M("x", source: "/data/data/com.whatsapp/databases/msgstore.db")));
+
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var report = new MediaResolver(s).All(con);
+        var bytes = File.ReadAllBytes(Path.Combine(_c.Report, "media", "aaa.jpg")); // the report's copy of /data/a.jpg
+        var dir = Path.Combine(_c.Root, "documents-extraction");
+        Directory.CreateDirectory(Path.Combine(dir, "Dump", "data"));
+        foreach (var f in new[] { "a.jpg", "b.pdf", "notes.txt" }) File.WriteAllBytes(Path.Combine(dir, "Dump", "data", f), bytes);
+        using var x = ExtractionFiles.Open(dir)!;
+        // the candidates are the caller's: a.jpg, the report's file, is still hidden when it is one of them
+        Assert.Equal(["Dump/data/b.pdf"], x.NotIn(report, x.Files().Select(f => f.Path).Where(p => p.EndsWith(".pdf") || p.EndsWith("a.jpg"))));
+    }
+
+    [Fact]
+    public void A_safe_name_never_leaves_its_folder_or_names_what_Windows_trims()
+    {
+        foreach (var n in new[] { "", ".", "..", "...", " ", ". ." })
+            Assert.Equal("_", HtmlReportExporter.SafeName(n));
+        Assert.Equal("Messages", HtmlReportExporter.SafeName("Messages. "));
+        Assert.Equal("A_B", HtmlReportExporter.SafeName("A:B"));
+        Assert.Equal("_CON", HtmlReportExporter.SafeName("CON."));
+        foreach (var n in new[] { "COM0", "LPT0", "COM¹", "lpt³.txt" }) Assert.StartsWith("_", HtmlReportExporter.SafeName(n));
+        Assert.Equal(".nomedia", HtmlReportExporter.SafeName(".nomedia"));
+        Assert.Equal("a_b", HtmlReportExporter.SafeName("a/b"));
+    }
+
+    [Fact]
+    public void Media_without_a_reference_name_is_named_after_its_file()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var r = new MediaResolver(s);
+        var named = r.Get(con, "ref1")!;
+        Assert.Equal(("a.jpg", "a.jpg", false), (named.Name, named.FileName, named.Embedded));
+        var blank = r.Get(con, "ref2")!; // the module passed no name: the device file's
+        Assert.Equal(("b.png", "b.png", false), (blank.Name, blank.FileName, blank.Embedded));
+        var carved = r.Get(con, "ref_evil")!; // embedded: /data/x is the container, so the report copy's name
+        Assert.Equal(("win.ini", "win.ini", true), (carved.Name, carved.FileName, carved.Embedded));
+    }
+
+    [Fact]
     public void Timeline_is_built_from_the_records_datetime_columns_in_time_order()
     {
         using var s = CaseSession.Open(_c.Report);
@@ -251,11 +390,46 @@ public class CoreTests : IDisposable
     public void Timeline_keeps_the_chosen_artifacts_and_period()
     {
         using var s = CaseSession.Open(_c.Report);
+        Assert.Equal(Timeline.Open([s]).Count, Timeline.Count(s)); // the tree's count, without a view
         Assert.Equal(7, Timeline.Open([s], activities: ["Trips", "Chat Messages"]).Count);
         Assert.Equal(0, Timeline.Open([s], activities: []).Count);
         Assert.Equal(6, Timeline.Open([s], to: 1717236000 - 1).Count);                       // May only
         Assert.Equal(1, Timeline.Open([s], from: 1717236000).Count);                         // bounds included
         Assert.Equal(1, Timeline.Open([s], activities: ["Chat Messages"], from: SyntheticCase.T0, to: SyntheticCase.T0).Count);
+    }
+
+    [Fact]
+    public void A_timeline_filter_searches_only_the_artifacts_shown_and_holds_each_event_once()
+    {
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(
+                   $"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            db.Open();
+            db.Exec("""
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300000)
+                INSERT INTO get_chat SELECT unixepoch('2024-05-01 10:00:00') + i, '3', 'bulk ' || i, 'Sent', '+39', NULL, i, 'acc1' FROM n
+                """);
+        }
+        using var s = CaseSession.Open(_c.Report);
+        Assert.Equal(300_007, Timeline.Open(s).Count); // builds the index
+        long Ms(Action a) { a(); var w = System.Diagnostics.Stopwatch.StartNew(); a(); return w.ElapsedMilliseconds; }
+        var everywhere = Ms(() => Timeline.Open([s], "zzzz"));
+        var tripsOnly = Ms(() => Timeline.Open([s], "zzzz", ["Trips"]));
+        Assert.True(tripsOnly * 5 < everywhere, $"Trips only {tripsOnly} ms, every artifact {everywhere} ms");
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var all = Timeline.Open(s);
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.True(bytes < 2L * 32 * all.Count, $"{bytes:N0} bytes for {all.Count:N0} events (a Ref is 32 bytes)");
+    }
+
+    [Fact]
+    public void A_timeline_exclusion_drops_the_records_that_hold_it_even_when_the_artifact_name_matches()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        Assert.Equal(6, Timeline.Query(s, 0, 10, filter: "-hello").Total);             // 7 events but the Hello message
+        Assert.Equal(3, Timeline.Query(s, 0, 10, filter: "chat -june").Total);         // the chat's events but June note
+        Assert.Equal(3, Timeline.Query(s, 0, 10, filter: "timestamp -hello").Total);   // event type Timestamp, not Hello
     }
 
     [Fact]
@@ -268,6 +442,20 @@ public class CoreTests : IDisposable
         var hit = Assert.Single(GlobalSearch.Run(s, "/^\\+39 333/"));                      // not the chats' +39333...
         Assert.Equal("Contacts", hit.Artifact.Name);
         Assert.Equal(0, Timeline.Query(s, 0, 10, filter: "/[unclosed/").Total);              // invalid: read as plain text
+    }
+
+    [Fact]
+    public void A_negated_term_next_to_a_bar_stays_an_exclusion()
+    {
+        Assert.Equal([false, true], SearchQuery.Parse("hello | -june").Clauses.Select(c => c.Not));
+        Assert.False(SearchQuery.Parse("hello | -june").Matches(["hello june"]));
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        long Count(string f) => ArtifactQuery.Query(con, chat, new PageRequest(Filter: f)).Total;
+        Assert.Equal(1, Count("hello | -june"));   // Hello 100% sure
+        Assert.Equal(1, Count("-hello | june"));   // June note
+        Assert.Equal(2, Count("-hello | -june"));  // neither: =cmd|calc, photo pair
     }
 
     [Fact]
@@ -291,6 +479,11 @@ public class CoreTests : IDisposable
         Assert.Equal(4, Count(""));
         Assert.True(ArtifactQuery.TextMatches("a -b", "a c"));
         Assert.False(ArtifactQuery.TextMatches("a -b", "a b"));
+        Assert.True(ArtifactQuery.TextMatches("33312345", "tel. 333-12.34 5"));          // a number, by its digits
+        Assert.True(ArtifactQuery.TextMatches("\"(333) 1234 56\"", "333123456"));
+        Assert.False(ArtifactQuery.TextMatches("3331234", "333 1234"));                   // under 8 digits: as typed only
+        Assert.False(ArtifactQuery.TextMatches("33312345", "333 a 12345"));               // a letter is no separator
+        Assert.Null(new SearchAtom("v1.2.3.4.5.6.7.8", false).Digits);
         Assert.Equal(["hello", "june", "\"two words\"", "/x y/"],
             SearchQuery.Parse("hello | june -sent \"two words\" /x y/").Terms.Select(t => t.ToString()));
 
@@ -328,9 +521,7 @@ public class CoreTests : IDisposable
         using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(app, "databases", "msgstore")};Pooling=false"))
         {
             con.Open();
-            using var cmd = con.CreateCommand();
-            cmd.CommandText = "CREATE TABLE messages(body TEXT, ts INTEGER); INSERT INTO messages VALUES('see you at the harbour', 1), ('other', 2)";
-            cmd.ExecuteNonQuery();
+            con.Exec("CREATE TABLE messages(body TEXT, ts INTEGER); INSERT INTO messages VALUES('see you at the harbour', 1), ('other', 2)");
         }
         using (var z = System.IO.Compression.ZipFile.Open(Path.Combine(dl, "plan.docx"), System.IO.Compression.ZipArchiveMode.Create))
         using (var w = new StreamWriter(z.CreateEntry("word/document.xml").Open()))
@@ -363,6 +554,93 @@ public class CoreTests : IDisposable
         var scan = Assert.Single(store.Files(s => s.Contains("scanned")));
         Assert.Equal(("sdcard/Download/scan.pdf", TextStore.Scanned, 1), (scan.Path, scan.Status, scan.Pages));
         Assert.Equal(0, ContentIndex.Build(store, x, ContentIndex.Kinds)); // read once, kept
+    }
+
+    [Fact]
+    public void Every_row_of_a_large_database_is_read_and_searched()
+    {
+        var dir = Path.Combine(_c.Root, "rows-extraction", "data", "data", "com.example.log", "databases");
+        Directory.CreateDirectory(dir);
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(dir, "events.db")};Pooling=false"))
+        {
+            con.Open();
+            // past the 200,000 rows the index used to stop at: the last row only holds the term
+            con.Exec("""
+                CREATE TABLE events(body TEXT);
+                WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 210000) INSERT INTO events SELECT 'event ' || i FROM n;
+                INSERT INTO events VALUES('the needle at the end');
+                """);
+        }
+        using var x = ExtractionFiles.Open(Path.Combine(_c.Root, "rows-extraction"))!;
+        var store = new TextStore(Path.Combine(_c.Root, "rows-text.db"));
+        Assert.Equal(1, ContentIndex.Build(store, x, [RawFiles.Databases]));
+        var hit = Assert.Single(store.Search("needle"));
+        Assert.Equal("events #210001", hit.Part);
+        Assert.Equal((TextStore.HasText, "SQLite rows"), (hit.File.Status, hit.File.Method));
+    }
+
+    [Fact]
+    public void A_file_whose_text_stops_part_way_is_not_recorded_as_read()
+    {
+        var store = new TextStore(Path.Combine(_c.Root, "stopped-text.db"));
+        static IEnumerable<(string, string)> Parts()
+        {
+            yield return ("t #1", "first row");
+            throw new IOException("the source went away");
+        }
+        Assert.Throws<IOException>(() => store.Save(new TextFile("a.db", 10, "", RawFiles.Databases, "SQLite database", TextStore.HasText, 0, ""), Parts()));
+        Assert.Empty(store.Files(_ => true)); // read again next time, never taken as searched
+        Assert.Empty(store.Search("first"));
+    }
+
+    [Fact]
+    public void A_targz_file_that_fails_is_reported_and_the_pass_goes_on()
+    {
+        var tgz = Path.Combine(_c.Root, "fail.tar.gz");
+        using (var f = File.Create(tgz))
+        using (var gz = new System.IO.Compression.GZipStream(f, System.IO.Compression.CompressionLevel.Fastest))
+        using (var tw = new System.Formats.Tar.TarWriter(gz))
+            foreach (var n in new[] { "a.txt", "b.txt", "c.txt" })
+                tw.WriteEntry(new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, n) { DataStream = new MemoryStream("x"u8.ToArray()) });
+        using var x = ExtractionFiles.Open(tgz)!;
+        List<string> read = [], failed = [];
+        x.Each(["a.txt", "b.txt", "c.txt"], (rel, _) => { if (rel == "b.txt") throw new IOException("disk full"); read.Add(rel); }, failed: failed.Add);
+        Assert.Equal(["a.txt", "c.txt"], read);
+        Assert.Equal(["b.txt"], failed);
+    }
+
+    [Fact]
+    public void Xml_nested_past_any_record_is_refused_not_a_crash()
+    {
+        var deep = string.Concat(Enumerable.Repeat("<a>", 5000)) + string.Concat(Enumerable.Repeat("</a>", 5000));
+        Assert.Null(StructuredValue.Pretty(deep, StructuredValue.Xml));
+        Assert.Contains("<b>x</b>", StructuredValue.Pretty("<a><b>x</b></a>", StructuredValue.Xml));
+    }
+
+    [Fact]
+    public void A_keyword_search_says_which_files_it_could_not_read_to_their_end()
+    {
+        var tgz = Path.Combine(_c.Root, "cut.tar.gz");
+        var rnd = new Random(7);
+        var noise = new byte[400_000];
+        rnd.NextBytes(noise); // incompressible: the cut below lands inside b.bin
+        using (var f = File.Create(tgz))
+        using (var gz = new System.IO.Compression.GZipStream(f, System.IO.Compression.CompressionLevel.Fastest))
+        using (var tw = new System.Formats.Tar.TarWriter(gz))
+        {
+            tw.WriteEntry(new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "a.txt") { DataStream = new MemoryStream("the needle"u8.ToArray()) });
+            tw.WriteEntry(new System.Formats.Tar.PaxTarEntry(System.Formats.Tar.TarEntryType.RegularFile, "b.bin") { DataStream = new MemoryStream([.. "needle "u8, .. noise]) });
+        }
+        using var x = ExtractionFiles.Open(tgz)!; // listed whole, then damaged: the pass meets the cut inside b.bin
+        using (var f = new FileStream(tgz, FileMode.Open, FileAccess.Write, FileShare.ReadWrite)) f.SetLength(f.Length / 2);
+        var unreadable = new List<string>();
+        var hits = RawFiles.Search(x, ["a.txt", "b.bin"], "needle", unreadable: unreadable);
+        Assert.Contains("a.txt", hits.Select(h => h.Path)); // a match read before a cut is kept too, when the cut leaves it readable
+        Assert.Equal(["b.bin"], unreadable);
+        var (manifest, _, notRead) = x.ContentManifest(); // a cut file has no hash of its part: it is listed apart
+        Assert.Equal(["b.bin"], notRead);
+        Assert.DoesNotContain("b.bin", manifest);
+        Assert.Null(x.Read<byte[]?>("b.bin", s => { var m = new MemoryStream(); s.CopyTo(m); return m.ToArray(); })); // never as if whole
     }
 
     [Fact]
@@ -427,10 +705,8 @@ public class CoreTests : IDisposable
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = "INSERT INTO get_chat VALUES (1714557800,'3','我说中文很好','Received','+393334444444',NULL,'510','acc1');" +
-                              "INSERT INTO get_chat VALUES (1714557860,'3','ПРИВЕТ, Città','Sent','+393334444444',NULL,'511','acc1');";
-            cmd.ExecuteNonQuery();
+            w.Exec("INSERT INTO get_chat VALUES (1714557800,'3','我说中文很好','Received','+393334444444',NULL,'510','acc1');" +
+                              "INSERT INTO get_chat VALUES (1714557860,'3','ПРИВЕТ, Città','Sent','+393334444444',NULL,'511','acc1');");
         }
         using var s = CaseSession.Open(_c.Report);
         using var con = s.OpenDb();
@@ -555,6 +831,70 @@ public class CoreTests : IDisposable
         var pts = GeoExtractor.Extract(con, trips);
         Assert.Equal(2, pts.Count);                           // 0,0 / non-numeric / out of range dropped
         Assert.Contains(pts, p => p.Lat == 41.9028 && p.Lon == 12.4964);
+        // one record from Latitude to To Latitude: a route, Milan then Rome
+        Assert.Equal([(45.4642, 1), (41.9028, 2)], pts.Select(p => (p.Lat, p.Step ?? 0)));
+    }
+
+    static string[]? Route(params string[] headers) => GeoExtractor.RouteOrder(GeoExtractor.GeoPairs(new ArtifactInfo
+        { Category = "c", Name = "n", TableName = "t", Columns = [.. headers.Select((h, i) => new ColumnInfo($"c{i}", h, null))] }))?.Select(p => p.Lat.Display).ToArray();
+
+    [Fact]
+    public void A_record_is_a_route_only_when_its_pair_headers_name_a_start_or_an_end()
+    {
+        // ALEAPP googleMapsGmm, LEXIS WhatsApp live location, LEXIS Maps Sync: unnamed pairs go between start and end
+        Assert.Equal(["Latitude", "To Latitude"], Route("Latitude", "Longitude", "To Latitude", "To Longitude")!);
+        Assert.Equal(["Shared Latitude/Starting Latitude (Live Location)", "Final Live Latitude"],
+            Route("Shared Latitude/Starting Latitude (Live Location)", "Shared Longitude/Starting Longitude (Live Location)", "Final Live Latitude", "Final Live Longitude")!);
+        Assert.Equal(["Journey From Latitude", "Latitude", "Latitude1", "Journey To Latitude"],
+            Route("Latitude", "Longitude", "Latitude1", "Longitude1", "Journey To Latitude", "Journey To Longitude", "Journey From Latitude", "Journey From Longitude")!);
+        // photos: the asset's and the moment's positions, the EXIF and the database's; a single pair
+        Assert.Null(Route("zAsset-Latitude-47", "zAsset-Longitude-49", "zExtAttr-Latitude-48", "zExtAttr-Longitude-50"));
+        Assert.Null(Route("Latitude", "Longitude", "Moment Approx Latitude", "Moment Approx Longitude"));
+        Assert.Null(Route("DB Latitude", "DB Longitude", "Latitude", "Longitude"));
+        Assert.Null(Route("To Latitude", "To Longitude"));
+        Assert.Null(Route("Photo Latitude", "Photo Longitude", "Address Latitude", "Address Longitude")); // "to" only as a word
+    }
+
+    [Fact]
+    public void A_record_with_only_unnamed_positions_is_not_a_route()
+    {
+        // LEXIS Maps Sync: Latitude and Latitude1 are two entities' columns; the journey's From and To make the route
+        using var con = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        con.Open();
+        using (var cmd = con.CreateCommand())
+        {
+            cmd.CommandText = "CREATE TABLE t(la, lo, la1, lo1, fla, flo, tla, tlo);" +
+                "INSERT INTO t VALUES (45.1, 9.1, 45.2, 9.2, NULL, NULL, NULL, NULL);" +   // unnamed only: no route
+                "INSERT INTO t VALUES (NULL, NULL, NULL, NULL, 41.9, 12.5, 43.7, 11.2);";  // From then To
+            cmd.ExecuteNonQuery();
+        }
+        string[] h = ["Latitude", "Longitude", "Latitude1", "Longitude1", "Journey From Latitude", "Journey From Longitude", "Journey To Latitude", "Journey To Longitude"];
+        var a = new ArtifactInfo { Category = "c", Name = "Maps Sync", TableName = "t",
+            Columns = [.. new[] { "la", "lo", "la1", "lo1", "fla", "flo", "tla", "tlo" }.Select((c, i) => new ColumnInfo(c, h[i], null))] };
+        var pts = GeoExtractor.Extract(con, a);
+        Assert.Equal([(45.1, 0), (45.2, 0), (41.9, 1), (43.7, 2)], pts.Select(p => (p.Lat, p.Step ?? 0)));
+        // a route's points are positions the record names, not where the device was: said in the label
+        Assert.Equal([false, false, true, true], pts.Select(p => p.Cited));
+        Assert.StartsWith("Position named in the record", pts[2].Label);
+    }
+
+    [Fact]
+    public void A_position_label_shows_the_accuracy_the_record_states()
+    {
+        // invented values in the shape of a location table: a cell fix 1500 m wide
+        using var con = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        con.Open();
+        using (var cmd = con.CreateCommand())
+        {
+            cmd.CommandText = "CREATE TABLE t(la, lo, s, a1, a2, a3, acc); INSERT INTO t VALUES (45.1, 9.1, 'cell', 'x', 'y', 'z', 1500);";
+            cmd.ExecuteNonQuery();
+        }
+        string[] h = ["Latitude", "Longitude", "Source", "A", "B", "C", "Horizontal Accuracy"];
+        var a = new ArtifactInfo { Category = "c", Name = "Locations", TableName = "t",
+            Columns = [.. new[] { "la", "lo", "s", "a1", "a2", "a3", "acc" }.Select((c, i) => new ColumnInfo(c, h[i], null))] };
+        var p = Assert.Single(GeoExtractor.Extract(con, a));
+        Assert.Equal("cell | x | y | Horizontal Accuracy: 1500", p.Label);
+        Assert.False(p.Cited);
     }
 
     [Fact]
@@ -581,6 +921,8 @@ public class CoreTests : IDisposable
     public void Csv_quotes_and_neutralises_formulas()
     {
         Assert.Equal("'=cmd|calc", CsvExporter.Cell("=cmd|calc"));
+        Assert.Equal(("+39 333 1234567", "-12.5", "'+1+cmd|calc", "'-", "'@x"),
+            (CsvExporter.Cell("+39 333 1234567"), CsvExporter.Cell("-12.5"), CsvExporter.Cell("+1+cmd|calc"), CsvExporter.Cell("-"), CsvExporter.Cell("@x")));
         Assert.Equal("\"a,\"\"b\"\"\"", CsvExporter.Cell("a,\"b\""));
         Assert.Equal("plain", CsvExporter.Cell("plain"));
     }
@@ -618,6 +960,9 @@ public class CoreTests : IDisposable
     [InlineData("Spotify - Tracks", "Spotify", "Media › Audio")]
     [InlineData("Biome - Battery Level", "Biome", "System & Logs › Logs & Events")]
     [InlineData("Biome - Audio Route", "Biome", "Media › Audio")]
+    [InlineData("Dynamic Code Loading - Loaded Files", "Android System", "Application › Installed Applications")]
+    [InlineData("Disk Stats - App Sizes at Last Query", "Android System", "Application › Installed Applications")]
+    [InlineData("Network Policy - App Policies", "Network Usage", "Networks & Connections › Network Usage")]
     public void Artifacts_sort_into_groups_and_types(string name, string category, string expected)
     {
         var a = new ArtifactInfo { Category = category, Name = name, TableName = "t", Columns = [] };
@@ -630,6 +975,7 @@ public class CoreTests : IDisposable
     {
         static ArtifactInfo A(string cat, string name, string src) => new() { Category = cat, Name = name, TableName = name, Columns = [], SourcePath = src };
         Assert.Equal("com.tencent.mm", MacroCategories.AppOf("/data/data/com.tencent.mm/MicroMsg/x.db"));
+        Assert.Equal("com.whatsapp", MacroCategories.AppOf("/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/a.jpg"));
         Assert.Equal("ABC-1", MacroCategories.AppOf("/private/var/mobile/Containers/Shared/AppGroup/ABC-1/ChatStorage.sqlite"));
         Assert.Null(MacroCategories.AppOf("/data/data/com.android.providers.contacts/databases/contacts2.db")); // system store
         Assert.Null(MacroCategories.AppOf("/data/data/com.google.android.gms/databases/x.db"));
@@ -652,6 +998,27 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void Applications_give_a_category_reading_apps_of_one_developer_to_each()
+    {
+        static ArtifactInfo A(string cat, string name, string src) => new() { Category = cat, Name = name, TableName = name, Columns = [], SourcePath = src };
+        var apps = MacroCategories.Applications([
+            A("Facebook Messenger", "Chats", "D/data/data/com.facebook.katana/databases/msys_database_1\nD/data/data/com.facebook.orca/databases/msys_database_2"),
+            A("Facebook Messenger", "Contacts", "D/data/data/com.facebook.katana/databases/msys_database_1"),
+            A("WhatsApp", "Messages", "D/data/data/com.whatsapp/databases/msgstore.db\nD/data/data/com.whatsapp.w4b/databases/msgstore.db"),
+            A("WhatsApp", "User Profile", "D/data/data/com.whatsapp.w4b/shared_prefs/startup_prefs.xml"),
+            A("WhatsApp", "Backups", "D/sdcard/WhatsApp/Databases/msgstore.db.crypt14"),                       // no app folder: both apps
+            A("ExoPlayer Cache", "Cache", "D/data/data/com.facebook.katana/cache/a\nD/data/data/com.facebook.orca/cache/b"), // one artifact: a scanner
+            A("MMKV", "One", "D/data/data/com.coloros.a/files/mmkv/x"), A("MMKV", "Two", "D/data/data/com.oppo.b/files/mmkv/y"), // two developers
+        ]);
+        string[] Of(string app) => [.. apps.Single(x => x.App == app).Artifacts.Select(a => a.Name)];
+        Assert.Equal(["com.facebook.katana", "com.facebook.orca", "com.whatsapp", "com.whatsapp.w4b"], apps.Select(x => x.App).Order());
+        Assert.Equal(["Chats", "Contacts"], Of("com.facebook.katana"));
+        Assert.Equal(["Chats"], Of("com.facebook.orca"));                // Contacts reads only katana's folder
+        Assert.Equal(["Messages", "Backups"], Of("com.whatsapp"));
+        Assert.Equal(["Messages", "User Profile", "Backups"], Of("com.whatsapp.w4b"));
+    }
+
+    [Fact]
     public void Chat_messages_carry_the_locations_a_sibling_artifact_keeps_by_message_id()
     {
         var lava = Path.Combine(_c.Report, "_lava_data.lava");
@@ -663,9 +1030,7 @@ public class CoreTests : IDisposable
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = "CREATE TABLE get_places (lat TEXT, lon TEXT, mid TEXT); INSERT INTO get_places VALUES ('45.4642','9.19','502'), ('0','0','503');";
-            cmd.ExecuteNonQuery();
+            w.Exec("CREATE TABLE get_places (lat TEXT, lon TEXT, mid TEXT); INSERT INTO get_places VALUES ('45.4642','9.19','502'), ('0','0','503');");
         }
         using var s = CaseSession.Open(_c.Report);
         using var con = s.OpenDb();
@@ -682,6 +1047,80 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void An_attachment_whose_file_the_report_lacks_is_shown_with_its_recorded_values_and_counts_as_media()
+    {
+        var lava = Path.Combine(_c.Report, "_lava_data.lava");
+        File.WriteAllText(lava, File.ReadAllText(lava).Replace("\"account_id\": \"Account ID\"}",
+            "\"account_id\": \"Account ID\", \"kind\": \"Message Type\", \"lp\": \"Local Path To Media\", \"sz\": \"Media File Size\", \"act\": \"Action Data\", \"fp\": \"File Path\", \"at\": \"Attachment Type\"}"));
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("ALTER TABLE get_chat ADD COLUMN kind TEXT; ALTER TABLE get_chat ADD COLUMN lp TEXT; ALTER TABLE get_chat ADD COLUMN sz TEXT; ALTER TABLE get_chat ADD COLUMN act TEXT;" +
+                              "ALTER TABLE get_chat ADD COLUMN fp TEXT; ALTER TABLE get_chat ADD COLUMN at TEXT;" +
+                              "UPDATE get_chat SET kind = 'Text', sz = '0';" +
+                              "INSERT INTO get_chat VALUES (1714557700,'1','look','Received','+393331111111',NULL,'601','acc1','Picture','Media/IMG-1.jpg','2048',NULL,NULL,NULL);" +
+                              "INSERT INTO get_chat VALUES (1714557710,'1','￼','Received','+393331111111',NULL,'602','acc1','Picture','Media/IMG-2.jpg','N/A',NULL,NULL,NULL);" +
+                              "INSERT INTO get_chat VALUES (1714557720,'1','caption','Received','+393331111111',NULL,'603','acc1','9',NULL,NULL,'File: report.pdf (MIME: application/pdf)',NULL,NULL);" +
+                              "INSERT INTO get_chat VALUES (1714557730,'1','','Received','+393331111111',NULL,'604','acc1','9',NULL,NULL,'File: notes.txt',NULL,NULL);" +
+                              "INSERT INTO get_chat VALUES (1714557740,'1','','Received','+393331111111',NULL,'605','acc1','Picture',NULL,'-1',NULL,NULL,NULL);" +
+                              "INSERT INTO get_chat VALUES (1714557750,'1','hello','Received','+393331111111',NULL,'606','acc1','Text',NULL,NULL,NULL,'Dump\\data\\data\\com.example.chat\\databases\\chat.db',NULL);" +
+                              "INSERT INTO get_chat VALUES (1714557780,'1','','Received','+393331111111',NULL,'609','acc1','9',NULL,NULL,NULL,'Download/report.pdf','file');" +
+                              "INSERT INTO get_chat VALUES (1714557760,'1','','Received','+393331111111',NULL,'607','acc1','9',NULL,NULL,NULL,NULL,'location');" +
+                              "INSERT INTO get_chat VALUES (1714557770,'1','￼ ￼ ','Received','+393331111111',NULL,'608','acc1','Picture',NULL,NULL,NULL,NULL,NULL);");
+        }
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var ms = ConversationBuilder.Build(con, s, chat, 100).Conversations.SelectMany(c => c.Messages).ToDictionary(m => m.MessageId);
+
+        // beside its text: the path and size the record stores, with their columns, and that the file is not in the report
+        Assert.Equal("Local Path To Media: Media/IMG-1.jpg · Media File Size: 2048 · file not in the report", ms["601"].Attachment);
+        Assert.Equal("look", ms["601"].Text);
+        // iOS's U+FFFC is no text; "N/A" no size
+        Assert.Equal(("", "Local Path To Media: Media/IMG-2.jpg · file not in the report", ""), (ms["602"].Text, ms["602"].Attachment, ms["602"].Placeholder));
+        // a media descriptor is the attachment, beside a caption or alone: not text, and counted as media
+        Assert.Equal("File: report.pdf (MIME: application/pdf) · file not in the report", ms["603"].Attachment);
+        Assert.Equal(("", "File: notes.txt · file not in the report"), (ms["604"].Text, ms["604"].Attachment));
+        // the source file the row was read from (ChatGPT's File Path) and a type that is no file ("location") make no line;
+        // a File Path naming another file is the attachment, its type beside it
+        Assert.Equal(("hello", ""), (ms["606"].Text, ms["606"].Attachment));
+        Assert.Equal("", ms["607"].Attachment);
+        Assert.Equal("File Path: Download/report.pdf · Attachment Type: file · file not in the report", ms["609"].Attachment);
+        // U+FFFC with spaces is no text either
+        Assert.Equal(("", "Picture · no text in the report"), (ms["608"].Text, ms["608"].Placeholder));
+        // a type alone is no attachment: a text message has one too
+        Assert.Equal(("", "Picture · no text in the report"), (ms["605"].Attachment, ms["605"].Placeholder));
+        // a resolved file is the media, not an attachment line; a text message has none
+        Assert.Equal("", ms["502"].Attachment);
+        Assert.Equal("", ms["501"].Attachment);
+
+        var page = Path.Combine(_c.Root, "att.html");
+        ChatHtmlExporter.Write(page, s, chat, ConversationBuilder.Build(con, s, chat, 100).Conversations.Single(c => c.Key == "1"));
+        Assert.Contains("Local Path To Media: Media/IMG-1.jpg · Media File Size: 2048 · file not in the report", System.Net.WebUtility.HtmlDecode(File.ReadAllText(page)));
+    }
+
+    [Fact]
+    public void A_bubble_with_empty_text_shows_the_content_column()
+    {
+        // WhatsApp Android: LEXIS_WhatsApp's Content column describes what a textless message carried (contact card, poll…)
+        var lava = Path.Combine(_c.Report, "_lava_data.lava");
+        File.WriteAllText(lava, File.ReadAllText(lava).Replace("\"account_id\": \"Account ID\"}", "\"account_id\": \"Account ID\", \"ct\": \"Content\"}"));
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("ALTER TABLE get_chat ADD COLUMN ct TEXT;" +
+                   "INSERT INTO get_chat VALUES (1714557700,'1','','Received','+393331111111',NULL,'701','acc1','Contact card: Mario');" +
+                   "INSERT INTO get_chat VALUES (1714557710,'1','hi','Received','+393331111111',NULL,'702','acc1','Poll: lunch?');");
+        }
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var ms = ConversationBuilder.Build(con, s, chat, 100).Conversations.SelectMany(c => c.Messages).ToDictionary(m => m.MessageId);
+        Assert.Equal("Contact card: Mario", ms["701"].Text);
+        Assert.Equal("hi", ms["702"].Text);   // a message's own text comes first
+    }
+
+    [Fact]
     public void System_messages_are_marked_and_an_empty_record_is_not_an_empty_bubble()
     {
         var lava = Path.Combine(_c.Report, "_lava_data.lava");
@@ -689,13 +1128,11 @@ public class CoreTests : IDisposable
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = "ALTER TABLE get_chat ADD COLUMN kind TEXT; ALTER TABLE get_chat ADD COLUMN call TEXT; ALTER TABLE get_chat ADD COLUMN sysev TEXT; UPDATE get_chat SET kind = 'Text';" +
+            w.Exec("ALTER TABLE get_chat ADD COLUMN kind TEXT; ALTER TABLE get_chat ADD COLUMN call TEXT; ALTER TABLE get_chat ADD COLUMN sysev TEXT; UPDATE get_chat SET kind = 'Text';" +
                               "INSERT INTO get_chat VALUES (1714557700,'1',NULL,'Sent','+393332222222',NULL,'505','acc1','System Message',NULL,NULL);" +
                               "INSERT INTO get_chat VALUES (1714557710,'1','','Received','+393331111111',NULL,'506','acc1','Text','','');" +
                               "INSERT INTO get_chat VALUES (1714557720,'1','','Sent','+393332222222',NULL,'507','acc1','59','Outgoing voice call · Not answered (outcome 1) · 00:00:00','');" +
-                              "INSERT INTO get_chat VALUES (1714557730,'1','','Received','+393331111111',NULL,'508','acc1','10','','End-to-end encryption notice');";
-            cmd.ExecuteNonQuery();
+                              "INSERT INTO get_chat VALUES (1714557730,'1','','Received','+393331111111',NULL,'508','acc1','10','','End-to-end encryption notice');");
         }
         using var s = CaseSession.Open(_c.Report);
         using var con = s.OpenDb();
@@ -717,6 +1154,53 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void A_TikTok_message_with_no_text_shows_its_local_response_and_shared_content_named_by_column()
+    {
+        var lava = Path.Combine(_c.Report, "_lava_data.lava");
+        File.WriteAllText(lava, File.ReadAllText(lava).Replace("\"account_id\": \"Account ID\"}", "\"account_id\": \"Account ID\", \"lr\": \"Local Response\", \"cdn\": \"Content Display Name\", \"curl\": \"Content URL\"}"));
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("ALTER TABLE get_chat ADD COLUMN lr TEXT; ALTER TABLE get_chat ADD COLUMN cdn TEXT; ALTER TABLE get_chat ADD COLUMN curl TEXT;" +
+                   "INSERT INTO get_chat VALUES (86400,'1',NULL,'Received','user_a',NULL,'601','acc1','Tap the emoji to play {{key1}}',NULL,NULL);" +
+                   "INSERT INTO get_chat VALUES (86410,'1','','Received','user_a',NULL,'602','acc1',NULL,'A video','https://example.test/v/1');" +
+                   "INSERT INTO get_chat VALUES (86420,'1','hello','Sent','user_b',NULL,'603','acc1','tip','name','https://example.test/v/2');");
+        }
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var ms = ConversationBuilder.Build(con, s, chat, 100).Conversations.SelectMany(c => c.Messages).ToDictionary(m => m.MessageId);
+        Assert.Equal("Local Response: Tap the emoji to play {{key1}}", ms["601"].Text);
+        Assert.Equal("Content Display Name: A video · Content URL: https://example.test/v/1", ms["602"].Text);
+        Assert.Equal("hello", ms["603"].Text);   // a message's own text comes first
+    }
+
+    [Fact]
+    public void A_textless_call_reads_its_kind_and_named_call_fields_and_no_value_flags_are_left_out()
+    {
+        var lava = Path.Combine(_c.Report, "_lava_data.lava");
+        File.WriteAllText(lava, File.ReadAllText(lava).Replace("\"account_id\": \"Account ID\"}", "\"account_id\": \"Account ID\", \"ct\": \"Chat Type\", \"mt\": \"Message Type\", \"dur\": \"Call Duration (seconds)\", \"vo\": \"View Once\", \"att\": \"Attachment(s)\"}"));
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("ALTER TABLE get_chat ADD COLUMN ct TEXT; ALTER TABLE get_chat ADD COLUMN mt TEXT; ALTER TABLE get_chat ADD COLUMN dur TEXT; ALTER TABLE get_chat ADD COLUMN vo TEXT; ALTER TABLE get_chat ADD COLUMN att TEXT;" +
+                   "INSERT INTO get_chat VALUES (86400,'1',NULL,'Received','user_a',NULL,'701','acc1','One-on-one','Call','95','No',NULL);" +
+                   "INSERT INTO get_chat VALUES (86410,'1',NULL,'Received','user_a',NULL,'702','acc1',NULL,NULL,'0','No',NULL);" +
+                   "INSERT INTO get_chat VALUES (86420,'1',NULL,'Sent','user_b',NULL,'703','acc1',NULL,'Message',NULL,NULL,'IMG_1.jpg (https://cdn.example.test/a/IMG_1.jpg)');");
+        }
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var ms = ConversationBuilder.Build(con, s, chat, 100).Conversations.SelectMany(c => c.Messages).ToDictionary(m => m.MessageId);
+        Assert.Equal("Call · Call Duration (seconds): 95", ms["701"].Text);   // the message's type, not the chat's
+        Assert.Equal("Call", ms["701"].Kind);
+        Assert.Equal("", ms["702"].Text);                       // a zero duration and a "No" flag say nothing
+        Assert.Equal("No text in the report", ms["702"].Placeholder);
+        Assert.Contains("file not in the report", ms["703"].Attachment);   // Discord's Attachment(s) names the file
+        Assert.Equal("", ms["703"].Placeholder);
+    }
+
+    [Fact]
     public void A_whatsapp_row_without_text_shows_its_content_in_the_bubble()
     {
         var lava = Path.Combine(_c.Report, "_lava_data.lava");
@@ -724,10 +1208,8 @@ public class CoreTests : IDisposable
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = "ALTER TABLE get_chat ADD COLUMN kind TEXT; ALTER TABLE get_chat ADD COLUMN content TEXT;" +
-                              "INSERT INTO get_chat VALUES (1714557700,'1','','Received','+393331111111',NULL,'509','acc1','Deleted For Everyone','Deleted for everyone at 2023-11-14 22:13:20 UTC');";
-            cmd.ExecuteNonQuery();
+            w.Exec("ALTER TABLE get_chat ADD COLUMN kind TEXT; ALTER TABLE get_chat ADD COLUMN content TEXT;" +
+                              "INSERT INTO get_chat VALUES (1714557700,'1','','Received','+393331111111',NULL,'509','acc1','Deleted For Everyone','Deleted for everyone at 2023-11-14 22:13:20 UTC');");
         }
         using var s = CaseSession.Open(_c.Report);
         using var con = s.OpenDb();
@@ -740,6 +1222,30 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void Whatsapp_quote_and_reactions_are_in_the_bubble_and_the_report()
+    {
+        var lava = Path.Combine(_c.Report, "_lava_data.lava");
+        File.WriteAllText(lava, File.ReadAllText(lava).Replace("\"account_id\": \"Account ID\"}",
+            "\"account_id\": \"Account ID\", \"quoted_sender\": \"Quoted Sender\", \"quoted_message\": \"Quoted Message\", \"reactions\": \"Reactions\"}"));
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("ALTER TABLE get_chat ADD COLUMN quoted_sender TEXT; ALTER TABLE get_chat ADD COLUMN quoted_message TEXT; ALTER TABLE get_chat ADD COLUMN reactions TEXT;" +
+                   "INSERT INTO get_chat VALUES (1714557700,'1','Sure','Received','+393331111111',NULL,'509','acc1','Self','Lunch?','👍 Self; ❤ +393331111111');");
+        }
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var one = ConversationBuilder.Build(con, s, chat, 100).Conversations.Single(c => c.Key == "1");
+        var m = one.Messages.Single(x => x.MessageId == "509");
+        Assert.Equal(("Self: Lunch?", "👍 Self; ❤ +393331111111"), (m.QuoteText, m.Reactions));
+        Assert.DoesNotContain("Reactions", m.Extra);
+        var page = Path.Combine(_c.Root, "reactions.html");
+        ChatHtmlExporter.Write(page, s, chat, one);
+        Assert.Contains("Reactions: " + System.Net.WebUtility.HtmlEncode("👍 Self; ❤ +393331111111"), File.ReadAllText(page));
+    }
+
+    [Fact]
     public void Chat_report_links_replies_marks_records_and_carries_tags_only_when_asked()
     {
         var lava = Path.Combine(_c.Report, "_lava_data.lava");
@@ -747,9 +1253,7 @@ public class CoreTests : IDisposable
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = "ALTER TABLE get_chat ADD COLUMN reply TEXT; UPDATE get_chat SET reply = '501' WHERE msg_id = '502'; UPDATE get_chat SET reply = '999' WHERE msg_id = '503';";
-            cmd.ExecuteNonQuery();
+            w.Exec("ALTER TABLE get_chat ADD COLUMN reply TEXT; UPDATE get_chat SET reply = '501' WHERE msg_id = '502'; UPDATE get_chat SET reply = '999' WHERE msg_id = '503';");
         }
         using var s = CaseSession.Open(_c.Report);
         using var con = s.OpenDb();
@@ -785,6 +1289,183 @@ public class CoreTests : IDisposable
     }
 
     [Fact]
+    public void The_newest_transcription_of_an_audio_goes_into_the_chat_page_and_the_portable_case()
+    {
+        string zip = Path.Combine(_c.Root, "heard.zip");
+        var p = new AiProvider("p", AiKind.OpenAi, "http://localhost:1");
+        var key = AiText.Key("media", "ref1");
+        using (var s = CaseSession.Open(_c.Report))
+        {
+            var store = AiStore.For(s);
+            store.Save(p, "whisper-old", "Transcription", "Speech to text", "a.jpg " + key, "old words", [key], [], 0);
+            var newest = store.Save(p, "whisper", "Transcription", "Speech to text", "a.jpg " + key, "new wrods", [key], [], 0);
+            store.Revise(newest.Id, AiStore.Edit, "new words");
+            var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+            ConversationItem one;
+            using (var con = s.OpenDb()) one = ConversationBuilder.Build(con, s, chat, 100).Conversations.Single(c => c.Key == "1");
+            var page = Path.Combine(_c.Root, "heard.html");
+            ChatHtmlExporter.Write(page, s, chat, one);
+            var html = File.ReadAllText(page);
+            // in the facts beside the audio (Task 140)
+            Assert.Contains("<td>Transcription</td><td>new words\n(AI transcription &#183; whisper, corrected by the examiner)</td>", html);
+            Assert.DoesNotContain("old words", html);
+            Assert.Contains("Included (1 audio)", html);
+            PortableCase.Build(s, zip, new PortableSelection(Tables: new HashSet<string> { "get_chat" }), null);
+        }
+        using var pc = CaseSession.Open(zip);
+        Assert.True(pc.Package!.Intact);
+        var (r, text, edited) = AiStore.For(pc).Transcripts()[key];
+        Assert.Equal(("whisper", "new words", true), (r.Model, text, edited));
+        Assert.Single(AiStore.For(pc).Results("Transcription")); // only the newest travels
+    }
+
+    [Fact]
+    public void An_ai_result_exports_with_numbered_citations_and_its_sources()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        var store = AiStore.For(s);
+        var p = new AiProvider("p", AiKind.OpenAi, "http://localhost:1");
+        store.Save(AiProvider.Manual, "examiner", "Translation", AiText.ManualPrompt("Italian"), "s", AiText.OneTranslation("[get_chat#1]", "ciao"), ["[get_chat#1]"], [], 0);
+        var r = store.Save(p, "m", "Summary", "Summarise", "2 records", "A [get_chat#2] and [get_chat#1, get_chat#2].\nX [get_chat#99] \u0001",
+                           ["[get_chat#1]", "[get_chat#2]"], ["[get_chat#99]"], 0);
+
+        var x = AiResultExporter.Build(s, r);
+        Assert.Equal("A [2] and [1, 2].\nX [3] \u0001", x.Body); // numbered in the order of the cited list, then the unverifiable
+        Assert.Equal([1, 2, 3], x.Sources.Select(v => v.Number));
+        Assert.Equal([true, true, false], x.Sources.Select(v => v.Verifiable));
+        Assert.Contains(("Translation", "ciao (Italian · translation by the examiner)"), x.Sources[0].Fields);
+        Assert.Contains(("Note", AiResultExporter.Caveat), x.Header);
+
+        var html = Path.Combine(_c.Root, "r.html");
+        AiResultExporter.WriteHtml(html, s, x);
+        var page = File.ReadAllText(html);
+        Assert.Contains("Cited but not among the records sent: not verifiable", page);
+        Assert.DoesNotContain("<script", page);
+
+        var docx = Path.Combine(_c.Root, "r.docx");
+        AiResultExporter.WriteDocx(docx, x);
+        using var zip = System.IO.Compression.ZipFile.OpenRead(docx);
+        using var st = zip.GetEntry("word/document.xml")!.Open();
+        var doc = System.Xml.Linq.XDocument.Load(st); // well-formed: the control byte from device data is left out
+        Assert.Contains("A [2] and [1, 2].", doc.ToString());
+        Assert.Contains(AiResultExporter.Caveat, doc.ToString());
+    }
+
+    [Fact]
+    public void Task140_every_html_export_writes_beside_each_preview_what_lexis_shows_of_the_file()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        s.Tags.SetFiles(["/data/a.jpg"], "Relevant");
+        AiStore.For(s).Save(new AiProvider("p", AiKind.OpenAi, "http://localhost:1"), "m", "Explanation", "Explain", "1 file",
+                            "[media#ref1] a.jpg: a red car", ["[media#ref1]"], [], 0);
+        var sha = Sha(Path.Combine(_c.Report, "media", "aaa.jpg")).ToLowerInvariant();
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var one = ConversationBuilder.Build(con, s, chat, 100).Conversations.First(c => c.Messages.Any(m => m.Media.Any(md => md.RefId == "ref1")));
+        var chatPage = Path.Combine(_c.Root, "facts-chat.html");
+        ChatHtmlExporter.Write(chatPage, s, chat, one);
+
+        // the artifact's own HTML export: its media column with the same facts
+        var cols = ArtifactQuery.ExistingColumns(con, chat);
+        Assert.Contains(cols, c => c.IsMedia);
+        var tablePage = Path.Combine(_c.Root, "facts-table.html");
+        HtmlReportExporter.Write(tablePage, s, [new ExportSection(chat.Name, cols, ArtifactQuery.All(con, chat), Artifact: chat)], "r");
+
+        foreach (var page in new[] { chatPage, tablePage }.Select(File.ReadAllText))
+        {
+            Assert.Contains("<table class=\"facts\">", page);
+            Assert.Contains(sha, page);                                  // the copy's hash, checked against the file read
+            Assert.Contains("Source on the device", page);
+            Assert.Matches("<td>(Sent|Received)</td><td>Chat Messages, record", page); // the message that sent or received it
+            Assert.Contains("Relevant", page);                           // its tag
+            Assert.Contains("AI: Explanation", page);                    // the AI analysis citing it
+        }
+    }
+
+    [Fact]
+    public void Files_export_with_verified_copies_a_card_each_sums_a_csv_and_a_checked_zip()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        s.Tags.SetFiles(["/data/a.jpg"], "Relevant");
+        AiStore.For(s).Save(new AiProvider("p", AiKind.OpenAi, "http://localhost:1"), "m", "Explanation", "Explain", "1 file",
+                            "[media#ref1] a.jpg: a red car", ["[media#ref1]"], [], 0);
+        List<MediaRef> media;
+        using (var con = s.OpenDb()) media = [.. new MediaResolver(s).All(con).Where(m => m.RefId is "ref1" or "ref_evil").OrderBy(m => m.RefId, StringComparer.Ordinal)];
+
+        var dir = Path.Combine(_c.Root, "export");
+        var r = FileExport.Write(dir, s, media, new FileExportOptions(Zip: true));
+
+        Assert.Equal(1, r.Copied);
+        Assert.Single(r.Missing); // the media whose path leaves the case is not copied, and said so
+        var copy = Path.Combine(dir, "files", "00001_a.jpg");
+        Assert.Equal(File.ReadAllBytes(Path.Combine(_c.Report, "media", "aaa.jpg")), File.ReadAllBytes(copy));
+        var sums = File.ReadAllText(Path.Combine(dir, "SHA256SUMS"));
+        Assert.Contains($"{Sha(copy).ToLowerInvariant()}  files/00001_a.jpg\n", sums);
+        Assert.Contains("  index.html\n", sums);
+        Assert.Contains("  items.csv\n", sums);
+        var page = File.ReadAllText(Path.Combine(dir, "index.html"));
+        Assert.Contains("Chat Messages, record", page); // the messages that carry it
+        Assert.Contains("Relevant", page);
+        Assert.Contains("AI: Explanation", page);
+        Assert.Contains("red car", page);
+        Assert.Contains("NOT EXPORTED", page);
+        Assert.Equal(3, File.ReadAllLines(Path.Combine(dir, "items.csv")).Length);
+        Assert.Equal(Sha(r.Zip!).ToLowerInvariant(), r.ZipSha256);
+        using (var z = System.IO.Compression.ZipFile.OpenRead(r.Zip!)) Assert.Contains(z.Entries, e => e.FullName == "export/files/00001_a.jpg");
+
+        Assert.Throws<IOException>(() => FileExport.Write(dir, s, media, new FileExportOptions())); // never over an earlier export
+
+        var tagged = FileExport.OfPaths(s, ["data/a.jpg", "nowhere/z.jpg"]); // tagged paths: the case's media, else not in the case
+        Assert.Equal("ref1", tagged[0].RefId);
+        Assert.False(tagged[1].Exists);
+    }
+
+    [Fact]
+    public void Reports_carry_each_records_newest_translation_under_it_when_asked_and_say_so()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        using var con = s.OpenDb();
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var store = AiStore.For(s);
+        var ai = store.Save(new AiProvider("p", AiKind.OpenAi, "http://localhost:1"), "m", "Translation", AiText.PromptOf(AiText.Translate("Italian", "")),
+                            "s", "[get_chat#1]: ciao tradotto\n[get_chat#2]: altro", ["[get_chat#1]", "[get_chat#2]"], [], 0);
+        store.Save(AiProvider.Manual, "examiner", "Translation", AiText.ManualPrompt("Italian", ai.Id), "s",
+                   AiText.OneTranslation("[get_chat#2]", "mio testo"), ["[get_chat#2]"], [], 0);
+
+        var tr = ExportTranslation.For(s, "get_chat");
+        Assert.Equal(new ExportTranslation("ciao tradotto", "Italian · AI translation · m"), tr[1]);
+        Assert.Equal(new ExportTranslation("mio testo", "Italian · translation by the examiner"), tr[2]);
+
+        var one = ConversationBuilder.Build(con, s, chat, 100).Conversations.Single(c => c.Key == "1");
+        string Page(bool? t)
+        {
+            var p = Path.Combine(_c.Root, $"t{Guid.NewGuid():N}.html");
+            ChatHtmlExporter.Write(p, s, chat, one, null, new ChatExportOptions(Translations: t));
+            return File.ReadAllText(p);
+        }
+        var with = Page(true);
+        Assert.Contains("ciao tradotto<div class=\"by\">Italian &#183; AI translation &#183; m</div>", with);
+        Assert.Contains("translated messages): under each message", with);
+        var without = Page(false);
+        Assert.DoesNotContain("ciao tradotto", without);
+        Assert.Contains("Translations", without);
+        Assert.DoesNotContain("<td>Translations</td>", Page(null)); // none to include: the page says nothing about them
+
+        var cols = ArtifactQuery.ExistingColumns(con, chat);
+        var csv = Path.Combine(_c.Root, "t.csv");
+        CsvExporter.Write(csv, new ExportSection(chat.Name, cols, ArtifactQuery.All(con, chat), Artifact: chat, Translations: tr));
+        var lines = File.ReadAllLines(csv);
+        Assert.EndsWith(",Translation,Translated by", lines[0]);
+        Assert.EndsWith(",ciao tradotto,Italian · AI translation · m", lines[1]);
+
+        var html = Path.Combine(_c.Root, "t.html");
+        HtmlReportExporter.Write(html, s, [new ExportSection(chat.Name, cols, ArtifactQuery.All(con, chat), Artifact: chat, Translations: tr)], "r", true);
+        var page = File.ReadAllText(html);
+        Assert.Contains("<td>Translations</td><td>Included", page);
+        Assert.Contains($"<tr class=\"tr\"><td colspan=\"{cols.Count}\">mio testo<span class=\"by\">Italian &#183; translation by the examiner</span></td></tr>", page);
+    }
+
+    [Fact]
     public void Chat_export_writes_one_page_per_chat_with_participants_and_evidence_source()
     {
         using var s = CaseSession.Open(_c.Report);
@@ -802,7 +1483,7 @@ public class CoreTests : IDisposable
         Assert.Contains("class=\"msg out\"", one);
         Assert.Contains("class=\"msg in\"", one);
         Assert.Contains("Device user (sent messages)", one);
-        Assert.Contains("Matched: +393331111111 = Phone Number &quot;333 111 1111&quot; (phone digits, prefix ignored) in Contacts", one);
+        Assert.Contains("Matched: +393331111111 = Phone Number &quot;333 111 1111&quot; (national number, one international match) in Contacts", one);
         Assert.Contains("Anna Example", one);
         Assert.Contains("Source on the device: /data/b.png", one);    // contact picture, with its path on the phone
         Assert.Contains("2024-05-01 10:00:00", one);                    // first message in the header
@@ -835,6 +1516,7 @@ public class CoreTests : IDisposable
         Assert.Null(dirx.Find("+393333333333"));                        // two records hold it: ambiguous
         Assert.NotNull(dirx.Find("+393331111111"));
         Assert.Equal("_CON", ChatHtmlExporter.FileName("CON"));
+        Assert.Equal("_NUL", ChatHtmlExporter.FileName("NUL" + new string(' ', 77) + "x")); // reserved only once cut to 80
         Assert.DoesNotContain(ChatHtmlExporter.FileName(new string('a', 79) + "😀"), char.IsSurrogate);
 
         var rows = Path.Combine(_c.Root, "rows.html");
@@ -852,13 +1534,29 @@ public class CoreTests : IDisposable
         ColumnInfo C(string d) => new(d.ToLowerInvariant(), d, "text");
         Assert.Null(ConversationBuilder.RecoveredReader([C("Message"), C("Account ID")]));
         var rec = ConversationBuilder.RecoveredReader([C("Message"), C("Recovered")])!;
-        Assert.Equal("Deleted: recovered from backup x.crypt15", rec(["hi", "Deleted: recovered from backup x.crypt15"]));
+        Assert.Equal("Deleted · recovered from backup: Deleted: recovered from backup x.crypt15", rec(["hi", "Deleted: recovered from backup x.crypt15"]));
         Assert.Equal("", rec(["hi", null]));
         Assert.Equal("", rec(["hi", "No"]));
         var act = ConversationBuilder.RecoveredReader([C("Message"), C("Backup"), C("In Active Database")])!;
-        Assert.Equal("Not in the active database", act(["hi", "WhatsApp: x", "No"]));
+        Assert.Equal("Not in the active database (as recorded)", act(["hi", "WhatsApp: x", "No"])); // never "Deleted"
         Assert.Equal("", act(["hi", "WhatsApp: x", "Yes"]));
-        Assert.Equal("/data/x.db", ConversationBuilder.RecoveredReader([C("Recovered From")])!(["/data/x.db"]));
+        Assert.Equal("Recovered: /data/x.db", ConversationBuilder.RecoveredReader([C("Recovered From")])!(["/data/x.db"]));
+        // LEAPP Record Origin: Live is no mark, the others carry their method and location; LEXIS's Recovered comes first
+        var origin = ConversationBuilder.RecoveredReader([C("Message"), C("Record Origin"), C("Recovery Method"), C("Recovery Location")])!;
+        Assert.Equal("", origin(["hi", "Live", "", ""]));
+        Assert.Equal("Recovered · WAL committed states · states 2-5", origin(["hi", "Recovered", "WAL committed states", "states 2-5"]));
+        Assert.Equal("", origin(["hi", "Earlier version", null, ""])); // an edit, not a recovered record (spec 2026-11-03)
+        var both = ConversationBuilder.RecoveredReader([C("Message"), C("Record Origin"), C("Recovered")])!;
+        Assert.Equal("Deleted: carved", both(["hi", "Recovered", "Deleted: carved"]));
+        Assert.Equal("Recovered", both(["hi", "Recovered", ""]));
+    }
+
+    [Fact]
+    public void Coordinates_kept_as_stored_in_an_unsourced_scale_are_not_plotted()
+    {
+        // ALEAPP's Google Maps destination history: integers whose scale LEAPP does not source; no guessed division
+        Assert.Null(GeoExtractor.Coord(45123456L, -9500000L));
+        Assert.Equal((45.5, 9.25), GeoExtractor.Coord("45.5", 9.25)!.Value);
     }
 
     [Fact]
@@ -868,6 +1566,8 @@ public class CoreTests : IDisposable
         Assert.Equal("SIM", ConversationBuilder.AccountOf(Art("Body", "SIM Name", "SIM", "SIM ICCID"))!.Display);
         Assert.Equal("Destination Caller ID", ConversationBuilder.AccountOf(Art("Message", "Account", "Destination Caller ID"))!.Display);
         Assert.Null(ConversationBuilder.AccountOf(Art("Body", "SIM Slot", "SIM ICCID")));
+        // Telegram Android: files/account1..3 read as Account Slot (spec 2026-11-09 multi-account §A)
+        Assert.Equal("Account Slot", ConversationBuilder.AccountOf(Art("Message", "User ID", "Account Slot"))!.Display);
         Assert.Equal("Carrier A (+391110000001)", new ConversationItem { Key = "1", Label = "x", Account = "+391110000001", AccountName = "Carrier A" }.AccountDisplay);
         Assert.Equal("+391110000001", new ConversationItem { Key = "1", Label = "x", Account = "+391110000001" }.AccountDisplay);
     }
@@ -1014,11 +1714,9 @@ public class CoreTests : IDisposable
         using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(backup, "Manifest.db")};Pooling=False"))
         {
             con.Open();
-            using var cmd = con.CreateCommand();
-            cmd.CommandText = "CREATE TABLE Files(fileID TEXT PRIMARY KEY, domain TEXT, relativePath TEXT, flags INTEGER, file BLOB);" +
+            con.Exec("CREATE TABLE Files(fileID TEXT PRIMARY KEY, domain TEXT, relativePath TEXT, flags INTEGER, file BLOB);" +
                               $"INSERT INTO Files VALUES('{id}','HomeDomain','Library/SMS/sms.db',1,NULL),('ab','HomeDomain','Library/SMS',2,NULL)," +
-                              "('../../evil','HomeDomain','x.db',1,NULL);";
-            cmd.ExecuteNonQuery();
+                              "('../../evil','HomeDomain','x.db',1,NULL);");
         }
         using (var b = ExtractionFiles.Open(backup)!)
         {
@@ -1072,7 +1770,9 @@ public class CoreTests : IDisposable
         Assert.Equal([deep.Path], RawFiles.Search(x, [deep.Path, "sdcard/outer.zip!/a.txt"], "INNER").Select(h => h.Path));
         Assert.Equal(("sdcard/data.json.gz!/data.json", 7L), Assert.Single(x.ArchiveFiles("sdcard/data.json.gz")));
         Assert.Equal("{\"a\":1}", x.Read("sdcard/data.json.gz!/data.json", s => new StreamReader(s).ReadToEnd()));
-        Assert.EndsWith("note.txt", x.CopyOut(deep.Path));
+        var note = x.CopyOut(deep.Path)!;
+        Assert.EndsWith("note.txt", note);
+        Assert.True(TempWork.DeleteTree(Path.GetDirectoryName(Path.GetDirectoryName(note))!)); // this input's copies, archives included
         Assert.Equal(RawFiles.Structured, RawFiles.Category("sdcard/data.json", "Text"));
         Assert.Equal(RawFiles.Databases, RawFiles.Category("data/com.x/databases/msgstore", "SQLite database"));
         Assert.Equal(RawFiles.Pictures, RawFiles.Category("cache/0a1b2c", "JPEG image"));
@@ -1230,6 +1930,27 @@ public class CoreTests : IDisposable
         Assert.StartsWith("Portable case ALTERED: 3 problem(s)", check.Describe());
     }
 
+    [Fact]
+    public void A_portable_case_exported_again_from_its_zip_still_carries_its_media()
+    {
+        string first = Path.Combine(_c.Root, "first.zip"), again = Path.Combine(_c.Root, "again.zip");
+        using (var s = CaseSession.Open(_c.Report)) PortableCase.Build(s, first, new PortableSelection(), null);
+        using (var pc = CaseSession.Open(first))
+        {
+            Assert.False(Directory.Exists(Path.Combine(pc.RootDir, "media")));   // the media stay in the zip
+            PortableCase.Build(pc, again, new PortableSelection(), null);
+        }
+        static List<string> Media(string zip)
+        {
+            using var z = System.IO.Compression.ZipFile.OpenRead(zip);
+            return z.Entries.Where(e => e.FullName.StartsWith("Case/media/", StringComparison.Ordinal))
+                .Select(e => e.FullName).Order().ToList();
+        }
+        Assert.NotEmpty(Media(first));
+        Assert.Equal(Media(first), Media(again));
+        Assert.True(PortableCase.Check(again)!.Intact);
+    }
+
     /// <summary>Replaces (or adds) one entry of a zip, as someone altering a package would.</summary>
     static void Rewrite(string zip, string entry, string content)
     {
@@ -1324,6 +2045,37 @@ public class CoreTests : IDisposable
         Assert.Throws<IOException>(() => second.ReadAllBytes());
     }
 
+    [Fact] // reported and fixed in Alessio Ferrara's fork (github.com/Medvjed80/LEXIS)
+    public void Portable_case_copies_media_references_declared_with_their_foreign_key_as_lava_writes_them()
+    {
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            con.Open();
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = "SELECT sql FROM sqlite_master WHERE name='_lava_media_info'";
+            var view = (string)cmd.ExecuteScalar()!; // a rename would point the view at the old table
+            cmd.CommandText = """
+                DROP VIEW _lava_media_info;
+                ALTER TABLE _lava_media_references RENAME TO old_refs;
+                CREATE TABLE _lava_media_references (id TEXT PRIMARY KEY, media_item_id TEXT, module_name TEXT, artifact_name TEXT,
+                  name TEXT, FOREIGN KEY (media_item_id) REFERENCES _lava_media_items(id));
+                INSERT INTO _lava_media_references SELECT * FROM old_refs;
+                DROP TABLE old_refs;
+                """ + view;
+            cmd.ExecuteNonQuery();
+        }
+        string zip = Path.Combine(_c.Root, "fk.zip");
+        using (var s = CaseSession.Open(_c.Report))
+        {
+            s.Tags.Set("get_chat", 3, "Evidence");
+            PortableCase.Build(s, zip, new PortableSelection(TaggedOnly: true), null);
+        }
+        using var pc = CaseSession.Open(zip);
+        using var db = pc.OpenDb();
+        var row = ArtifactQuery.Query(db, pc.Manifest.Artifacts.Single(), new PageRequest()).Rows.Single();
+        Assert.Equal(2, new MediaResolver(pc).Resolve(db, row.Values[5]).Count);
+    }
+
     [Fact]
     public void Portable_case_keeps_only_the_chosen_artifacts_with_all_their_records()
     {
@@ -1406,10 +2158,13 @@ public class CoreTests : IDisposable
         }
         var zip = Path.Combine(_c.Root, "tagged-pc.zip");
         var sel = new PortableSelection(new HashSet<string> { "get_chat" }, Media: false, TaggedFiles: true);
+        ExtractionFiles.FileTimes? photoTimes, archiveTimes;
         using (var s = CaseSession.Open(_c.Report))
             try
             {
                 s.LocateExtraction(extraction);
+                (photoTimes, archiveTimes) = (s.Extraction!.Times(photo), s.Extraction.Times(archive));
+                Assert.NotNull(photoTimes);
                 s.Tags.SetFiles(["/" + photo, archive + ExtractionFiles.Inside + "in.txt"], "Evidence"); // keyed alike whatever the slashes
                 Assert.Equal("Evidence", s.Tags.FileTags()[photo]);
                 var files = PortableCase.FileSystemFiles(s, sel).Select(f => f.Rel).ToList();
@@ -1419,6 +2174,11 @@ public class CoreTests : IDisposable
             finally { s.LocateExtraction(null); s.Tags.SetFiles([photo, archive + ExtractionFiles.Inside + "in.txt"], null); }
 
         using var pc = CaseSession.Open(zip);
+        // the times of the files it carries travel with it: its zip holds only the time it was written
+        Assert.Equal((photoTimes, ""), ExtractionFiles.TimesOf(pc, photo));
+        Assert.Equal(photoTimes, ExtractionFiles.TimesOf(pc, "/" + photo).Times);
+        Assert.Equal(archiveTimes, ExtractionFiles.TimesOf(pc, archive).Times);
+        Assert.Null(ExtractionFiles.TimesOf(pc, "Dump/none.txt").Times);
         Assert.True(pc.Manifest.PortableFileSystem);
         Assert.Equal("jpeg bytes", pc.Extraction!.Read(photo, st => new StreamReader(st).ReadToEnd()));
         Assert.False(pc.Extraction.Contains("Dump/data/data/com.example.chat/databases/chat.db"));
@@ -1462,16 +2222,28 @@ public class CoreTests : IDisposable
         var copy = x.CopyOut("Dump/data/media/0/DCIM/Camera/unique.heic")!;
         Assert.Equal("Dump/data/media/0/DCIM/Camera/unique.heic", File.ReadAllText(copy));
         Assert.True(File.GetAttributes(copy).HasFlag(FileAttributes.ReadOnly));
+        Assert.StartsWith(ExtractionFiles.CopyRoot + Path.DirectorySeparatorChar, copy); // this LEXIS's own folder
         File.SetAttributes(copy, FileAttributes.Normal);
-        Directory.Delete(Path.GetDirectoryName(copy)!, true);
+        File.WriteAllText(copy, "changed"); // a copy that lost its mark (left writable, then saved over) is not handed out
+        Assert.Equal(copy, x.CopyOut("Dump/data/media/0/DCIM/Camera/unique.heic"));
+        Assert.Equal("Dump/data/media/0/DCIM/Camera/unique.heic", File.ReadAllText(copy));
+        Assert.True(File.GetAttributes(copy).HasFlag(FileAttributes.ReadOnly));
+        Assert.True(TempWork.DeleteTree(Path.GetDirectoryName(Path.GetDirectoryName(copy))!));
+        x.Dispose(); // the case closed while a background job still asks for copies: none is made again
+        Assert.Null(x.CopyOut("Dump/data/media/0/DCIM/Camera/unique.heic"));
+        Assert.False(Directory.Exists(x.CopyDir));
     }
 
     [Fact]
     public void Ileapp_checkout_is_found_beside_aleapp_and_takes_itunes_backups()
     {
         var root = Path.Combine(_c.Root, "repo");
-        Directory.CreateDirectory(Path.Combine(root, "ILEAPP"));
+        Directory.CreateDirectory(Path.Combine(root, "ILEAPP", ".venv", "Scripts"));
         File.WriteAllText(Path.Combine(root, "ILEAPP", "ileapp.py"), "");
+        Assert.False(AleappInstall.Detect(Path.Combine(root, "ILEAPP"), "ileapp").IsSource); // not a LEXIS source tree
+        File.WriteAllText(Path.Combine(root, "AleappReader.slnx"), "");
+        Assert.False(AleappInstall.Detect(Path.Combine(root, "ILEAPP"), "ileapp").IsSource); // no .venv: never the python of PATH
+        File.WriteAllText(Path.Combine(root, "ILEAPP", ".venv", "Scripts", "python.exe"), "");
         var ios = AleappInstall.Detect(Path.Combine(root, "ILEAPP"), "ileapp");
         Assert.True(ios.IsSource);
         Assert.Equal("iLEAPP", ios.Name);
@@ -1479,6 +2251,8 @@ public class CoreTests : IDisposable
         Assert.Contains("itunes", ExtractionRunner.InputTypes("ileapp"));
         Assert.DoesNotContain("itunes", ExtractionRunner.InputTypes("aleapp"));
         Assert.Contains("ab", ExtractionRunner.InputTypes("aleapp"));
+        Assert.Contains("ram", ExtractionRunner.InputTypes("aleapp"));   // a phone RAM dump, read by ALEAPP's RAM artifacts
+        Assert.DoesNotContain("ram", ExtractionRunner.InputTypes("ileapp"));
         Assert.DoesNotContain("ab", ExtractionRunner.InputTypes("ileapp"));
     }
 
@@ -1561,14 +2335,12 @@ public class RunProgressTests
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = """
+            w.Exec("""
                 CREATE TABLE accts (account_type TEXT, account_name TEXT, password TEXT);
                 INSERT INTO accts VALUES ('com.google', 'a@example.com', 'p1'), ('com.google', 'A@example.com', 'p1'), ('com.whatsapp', '+10000000000', NULL), ('com.google', '', NULL);
                 CREATE TABLE prof (full_name TEXT, email TEXT, phone TEXT);
                 INSERT INTO prof VALUES ('Ann Example', 'a@example.com', NULL), ('', '', '+20000000000');
-                """;
-            cmd.ExecuteNonQuery();
+                """);
         }
         ArtifactInfo Art(string name, string table, params string[] cols) => new()
         {
@@ -1592,8 +2364,7 @@ public class RunProgressTests
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = """
+            w.Exec("""
                 CREATE TABLE accts (account_type TEXT, account_name TEXT, password TEXT);
                 INSERT INTO accts VALUES ('com.google', 'a@example.com', 'p1'), ('com.example.app', 'user42', 'p2');
                 CREATE TABLE chrome (email TEXT, full_name TEXT, gaia_id TEXT, picture_url TEXT, source_file TEXT);
@@ -1605,8 +2376,7 @@ public class RunProgressTests
                 INSERT INTO pkgs VALUES ('com.whatsapp', 'com.android.vending'), ('com.whatsapp.w4b', 'com.example.store');
                 CREATE TABLE wechat (field_id_as_stored TEXT, value TEXT, account_uin TEXT);
                 INSERT INTO wechat VALUES ('2', 'wxid_a', '123'), ('4', 'Nick', '123');
-                """;
-            cmd.ExecuteNonQuery();
+                """);
         }
         static string Md5(string s) => Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(s)));
         var folder = $"Dump/data/data/com.tencent.mm/MicroMsg/{Md5("mm123")}";
@@ -1618,7 +2388,7 @@ public class RunProgressTests
         using var con = CaseSession.OpenReadOnly(db);
         var cards = AccountsOverview.Build(con, [
             Art("Accounts_ce", "accts", "Dump/data/system_ce/0/accounts_ce.db", "account_type", "account_name", "password"),
-            Art("Chrome Preferences - Accounts", "chrome", null, "email", "full_name", "gaia_id", "picture_url", "source_file"),
+            Art("Chrome Accounts", "chrome", null, "email", "full_name", "gaia_id", "picture_url", "source_file"),
             Art("WhatsApp - User Profile", "wa", null, "package", "name", "registration_screen_country_code", "registration_screen_phone_number", "source_files"),
             Art("package_info", "pkgs", null, "name", "installer"),
             Art("WeChat - Account", "wechat", $"{folder}/EnMicroMsg.db", "field_id_as_stored", "value", "account_uin")]);
@@ -1628,7 +2398,7 @@ public class RunProgressTests
         string Of(AccountCard card, string label) => card.Values.Single(v => v.Label == label).Value;
         Assert.Equal("a@example.com", Of(g, "E-mail"));
         Assert.Contains("Accounts_ce · Account Name", g.Values.Single(v => v.Label == "E-mail").Source);
-        Assert.Contains("Chrome Preferences - Accounts · Email", g.Values.Single(v => v.Label == "E-mail").Source);
+        Assert.Contains("Chrome Accounts · Email", g.Values.Single(v => v.Label == "E-mail").Source);
         Assert.Equal(("Ann Example", "111", "https://example.com/p.jpg"), (Of(g, "Full name"), Of(g, "UID"), Of(g, "Picture URL")));
         Assert.Empty(g.Pictures); // a picture held online is a value, never fetched
         Assert.DoesNotContain(g.Values, v => v.Label == "Installation source");
@@ -1648,6 +2418,100 @@ public class RunProgressTests
     }
 
     [Fact]
+    public void Accounts_overview_joins_an_id_under_another_label_and_keeps_a_number_once()
+    {
+        using var c = new SyntheticCase();
+        var db = Path.Combine(c.Report, "_lava_artifacts.db");
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("""
+                CREATE TABLE accts (account_type TEXT, account_name TEXT);
+                INSERT INTO accts VALUES ('com.instagram.android', '555');
+                CREATE TABLE insta (user_id TEXT, username TEXT);
+                INSERT INTO insta VALUES ('555', 'ann_example');
+                CREATE TABLE wa (package TEXT, registration_screen_country_code TEXT, registration_screen_phone_number TEXT);
+                INSERT INTO wa VALUES ('com.whatsapp', '1', '00000001');
+                """);
+        }
+        ArtifactInfo Art(string name, string table, string? source, params string[] cols) => new()
+        {
+            Category = "Accounts", Name = name, TableName = table, RecordCount = 1, SourcePath = source,
+            Columns = cols.Select(x => new ColumnInfo(x, string.Join(' ', x.Split('_').Select(w => char.ToUpperInvariant(w[0]) + w[1..])), null)).ToList(),
+        };
+        using var con = CaseSession.OpenReadOnly(db);
+        var cards = AccountsOverview.Build(con, [
+            Art("Accounts_ce", "accts", "Dump/data/system_ce/0/accounts_ce.db", "account_type", "account_name"),
+            Art("Instagram - Accounts", "insta", null, "user_id", "username"),
+            Art("WhatsApp - User Profile", "wa", null, "package", "registration_screen_country_code", "registration_screen_phone_number")]);
+        // the system account's name is the app's user id: one Instagram card
+        var ig = Assert.Single(cards, x => x.Title.StartsWith("Instagram"));
+        Assert.Contains(ig.Values, v => v is { Label: "Username", Value: "ann_example" });
+        // the number stored without its country code and the one built with it: once, the international one, from both
+        var phone = Assert.Single(cards.Single(x => x.Title == "WhatsApp").Values, v => v.Label == "Phone");
+        Assert.Equal("+100000001", phone.Value);
+        Assert.Contains("Registration Screen Phone Number", phone.Source);
+    }
+
+    [Fact]
+    public void An_account_type_of_an_unknown_app_names_its_maker_not_its_last_part()
+    {
+        using var c = new SyntheticCase();
+        var db = Path.Combine(c.Report, "_lava_artifacts.db");
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("""
+                CREATE TABLE accts (account_type TEXT, account_name TEXT);
+                INSERT INTO accts VALUES ('com.examplechat.account', 'user_a'), ('com.examplefit.di', 'user_b'), ('com.exampleim.android.imous', 'user_c');
+                """);
+        }
+        using var con = CaseSession.OpenReadOnly(db);
+        var cards = AccountsOverview.Build(con, [new ArtifactInfo
+        {
+            Category = "Accounts", Name = "Accounts_ce", TableName = "accts", RecordCount = 3, SourcePath = "Dump/data/system_ce/0/accounts_ce.db",
+            Columns = [new ColumnInfo("account_type", "Account Type", null), new ColumnInfo("account_name", "Account Name", null)],
+        }]);
+        Assert.Equal(["examplechat", "examplefit", "exampleim"], cards.Select(x => x.Title).Order());
+    }
+
+    [Fact]
+    public void Accounts_overview_reads_the_prefs_xml_and_account_uid_columns_of_the_new_leapp_versions()
+    {
+        using var c = new SyntheticCase();
+        var db = Path.Combine(c.Report, "_lava_artifacts.db");
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("""
+                CREATE TABLE roblox (user_id_appstorage TEXT, user_id_prefs_xml TEXT, username_appstorage TEXT, username_prefs_xml TEXT,
+                    display_name_appstorage TEXT, display_name_prefs_xml TEXT);
+                INSERT INTO roblox VALUES ('', '777', '', 'rob_user', '', 'Rob');
+                CREATE TABLE yandex (account_name TEXT, account_uid TEXT, default_email TEXT);
+                INSERT INTO yandex VALUES ('yuser', '888', 'y@example.com');
+                """);
+        }
+        ArtifactInfo Art(string name, string table, params string[] cols) => new()
+        {
+            Category = "Accounts", Name = name, TableName = table, RecordCount = 1,
+            Columns = cols.Select(x => new ColumnInfo(x, string.Join(' ', x.Split('_').Select(w => char.ToUpperInvariant(w[0]) + w[1..])), null)).ToList(),
+        };
+        using var con = CaseSession.OpenReadOnly(db);
+        var values = AccountsOverview.Build(con, [
+            Art("Roblox - Account", "roblox", "user_id_appstorage", "user_id_prefs_xml", "username_appstorage", "username_prefs_xml",
+                "display_name_appstorage", "display_name_prefs_xml"),
+            Art("Yandex Disk Accounts", "yandex", "account_name", "account_uid", "default_email")]).SelectMany(x => x.Values).ToList();
+
+        Assert.Contains(values, v => v is { Label: "UID", Value: "777" });
+        Assert.Contains(values, v => v is { Label: "Username", Value: "rob_user" });
+        Assert.Contains(values, v => v is { Label: "Full name", Value: "Rob" });
+        Assert.Contains(values, v => v is { Label: "UID", Value: "888" });
+        Assert.Contains(values, v => v is { Label: "E-mail", Value: "y@example.com" });
+        Assert.Contains(AccountRoster.Collect(con, [Art("Roblox - Account", "roblox", "user_id_appstorage", "user_id_prefs_xml",
+            "username_appstorage", "username_prefs_xml", "display_name_appstorage", "display_name_prefs_xml")]), e => e.Names.Contains("Rob"));
+    }
+
+    [Fact]
     public void Accounts_overview_on_ios_reads_the_apple_id_the_own_telegram_peer_and_the_account_of_the_chats()
     {
         using var c = new SyntheticCase();
@@ -1655,8 +2519,7 @@ public class RunProgressTests
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = """
+            w.Exec("""
                 CREATE TABLE acct (account_desc TEXT, username TEXT, bundle_id TEXT);
                 INSERT INTO acct VALUES ('iTunes Store', 'local', 'promotedcontentd'), ('iCloud', 'a@example.com', 'com.apple.Preferences'),
                                         ('Game Center', 'a@example.com', 'com.apple.Preferences'), ('CalDAV', '', 'com.apple.accountsd');
@@ -1666,12 +2529,13 @@ public class RunProgressTests
                 INSERT INTO tga VALUES ('900', '555');
                 CREATE TABLE tgp (account_id TEXT, peer_id TEXT, first_name TEXT, last_name TEXT, username TEXT, phone TEXT);
                 INSERT INTO tgp VALUES ('900', '555', 'Ann', 'Example', '', '10000000003'), ('900', '777', 'Bob', 'Other', 'bob', '10000000009');
-                CREATE TABLE tgm (text TEXT, account_id TEXT, account_name TEXT);
-                INSERT INTO tgm VALUES ('hi', '555', '10000000003');
+                CREATE TABLE tgm (text TEXT, account_id TEXT, account_user_id TEXT, account_name TEXT);
+                INSERT INTO tgm VALUES ('hi', '900', '555', '10000000003');
+                CREATE TABLE tgu (text TEXT, account_id TEXT);
+                INSERT INTO tgu VALUES ('hi', '900');
                 CREATE TABLE wam (message TEXT, account_id TEXT, account_name TEXT, app TEXT);
                 INSERT INTO wam VALUES ('hi', '10000000004@s.whatsapp.net', 'Ann W', 'WhatsApp');
-                """;
-            cmd.ExecuteNonQuery();
+                """);
         }
         ArtifactInfo Art(string name, string table, bool chat, params string[] cols) => new()
         {
@@ -1685,7 +2549,8 @@ public class RunProgressTests
             Art("Purchased Apps History (storeUser)", "buys", false, "app_name", "bundle_id", "purchaser_apple_id", "purchaser_id"),
             Art("Telegram Accounts", "tga", false, "account_id", "user_id"),
             Art("Telegram Contacts & Peers", "tgp", false, "account_id", "peer_id", "first_name", "last_name", "username", "phone"),
-            Art("Telegram Messages", "tgm", true, "text", "account_id", "account_name"),
+            Art("Telegram Messages", "tgm", true, "text", "account_id", "account_user_id", "account_name"),
+            Art("Telegram Messages (upstream)", "tgu", true, "text", "account_id"), // its Account ID is the account folder
             Art("WhatsApp - Messages", "wam", true, "message", "account_id", "account_name", "app")]);
 
         Assert.Equal(["Apple", "WhatsApp", "Telegram"], cards.Select(x => x.Title));
@@ -1709,16 +2574,16 @@ public class RunProgressTests
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = """
+            w.Exec("""
                 CREATE TABLE siminfo (user_id TEXT, number TEXT, imsi TEXT, display_name TEXT, carrier_name TEXT, icc_id TEXT);
                 INSERT INTO siminfo VALUES ('0', '+391110000001', '222010000000001', 'Mine', 'Carrier A', '8939000000000000001F'), ('0', '', '222010000000002', '', 'Carrier B', '8939000000000000002');
                 CREATE TABLE cst (verification_time INTEGER, phone_number TEXT, imsi TEXT, sim_slot TEXT);
-                INSERT INTO cst VALUES (1700000000, '+391110000001', '222010000000001', '0'), (1710000000, '3110000001', '', '0'), (1720000000, '+399990000009', '', '1');
-                CREATE TABLE calls (ts INTEGER, phone_number TEXT);
-                INSERT INTO calls VALUES (1700000000, '+398880000008');
-                """;
-            cmd.ExecuteNonQuery();
+                INSERT INTO cst VALUES (1700000000, '+391110000001', '222010000000001', '0'), (1710000000, '1110000001', '', '0'), (1720000000, '+399990000009', '', '1');
+                CREATE TABLE calls (ts INTEGER, partner TEXT, sim_iccid TEXT, country_iso TEXT);
+                INSERT INTO calls VALUES (1720000000, '+398880000008', '8939000000000000002', 'fr');
+                CREATE TABLE uicc (icc_id TEXT, "phone_number_(as_stored)" TEXT);
+                INSERT INTO uicc VALUES ('8939000000000000003', '+394440000004');
+                """);
         }
         ArtifactInfo Art(string name, string table, (string Col, string? Type)[] cols) => new()
         {
@@ -1730,14 +2595,17 @@ public class RunProgressTests
         var cards = SimHistory.Collect(facts, con, [
             Art("siminfo", "siminfo", [("user_id", null), ("number", null), ("imsi", null), ("display_name", null), ("carrier_name", null), ("icc_id", null)]),
             Art("Constellation SIM Verifications", "cst", [("verification_time", "datetime"), ("phone_number", null), ("imsi", null), ("sim_slot", null)]),
-            Art("Call Logs", "calls", [("ts", "datetime"), ("phone_number", null)])]);
+            Art("Call Logs", "calls", [("ts", "datetime"), ("partner", null), ("sim_iccid", null), ("country_iso", null)]),
+            Art("SIM Subscriptions Seen in UICC Log", "uicc", [("icc_id", null), ("phone_number_(as_stored)", null)])]);
 
         // card 1: the ICCID (F-padded), its IMSI's verification and the number-only one joined; card 2: the fact and the
-        // siminfo row by ICCID; a number seen once stands alone; the call log is no SIM source
-        Assert.Equal(3, cards.Count);
+        // siminfo row by ICCID and the call made with it (no country: a call's Country ISO is where it was made); a number
+        // seen once stands alone; the UICC log's number is read as stored
+        Assert.Equal(4, cards.Count);
+        Assert.Contains(cards, x => x.Iccid == "8939000000000000003" && x.Number == "+394440000004");
         var one = cards[0];
         Assert.Equal("8939000000000000001F", one.Iccid);
-        Assert.Equal("+391110000001\n3110000001", one.Number);
+        Assert.Equal("+391110000001\n1110000001", one.Number);
         Assert.Equal("Carrier A", one.Carrier);
         Assert.StartsWith(ValueFormatter.FormatTime(DateTimeOffset.FromUnixTimeSeconds(1700000000)), one.FirstSeen);
         Assert.StartsWith(ValueFormatter.FormatTime(DateTimeOffset.FromUnixTimeSeconds(1710000000)), one.LastSeen);
@@ -1745,9 +2613,53 @@ public class RunProgressTests
         var two = cards.Single(x => x.Iccid == "8939000000000000002");
         Assert.Equal(("+392220000002", "222010000000002", "Carrier B", "2"), (two.Number, two.Imsi, two.Carrier, two.Slot));
         Assert.Equal("2024-05-01 10:00:00+00:00 (subscriberInfo)", two.FirstSeen);
+        Assert.Contains("Call Logs", two.Sources);
+        Assert.Equal("", two.Country);
         Assert.Contains(cards, x => x.Number == "+399990000009" && x.Iccid == "" && x.Slot == "1");
         Assert.DoesNotContain(cards, x => x.Number.Contains("8880000008"));
         Assert.True(LeappDeviceInfo.IsSim("siminfo"));
+    }
+
+    [Fact]
+    public void Life_events_take_only_the_wipes_of_the_recovery_history_and_the_backups_made()
+    {
+        using var c = new SyntheticCase();
+        var db = Path.Combine(c.Report, "_lava_artifacts.db");
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("""
+                CREATE TABLE rh (timestamp TEXT, wipe TEXT, activity TEXT);
+                INSERT INTO rh VALUES ('2026-04-17 11:37:27', '', 'Update package (--update_package)'), ('2026-05-01 08:00:00', 'Yes', 'Wipe requested (--wipe_data)');
+                CREATE TABLE er (timestamp TEXT, event TEXT, details TEXT);
+                INSERT INTO er VALUES ('2026-01-12 05:55:11+00:00', 'SHUTDOWN', 'REASON: [FactoryTest] powreset');
+                CREATE TABLE bs (ts INTEGER, name TEXT);
+                INSERT INTO bs VALUES (17145576 * 100, 'backup-1.xml');
+                CREATE TABLE sm (ts INTEGER, body TEXT);
+                INSERT INTO sm VALUES (17145576 * 100, 'hello');
+                CREATE TABLE pp (timestamp TEXT, event TEXT, factory_reset_reason_present TEXT);
+                INSERT INTO pp VALUES ('2026-06-27 02:02:01', 'reboot,ota', 'no');
+                """);
+        }
+        ArtifactInfo Art(string cat, string name, string table, (string Col, string? Type)[] cols) => new()
+        {
+            Category = cat, Name = name, TableName = table, RecordCount = 2,
+            Columns = cols.Select(x => new ColumnInfo(x.Col, char.ToUpperInvariant(x.Col[0]) + x.Col[1..], x.Type)).ToList(),
+        };
+        var arts = new[]
+        {
+            Art("Wipe & Setup", "sRecoveryhist", "rh", [("timestamp", null), ("wipe", null), ("activity", null)]),
+            Art("Wipe & Setup", "Errp", "er", [("timestamp", null), ("event", null), ("details", null)]),
+            Art("SMS", "SMS Backup and Restore Backup Sets", "bs", [("ts", "datetime"), ("name", null)]),
+            Art("SMS", "SMS Backup and Restore Messages", "sm", [("ts", "datetime"), ("body", null)]),
+            Art("Device Information", "Persistent Properties - Matched Text Observations", "pp",
+                [("timestamp", null), ("event", null), ("factory_reset_reason_present", null)]),
+        };
+        using var con = CaseSession.OpenReadOnly(db);
+        // an OTA restart whose "factory reset reason present" column says no is none either;
+        // the update is not a wipe, a FactoryTest restart neither; the app "SMS Backup and Restore" restores nothing
+        Assert.Equal(["Wiped (factory reset)|2026-05-01 08:00:00|sRecoveryhist|Wipe requested (--wipe_data)", "Backup made|2024-05-01 10:00:00 UTC|SMS Backup and Restore Backup Sets|backup-1.xml"],
+            DeviceOverview.LifeEvents([], con, arts).Select(e => $"{e.Kind}|{e.When}|{e.Source}|{e.Event}"));
     }
 
     [Fact]
@@ -1758,8 +2670,7 @@ public class RunProgressTests
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = """
+            w.Exec("""
                 CREATE TABLE siminfo (number TEXT, imsi TEXT, carrier_name TEXT, icc_id TEXT, user_id TEXT);
                 INSERT INTO siminfo VALUES ('+10000000001', '222010000000001', 'Old Carrier', '8939000000000000001', '0'), ('+10000000002', '222010000000002', 'New Carrier', '8939000000000000002', '0');
                 CREATE TABLE migr (ts INTEGER, kind TEXT);
@@ -1768,12 +2679,13 @@ public class RunProgressTests
                 INSERT INTO wx VALUES ('2', 'wxid_example', '1'), ('4', 'Ann W', '1'), ('6', '+390000000000', '1'), ('9', 'other', '1');
                 CREATE TABLE pp (ts INTEGER, event TEXT);
                 INSERT INTO pp VALUES (1739303385, 'reboot'), (1745833132, 'reboot factory_reset');
+                CREATE TABLE sf (time_utc INTEGER, setting TEXT, value TEXT, source_file TEXT);
+                INSERT INTO sf VALUES (NULL, 'user_setup_complete', '1', '/data/system/users/0/settings_secure.xml'), (NULL, 'device_provisioned', '1', '/data/system/users/0/settings_global.xml');
                 CREATE TABLE au (created INTEGER, last_logged_in INTEGER, last_entered_foreground INTEGER, user_id TEXT, user_name TEXT, user_type TEXT, record_status TEXT);
                 INSERT INTO au VALUES (1714557600, 1717236000, NULL, '150', 'Secure Folder', 'android.os.usertype.profile.MANAGED', 'User record'), (1700000000, NULL, NULL, '0', 'Owner', 'android.os.usertype.full.SYSTEM', 'User record'), (NULL, NULL, NULL, '10', NULL, NULL, 'Index entry without returned user record (missing)');
                 CREATE TABLE cst (verification_time INTEGER, phone_number TEXT, imsi TEXT, state TEXT, sim_slot TEXT);
                 INSERT INTO cst VALUES (1777398122, '+10000000009', '222010000000009', '3', '0'), (1700000000, '+10000000008', '222010000000008', '3', '1');
-                """;
-            cmd.ExecuteNonQuery();
+                """);
         }
         ArtifactInfo Art(string cat, string name, string table, (string Col, string? Type)[] cols) => new()
         {
@@ -1786,6 +2698,7 @@ public class RunProgressTests
             Art("OS Updates", "Migrations", "migr", [("ts", "datetime"), ("kind", null)]),
             Art("WeChat", "WeChat - Account", "wx", [("field_id", null), ("value", null), ("account_uin", null)]),
             Art("Wipe & Setup", "Persistent Properties - Matched Text Observations", "pp", [("ts", "datetime"), ("event", null)]),
+            Art("Wipe & Setup", "Setup Flags", "sf", [("time_utc", "datetime"), ("setting", null), ("value", null), ("source_file", null)]),
             Art("Device Users", "Android Users and Profiles", "au", [("created", "datetime"), ("last_logged_in", "datetime"), ("last_entered_foreground", "datetime"), ("user_id", null), ("user_name", null), ("user_type", null), ("record_status", null)]),
             Art("Device Information", "Constellation SIM Verifications", "cst", [("verification_time", "datetime"), ("phone_number", null), ("imsi", null), ("state", null), ("sim_slot", null)]),
         };
@@ -1812,11 +2725,16 @@ public class RunProgressTests
             "User 150=Secure Folder\nandroid.os.usertype.profile.MANAGED\nCreated 2024-05-01 10:00:00 UTC\nLast logged in 2024-06-01 10:00:00 UTC"],
             DeviceOverview.Users(con, arts).Select(x => $"{x.Label}={x.Value}"));
         var life = DeviceOverview.Lifecycle(facts, con, arts);
-        // each said in plain words, with what it was found as; of the persistent properties' lines only the factory reset
-        Assert.Equal(["Wiped (factory reset)", "Data migrated (after an update or a restore)", "Wiped (factory reset)"], life.Select(x => x.Label));
-        Assert.Equal("2025-04-28 09:38:52 UTC (reboot factory_reset)\n  in Persistent Properties - Matched Text Observations", life[2].Value);
-        Assert.EndsWith("(Wipe Indicators .obliterated)", life[0].Value);
-        Assert.Equal("2024-05-01 10:00:00 UTC\n2024-06-01 10:00:00 UTC\n  in Migrations", life[1].Value);
+        // one entry per kind, a line per event "when · where · what": of the persistent properties only the factory reset, of
+        // the migrations only the restore (an update is not one); a setting with no date says so, with its value
+        Assert.Equal(["Wiped (factory reset)", "Set up", "Backup restored"], life.Select(x => x.Label));
+        var wiped = life[0].Value.Split('\n');
+        Assert.Equal(2, wiped.Length);
+        Assert.StartsWith("2025-01-02 03:04:05", wiped[0]);
+        Assert.EndsWith(" · Wipe Indicators · obliterated", wiped[0]);
+        Assert.Equal("2025-04-28 09:38:52 UTC · Persistent Properties - Matched Text Observations · reboot factory_reset", wiped[1]);
+        Assert.Equal("no date · Setup Flags · user_setup_complete = 1\nno date · Setup Flags · device_provisioned = 1", life[1].Value);
+        Assert.Equal("2024-05-01 10:00:00 UTC · Migrations · restore", life[2].Value);
         // a key-value account artifact (WeChat's userinfo): its id, name and number by field id, the other fields not
         var wx = AccountRoster.Collect(con, arts).Single(x => x.Service == "WeChat");
         Assert.Equal(("WeChat", "wxid_example", "Ann W"), (wx.Service, wx.Account, wx.Names));
@@ -1835,16 +2753,16 @@ public class RunProgressTests
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = """
+            w.Exec("""
                 CREATE TABLE b (key TEXT, value TEXT);
                 INSERT INTO b VALUES ('Manufacturer', 'Acme'), ('Android Version', '14'), ('Model', 'M-1');
                 CREATE TABLE ss (user TEXT, name TEXT, value TEXT);
                 INSERT INTO ss VALUES ('0', 'android_id', 'aaaa'), ('10', 'android_id', 'bbbb'), ('0', 'mock_location', '0'), ('10', 'mock_location', '0');
                 CREATE TABLE sg (user TEXT, name TEXT, value TEXT, package TEXT);
                 INSERT INTO sg VALUES ('0', 'adb_enabled', '1', ''), ('0', 'device_name', '', '');
-                """;
-            cmd.ExecuteNonQuery();
+                CREATE TABLE pp (property TEXT, value TEXT, record_order TEXT);
+                INSERT INTO pp VALUES ('persist.sys.timezone', 'Europe/Rome', '1'), ('persist.sys.locale', 'it-IT', '2');
+                """);
         }
         ArtifactInfo Art(string name, string table, string[] cols) => new()
         {
@@ -1853,9 +2771,10 @@ public class RunProgressTests
         };
         using var con = CaseSession.OpenReadOnly(db);
         var p = DeviceOverview.Profile(con, [Art("Build", "b", ["key", "value"]), Art("settingsSecure", "ss", ["user", "name", "value"]),
-            Art("Settings Global", "sg", ["user", "name", "value", "package"])], [("Model", "From UFD"), ("Serial number", "SN-1"), ("IMEI / MEID", "")]);
+            Art("Settings Global", "sg", ["user", "name", "value", "package"]), Art("Persistent Properties - Store Records", "pp", ["property", "value", "record_order"])],
+            [("Model", "From UFD"), ("Serial number", "SN-1"), ("IMEI / MEID", "")]);
         // the artifact wins over the overview; a value per user when the users differ; a switch said in words; empty left out
-        Assert.Equal(["Common info|Android version|14", "Common info|Android ID|aaaa (user 0)\nbbbb (user 10)", "Device|Manufacturer|Acme", "Device|Model|M-1",
+        Assert.Equal(["Common info|Android version|14", "Common info|Android ID|aaaa (user 0)\nbbbb (user 10)", "Common info|Time zone|Europe/Rome", "Device|Manufacturer|Acme", "Device|Model|M-1",
             "Device|Serial number|SN-1", "Settings|Mock locations|0 (off)", "Settings|USB debugging (ADB)|1 (on)"], p.Select(e => $"{e.Group}|{e.Label}|{e.Value}"));
         Assert.Equal("Build · Model", p.Single(e => e.Label == "Model").Hint);
         Assert.StartsWith("Device information", p.Single(e => e.Label == "Serial number").Hint);
@@ -1874,6 +2793,7 @@ public class RunProgressTests
             E("Google Account History", "Google Account History", "", ("Account Name", "b@example.com")),
             E("Chrome Autofill", "Chrome Autofill - Profiles", "Ann Example", ("Email", "a@example.com"), ("Phone Number", "+39 300 000 0000")),
             E("WhatsApp", "WhatsApp - User Profile", "Ann", ("Registration Screen Phone Number", "3000000000")),
+            E("WhatsApp", "WhatsApp - Account Identification", "", ("Account ID", "com.whatsapp")), // the package, not the user
             E("com.bunq", "Account Extras", "", ("Account Name", "c@example.com")),
             E("MonetaryAccountBank", "bunq - Monetary Accounts", "A. Example", ("User Id", "71565419"), ("Account Id", "123456")),
             E("CloudKit", "Account Data", "", ("Username", "d@example.com")),
@@ -1891,7 +2811,7 @@ public class RunProgressTests
         Assert.Equal(["+39 300 000 0000 | Chrome, WhatsApp | Chrome Autofill - Profiles, WhatsApp - User Profile"], Lines("Phone numbers")); // the same number without its country code
         Assert.Equal(["a@example.com | Google, Chrome | Accounts_ce, Chrome Autofill - Profiles", "b@example.com | Google | Google Account History",
             "c@example.com | bunq | Account Extras", "d@example.com | Apple | Account Data"], Lines("E-mail addresses"));
-        Assert.Equal(["User Id 71565419 | bunq | A. Example   ·   Account Id 123456"], Lines("User IDs and usernames in apps"));
+        Assert.Equal(["User Id: 71565419 | bunq | A. Example   ·   Account Id: 123456"], Lines("User IDs and usernames in apps"));
         Assert.Equal(["app com.example.app |  | ann3", "example.com |  | ann1, ann2"], Lines("Sites and apps with a saved login (password manager)"));
     }
 
@@ -1903,8 +2823,7 @@ public class RunProgressTests
         using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
         {
             w.Open();
-            using var cmd = w.CreateCommand();
-            cmd.CommandText = """
+            w.Exec("""
                 CREATE TABLE ac (account_name TEXT, account_type TEXT);
                 INSERT INTO ac VALUES ('Meet', 'com.google.android.apps.tachyon'), ('WhatsApp', 'com.whatsapp'), ('a@example.com', 'com.google'), ('s@example.com', 'com.osp.app.signin'),
                                       ('Intesa Sanpaolo', 'com.example.intesasanpaolo'), ('m@example.com', 'com.android.email');
@@ -1912,8 +2831,7 @@ public class RunProgressTests
                 INSERT INTO au VALUES ('0', 'Owner'), ('150', 'Secure Folder');
                 CREATE TABLE ld (username TEXT, origin_url TEXT);
                 INSERT INTO ld VALUES ('ann1', 'https://www.example.com/login');
-                """;
-            cmd.ExecuteNonQuery();
+                """);
         }
         ArtifactInfo Art(string name, string table, params string[] cols) => new()
         {
@@ -1933,6 +2851,47 @@ public class RunProgressTests
     }
 
     [Fact]
+    public void The_phone_numbers_come_from_the_apps_own_account_stores_google_and_the_backup_info_never_from_someone_elses()
+    {
+        using var c = new SyntheticCase();
+        var db = Path.Combine(c.Report, "_lava_artifacts.db");
+        using (var w = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            w.Open();
+            w.Exec("""
+                CREATE TABLE th (threema_id TEXT, linked_mobile_number TEXT);
+                INSERT INTO th VALUES ('ABCD1234', '+30000001');
+                CREATE TABLE ds (email TEXT, mobile_number TEXT);
+                INSERT INTO ds VALUES ('d@example.com', '3000002');
+                CREATE TABLE gc (phone_number TEXT);
+                INSERT INTO gc VALUES ('+39000003');
+                CREATE TABLE ib (property TEXT, property_value TEXT);
+                INSERT INTO ib VALUES ('Device Name', 'Phone 1'), ('Phone Number', '+39 0000 4');
+                CREATE TABLE bk (email TEXT, contact_phone TEXT, has_confirmed_phone TEXT, phone_country_code TEXT);
+                INSERT INTO bk VALUES ('b@example.com', '+40000005', '1', '+40');
+                CREATE TABLE tu (display_name TEXT, phone_number TEXT);
+                INSERT INTO tu VALUES ('Bob', '+50000006');
+                """);
+        }
+        ArtifactInfo Art(string name, string table, params string[] cols) => new()
+        {
+            Category = "Accounts", Name = name, TableName = table, RecordCount = 2,
+            Columns = cols.Select(x => new ColumnInfo(x, string.Join(' ', x.Split('_').Select(w => char.ToUpperInvariant(w[0]) + w[1..])), null)).ToList(),
+        };
+        using var con = CaseSession.OpenReadOnly(db);
+        var g = AccountRoster.Summarize(AccountRoster.Collect(con, [Art("Threema - Account", "th", "threema_id", "linked_mobile_number"),
+            Art("Deepseek User Info", "ds", "email", "mobile_number"), Art("Constellation SIM Verifications", "gc", "phone_number"),
+            Art("iTunes Backup Information", "ib", "property", "property_value"),
+            Art("Booking - Account Profile", "bk", "email", "contact_phone", "has_confirmed_phone", "phone_country_code"),
+            Art("Teams User Information", "tu", "display_name", "phone_number")]));
+        // a linked number, a national one, Google's check of the SIM and the backup's; a contact's and the users of a chat app are not the user's
+        Assert.Equal(["+30000001 | Threema | Threema - Account", "3000002 | Deepseek User Info | Deepseek User Info",
+            "+39000003 | Google | Constellation SIM Verifications", "+39 0000 4 | Apple | iTunes Backup Information"],
+            g.Single(x => x.Title == "Phone numbers").Rows.Select(r => $"{r.Value} | {r.Where} | {r.Detail}"));
+        Assert.Equal(["b@example.com", "d@example.com"], g.Single(x => x.Title == "E-mail addresses").Rows.Select(r => r.Value));
+    }
+
+    [Fact]
     public void Statistics_count_one_to_one_parties_positions_and_user_activity()
     {
         using var c = new SyntheticCase();
@@ -1941,18 +2900,67 @@ public class RunProgressTests
 
         // two chats, one party each besides the device: one received and one sent message per party
         var parties = st.Interactions.OrderBy(i => i.Key).ToList();
-        Assert.Equal([ContactDirectory.TelKey("+393331111111"), ContactDirectory.TelKey("+393333333333")], parties.Select(i => i.Key));
+        Assert.Equal(["tel:+393331111111", "tel:+393333333333"], parties.Select(i => i.Key));
         Assert.All(parties, i => { Assert.Equal(2, i.Count); Assert.Equal(1, i.Sent); });
         Assert.Equal(SyntheticCase.T0 + 60, parties[0].Last);
         Assert.True(parties[0].LastSent);
 
         var trips = Assert.Single(st.Positions);
         Assert.Equal("Trips", trips.Name);
-        Assert.NotEmpty(Statistics.Places(trips.Points));
+        // a trip's start and destination are named by the record (a planned route), not visits: no frequent place
+        Assert.All(trips.Points, p => Assert.True(p.Cited));
+        Assert.Empty(Statistics.Places(trips.Points));
 
         // user activity: one event per chat message; trips are not the user's doing
         var map = Statistics.Activity(Statistics.UserEvents(s).Result.SelectMany(e => e.Epochs));
         Assert.Equal(4, map.Total);
         Assert.Equal(4, map.WeekHours.Sum());
+    }
+
+    [Fact]
+    public void A_chat_picture_comes_from_Profile_Photos_by_JID_and_App_value_else_the_list_shows_initials()
+    {
+        using var c = new SyntheticCase();
+        var lava = Path.Combine(c.Report, "_lava_data.lava");
+        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(lava))!;
+        foreach (var (key, cols) in new[] { ("get_pp", """{"jid": "JID", "photo": "Photo"}"""), ("get_pp_app", """{"jid": "JID", "app": "App", "photo": "Photo"}""") })
+            json["artifacts"]!["Messages"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse($$"""
+                {"artifact_key": "{{key}}", "name": "Chat {{key}} - Profile Photos", "tablename": "{{key}}", "module": "chat",
+                 "column_map": {{cols}}, "record_count": 1, "object_columns": [{"name": "photo", "type": "media"}]}
+                """));
+        File.WriteAllText(lava, json.ToJsonString());
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(c.Report, "_lava_artifacts.db")};Pooling=False"))
+        {
+            db.Open();
+            db.Exec("""
+                CREATE TABLE get_pp (jid TEXT, photo TEXT); INSERT INTO get_pp VALUES ('1', 'ref2');
+                CREATE TABLE get_pp_app (jid TEXT, app TEXT, photo TEXT); INSERT INTO get_pp_app VALUES ('2', 'WhatsApp', 'ref1');
+                INSERT INTO get_pp_app VALUES ('3', 'WhatsApp', 'ref1'); INSERT INTO get_pp_app VALUES ('3', 'WhatsApp Business', 'ref2');
+                """);
+        }
+        using var s = CaseSession.Open(c.Report);
+        using var con = s.OpenDb();
+        var chats = ConversationBuilder.Build(con, s, s.Manifest.Artifacts.Single(a => a.TableName == "get_chat"), 100).Conversations;
+        ConversationBuilder.SetPhotos(con, s, chats);
+        var one = chats.Single(x => x.Key == "1");
+        var two = chats.Single(x => x.Key == "2");
+        Assert.Equal("bbb.png", Path.GetFileName(one.Photo?.ExtractionPath));   // JID 1, artifact without an App column
+        Assert.Equal("aaa.jpg", Path.GetFileName(two.Photo?.ExtractionPath));   // no App value here: the one App value holding JID 2
+        Assert.Equal("#", two.Initials);                                         // a number has no letters
+        Assert.Equal(1, one.AttachmentCount);
+        Assert.Equal("+393331111111", one.ParticipantNames);
+
+        // the chat details and the participants read the same records, each with where it comes from
+        var photos = new ProfilePhotos(con, s, one.Artifact!.Category);
+        var p1 = photos.Find("Telegram", "1")!;                                 // no record of that App value: the App-less record
+        Assert.Equal(("Chat get_pp - Profile Photos", 1L, "1", ""), (p1.Artifact.Name, p1.RowId, p1.Jid, p1.App));
+        Assert.Equal("bbb.png", Path.GetFileName(p1.Picture.ExtractionPath));
+        var p2 = photos.Find("WhatsApp", "2")!;
+        Assert.Equal(("Chat get_pp_app - Profile Photos", "WhatsApp"), (p2.Artifact.Name, p2.App));
+        Assert.Equal("WhatsApp", photos.Find("", "2")!.App);                     // no App value: the only App value holding JID 2
+        Assert.Null(photos.Find("Telegram", "2"));                               // another App value's record, never this one's
+        Assert.Null(photos.Find("", "3"));                                       // two App values hold JID 3: neither
+        Assert.Equal("WhatsApp Business", photos.Find("WhatsApp Business", "3")!.App);
+        Assert.Null(photos.Find("", "4"));                                       // no record
     }
 }

@@ -1,0 +1,28 @@
+--- a/scripts/artifacts/googleCalculator.py
++++ b/scripts/lexis_artifacts/LEXIS_ColorOSCalculator.py
+@@ -172,7 +172,7 @@
+ @artifact_processor
+ def google_calculator_history(context):
+     data_headers = (('Saved', 'datetime'), 'Android User', 'App', 'Expression', 'In History', 'Degree Mode',
+-                    'Long Timeout', 'Row ID', 'Decode Status')
++                    'Long Timeout', 'Row ID', 'Decode Status', 'Stored Bytes', 'Flags (as stored)')
+     data_list, sources = [], []
+     for file_found in unique_files(context):
+         path = str(file_found)
+@@ -192,6 +192,7 @@
+                 status = 'decoded' if complete else 'decoded, bytes left over'
+             except _DecodeError as error:
+                 text, status = error.partial, f'not decoded: {error}'
++            stored_flags = flags
+             flags = flags if isinstance(flags, int) else 0
+             if app == 'Google Calculator':
+                 derived = ('Yes' if isinstance(row_id, int) and row_id > 0 else 'No',
+@@ -199,7 +200,7 @@
+             else:  # meanings from AOSP, not checked for this app
+                 derived = ('', '', '')
+             data_list.append((_utc_ms(stamp), android_user(relative), app, text, *derived,
+-                              row_id, status, relative))
++                              row_id, status, bytes(blob or b'').hex(), stored_flags, relative))
+     if len(sources) > 1:
+         data_headers += ('Source File',)
+     else:

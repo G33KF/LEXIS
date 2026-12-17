@@ -1,0 +1,117 @@
+--- a/scripts/artifacts/iosDiagnosticReports.py
++++ b/scripts/lexis_artifacts/LEXIS_IosDiagnosticReports.py
+@@ -1,10 +1,12 @@
++# LEXIS copy of scripts/artifacts/iosDiagnosticReports.py (ILEAPP upstream 3f3e735e) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "ips_reports": {
+         "name": "iOS Diagnostic Reports - Index",
+         "description": "One row for each .ips diagnostic report in the CrashReporter folders, with the "
+                        "timestamp in the report's metadata, its kind, the process or app it names, and "
+                        "the OS build.",
+-        "author": "@AlexisBrignoni, Claude",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
+         "creation_date": "2026-09-05",
+         "last_update_date": "2026-12-11",
+         "requirements": "none",
+@@ -69,7 +71,7 @@
+                        "simulated or non-fatal) for apps and system processes, with the crash time, "
+                        "the process launch "
+                        "time, the process and bundle, its role, the exception and the termination reason.",
+-        "author": "@AlexisBrignoni, Claude",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
+         "creation_date": "2026-09-05",
+         "last_update_date": "2026-09-05",
+         "requirements": "none",
+@@ -137,7 +139,7 @@
+                        "tested images), a count, a time range and, where present, a "
+                        "foregroundDuration value, as stored, from the xp_amp_app_usage_dnu "
+                        "diagnostic reports.",
+-        "author": "@AlexisBrignoni, Claude",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
+         "creation_date": "2026-09-05",
+         "last_update_date": "2026-12-11",
+         "requirements": "none",
+@@ -189,7 +191,7 @@
+         "description": "Reports of a process exceeding a CPU, wakeup or disk-write limit, with the "
+                        "report's Date/Time and End time lines, the process, the event and the "
+                        "Action taken line, as stored.",
+-        "author": "@AlexisBrignoni, Claude",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
+         "creation_date": "2026-09-05",
+         "last_update_date": "2026-12-11",
+         "requirements": "none",
+@@ -238,7 +240,7 @@
+     "ips_snapshot_events": {
+         "name": "iOS Diagnostic Reports - Jetsam Events and Stackshots",
+         "description": "Each jetsam event and stackshot report, with its time, the reason and name of the first process marked with a reason, the largest process and the processes listed as frontmost.",
+-        "author": "@AlexisBrignoni, Claude",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
+         "creation_date": "2026-09-05",
+         "last_update_date": "2026-12-11",
+         "requirements": "none",
+@@ -304,7 +306,7 @@
+         "description": "The processes listed in each jetsam event report, other than daemons "
+                        "that carry no reason, with the snapshot time, the process, its states and "
+                        "its memory pages.",
+-        "author": "@AlexisBrignoni, Claude",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
+         "creation_date": "2026-09-05",
+         "last_update_date": "2026-12-11",
+         "requirements": "none",
+@@ -354,6 +356,28 @@
+             "otto_ios17": "iOS 17.5.1 | 0 rows",
+         },
+     },
++    "ips_os_versions": {
++        "name": "iOS Diagnostic Reports - OS Versions",
++        "description": "Each OS version named in the metadata of the diagnostic and analytics reports, with the "
++                       "earliest and latest report time that names it and the number of reports.",
++        "author": "@AlexisBrignoni, Claude, @G33KF",
++        "creation_date": "2026-10-09",
++        "last_update_date": "2026-10-09",
++        "requirements": "none",
++        "category": "Logs & Diagnostics",
++        "notes": "Read from the first line of JSON metadata of every .ips file under Library/Logs/CrashReporter "
++                 "(including the Analytics-Journal and Analytics reports and the .ips.ca.synced copies the index "
++                 "leaves out) and under /private/var/db/analyticsd. OS Version is the metadata os_version as stored; "
++                 "First and Last Report Time are the earliest and latest metadata timestamp naming it, in UTC. The "
++                 "times bound the reports that survived, not when the version was installed or replaced: reports "
++                 "are rotated, so an earlier version can be missing or start later than it ran. One row per "
++                 "version. Idea from MVT's version_history module (Analytics-Journal); no MVT code is used. "
++                 "Source-verified only: the josh-hickman-ios15 path list holds 90 Analytics-Journal files under "
++                 "CrashReporter, but no image was available here; tested on synthetic reports.",
++        "paths": ('*/Library/Logs/CrashReporter/*.ips*', '*/db/analyticsd/*.ips*'),
++        "output_types": "standard",
++        "artifact_icon": "smartphone",
++    },
+ }
+ 
+ import json
+@@ -847,3 +871,26 @@
+     if daemons:
+         logfunc(f'iOS Diagnostic Reports: {daemons} jetsam process entries in the daemon state with no reason were left out')
+     return data_headers, data_list, '\n'.join(sources)
++
++
++@artifact_processor
++def ips_os_versions(context):
++    versions, sources = {}, []
++    for path in sorted({str(f) for f in context.get_files_found()}):
++        base = os.path.basename(path)
++        if os.path.isdir(path) or base.startswith('._') or not re.search(r'\.ips(\.ca\.synced)?$', base):
++            continue
++        meta, _ = _split(path, log=False)
++        version = _as_str(meta.get('os_version')).strip()
++        if not version:
++            continue
++        sources.append(path)
++        when = _offset_ts(meta.get('timestamp'))
++        first, last, count = versions.get(version, (None, None, 0))
++        if when:
++            first, last = min(first or when, when), max(last or when, when)
++        versions[version] = (first, last, count + 1)
++    data_list = sorted(((v[0] or '', v[1] or '', k, v[2]) for k, v in versions.items()),
++                       key=lambda r: (r[0] == '', str(r[0])))
++    data_headers = (('First Report Time', 'datetime'), ('Last Report Time', 'datetime'), 'OS Version', 'Reports')
++    return data_headers, data_list, '\n'.join(sources)

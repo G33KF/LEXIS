@@ -1,0 +1,87 @@
+--- a/scripts/artifacts/deviceUsageLogcat.py
++++ b/scripts/lexis_artifacts/LEXIS_DeviceUsageLogcat.py
+@@ -44,7 +44,9 @@
+             "sharon_a13": "Android 13 | 0 rows",
+             "sharon_a14": "Android 14 | 0 rows",
+         },
+-        "paths": ('*/misc/logd/*', '*/data/log/*', '*/persist_log/*', '*/oppo/log/*', '*/miuilog/*',
++        "paths": ('*/dumpstate.txt', '*/bugreport-*.txt', '*/bugreport-*.zip', '*/bugreports/bugreport-*.tmp',
++                  '*/log/*dumpState*.zip', '*/log/dumpstate_*.zip', '*/extra/logcat.txt',
++                  '*/misc/logd/*', '*/data/log/*', '*/persist_log/*', '*/oppo/log/*', '*/miuilog/*',
+                   '*/property/persistent_properties'),
+         "output_types": "standard",
+         "artifact_icon": "smartphone",
+@@ -77,7 +79,9 @@
+             "sharon_a13": "Android 13 | 0 rows",
+             "sharon_a14": "Android 14 | 0 rows",
+         },
+-        "paths": ('*/misc/logd/*', '*/data/log/*', '*/persist_log/*', '*/oppo/log/*', '*/miuilog/*',
++        "paths": ('*/dumpstate.txt', '*/bugreport-*.txt', '*/bugreport-*.zip', '*/bugreports/bugreport-*.tmp',
++                  '*/log/*dumpState*.zip', '*/log/dumpstate_*.zip', '*/extra/logcat.txt',
++                  '*/misc/logd/*', '*/data/log/*', '*/persist_log/*', '*/oppo/log/*', '*/miuilog/*',
+                   '*/property/persistent_properties'),
+         "output_types": "standard",
+         "artifact_icon": "clock",
+@@ -202,6 +206,8 @@
+ ZONE_PROPERTY = 'persist.sys.timezone'
+ # bug reports kept in these folders: the Bug Report modules already list their lines
+ BUG_REPORTS = ('*/dumpstate.txt', '*/bugreport-*', '*/*dumpState*.zip', '*/dumpstate_*.zip')
++# LEXIS: the bug reports this module reads itself, their EVENT LOG and SYSTEM LOG sections
++BUG_REPORT_PATHS = __artifacts_v2__['deviceUsageLogcatEvents']['paths'][:6]
+ ZIP_MAGIC = b'PK\x03\x04'
+ SKIP_MAGIC = (ZIP_MAGIC, b'SQLite format 3', b'\x1f\x8b')
+ MAX_ZIP_DEPTH = 3
+@@ -261,6 +267,35 @@
+         if moment is not None and moment <= cutoff:
+             return full
+     return ''
++
++
++def _is_bug_report(path):
++    text = path.replace('\\', '/')
++    return any(fnmatch.fnmatch(text, pattern) for pattern in BUG_REPORT_PATHS)
++
++
++def _report_events(label, report):
++    """Classified lines of a bug report's EVENT LOG and SYSTEM LOG sections (a line repeated by the second run once)."""
++    store = logscrash.tables(report)
++    seen = set()
++    events = []
++    for item in store.event_log + store.system_log:
++        section, stamp, _uid, pid, tid, _level, tag, message, buffer, line = item
++        key = (stamp, pid, tid, tag, message)
++        if key in seen:
++            continue
++        seen.add(key)
++        if not buffer and section == 'EVENT LOG':
++            buffer = 'events'
++        found = _classify(tag, message, buffer)
++        if found is None:
++            continue
++        full = stamp if stamp[4] == '-' else report.setting_change_time(stamp)[0]
++        utc = logscrash.logcat_utc(report, stamp)
++        events.append(Event(utc or '', stamp, ('printed' if stamp[4] == '-' else 'bug report time') if full else '',
++                            report.zone_name if utc else '', found[0], found[1], tag, message, buffer, line, label,
++                            full or stamp))
++    return events
+ 
+ 
+ def _zones(files):
+@@ -459,11 +494,16 @@
+ 
+ 
+ def _collect(context, files):
++    reports = dumpstate_reader.load_reports([f for f in files if _is_bug_report(f)], context.get_relative_path, logfunc)
+     zones = _zones(files)
++    for _label, report in reports:  # LEXIS: a bug report's own zone counts as well
++        if report.zone_name:
++            zones[report.zone_name].append(report.source.path)
+     if len(zones) > 1:
+         logfunc(f'{LABEL}: {len(zones)} different {ZONE_PROPERTY} values, no UTC time for log files')
+     clock = dumpstate_reader.ZoneClock(next(iter(zones)) if len(zones) == 1 else '')
+-    logs, used = [], []
++    logs = [_report_events(label, report) for label, report in reports]
++    used = [report.source.path for _label, report in reports]
+     for path in files:
+         if os.path.basename(path) == 'persistent_properties' or not os.path.isfile(path):
+             continue

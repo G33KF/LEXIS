@@ -1,0 +1,73 @@
+--- a/scripts/artifacts/appOpsHistoryXml.py
++++ b/scripts/lexis_artifacts/LEXIS_AppOpsHistoryXml.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/appOpsHistoryXml.py (ALEAPP upstream eed4c44a) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "app_ops_history_xml": {
+         "name": "App Ops History (history XML)",
+@@ -115,7 +117,19 @@
+             "History File is the name of the file a row was read from, which sets the longest its "
+             "interval can be. Stored Begin (ms) and Stored End (ms) are the ops element's beg and end "
+             "as stored, before any offset is added; they are kept when the offsets cannot be "
+-            "computed, and a value that is not a number is shown as its text. A file in the folder whose name is not a number is logged and not read."),
++            "computed, and a value that is not a number is shown as its text. A file in the folder whose name is not a number is logged and not read.\n"
++            "Android 10: the android10-release writer has no ftr level, so op elements sit directly "
++            "under pkg (Persistence.writeHistoricalPackageOpsDLocked, "
++            "https://android.googlesource.com/platform/frameworks/base/+/37a24f52e6be75e7f7db461e3bee465152318c99/services/core/java/com/android/server/appop/HistoricalRegistry.java); "
++            "they are read with a blank Attribution Tag. That source has the same folder, element and "
++            "attribute names, file names, defaults of 15 minutes and 10, and st key packing "
++            "(AppOpsManager.makeKey with UID_STATE_OFFSET 31, "
++            "https://android.googlesource.com/platform/frameworks/base/+/37a24f52e6be75e7f7db461e3bee465152318c99/core/java/android/app/AppOpsManager.java). "
++            "Its _NUM_OP is 90, so on SDK level 29 or Android 10 codes from 90 are unnamed; it spells "
++            "code 17 RECEIVE_EMERGECY_SMS and names codes 0 to 89 otherwise as the table does. Its "
++            "getLastPersistTimeMillisDLocked returns the shortest file's name, not its modification "
++            "time; the interval times here still use the file time. No Android 10 image was tested; "
++            "a synthetic test file in that form gave its rows."),
+         "paths": ('*/system/appops/history/*.xml', '*/system/build.prop',
+                   '*/system/usagestats/*/version', '*/system_ce/*/usagestats/version'),
+         "output_types": "standard",
+@@ -186,11 +200,12 @@
+ _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+ # AppOpsManager._NUM_OP at each release branch, by SDK level; a code at or above it is not an
+ # op of that release and is left unnamed. 12L (SDK 32) takes the android12-release count.
+-NUM_OPS_BY_SDK = {30: 100, 31: 116, 32: 116, 33: 121, 34: 136, 35: 149, 36: 163}
++NUM_OPS_BY_SDK = {29: 90, 30: 100, 31: 116, 32: 116, 33: 121, 34: 136, 35: 149, 36: 163}
+ # The same counts by Android release, for the release UsageStatsDatabase records in its version
+ # file when no build.prop gives the SDK level.
+-NUM_OPS_BY_RELEASE = {11: 100, 12: 116, 13: 121, 14: 136, 15: 149, 16: 163}
+-# Used when neither is known: the lowest count above.
++NUM_OPS_BY_RELEASE = {10: 90, 11: 100, 12: 116, 13: 121, 14: 136, 15: 149, 16: 163}
++# Used when neither is known. Op codes are only appended, so codes 90 to 99 can only come from
++# Android 11 or later; Android 10's 90 applies only when that release is known.
+ NUM_OPS_UNKNOWN = 100
+ # AppOpsManager UID_STATE_OFFSET: the key packs the uid state above bit 31 and the flags below.
+ UID_STATE_OFFSET = 31
+@@ -298,6 +313,18 @@
+     if remainder:
+         names.append(str(remainder))
+     return UID_STATES.get(state, str(state)), ' | '.join(names)
++
++
++def _attributions(package):
++    """The ftr elements of a pkg element and, as the android10-release writer puts op elements
++    directly under pkg with no ftr level, one stand-in ftr with no tag holding those."""
++    found = package.findall('ftr')
++    direct = package.findall('op')
++    if direct:
++        stand_in = ET.Element('ftr')
++        stand_in.extend(direct)
++        found.append(stand_in)
++    return found
+ 
+ 
+ def _folder_rows(seeker, files, num_ops):
+@@ -346,7 +373,7 @@
+             end_time = _ms_to_utc(reference_ms - begin) if reference_ms is not None and begin is not None else ''
+             for uid in ops.findall('uid'):
+                 for package in uid.findall('pkg'):
+-                    for attribution in package.findall('ftr'):
++                    for attribution in _attributions(package):
+                         for op in attribution.findall('op'):
+                             code = op.get('na', '')
+                             number = _int(code)

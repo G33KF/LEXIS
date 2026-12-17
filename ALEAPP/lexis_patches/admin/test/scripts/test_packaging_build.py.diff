@@ -1,0 +1,40 @@
+diff --git a/base/admin/test/scripts/test_packaging_build.py b/local/admin/test/scripts/test_packaging_build.py
+index 2373c8e..a4d2e69 100644
+--- a/base/admin/test/scripts/test_packaging_build.py
++++ b/local/admin/test/scripts/test_packaging_build.py
+@@ -424,8 +424,10 @@ class TestBundleContents(unittest.TestCase):
+                 self.assertFalse(src.endswith(('.pyc', '.pyo', '.DS_Store')))
+ 
+     def test_every_artifact_module_is_a_hidden_import(self):
+-        stems = {p.stem for p in (REPO_ROOT / 'scripts' / 'artifacts').glob('*.py')}
+-        expected = {f'scripts.artifacts.{stem}' for stem in stems if stem.isidentifier()}
++        # LEXIS: the lexis_artifacts modules too, or their imports are never bundled
++        expected = {f'scripts.{folder}.{p.stem}' for folder in ('artifacts', 'lexis_artifacts')
++                    for p in (REPO_ROOT / 'scripts' / folder).glob('*.py') if p.stem.isidentifier()}
++        self.assertIn('scripts.lexis_artifacts.LEXIS_WhatsApp', expected)
+         self.assertEqual(set(self.driver.artifact_modules()), expected)
+         hidden = self.driver.hidden_imports()
+         self.assertTrue(expected <= set(hidden))
+@@ -459,6 +461,22 @@ class TestEntryPoint(unittest.TestCase):
+     def test_selfcheck_goes_to_the_window_code(self):
+         self.assertTrue(self.entry.wants_window(['--selfcheck'], 'linux', environ={'DISPLAY': ':0'}))
+ 
++    def test_output_outside_the_code_page_is_written_as_utf8(self):
++        """A pipe in cp1252 used to end the run on the first name outside it."""
++        raw = io.BytesIO()
++        stream = io.TextIOWrapper(raw, encoding='cp1252', newline='\n')
++        self.entry.utf8_streams([stream, None])
++        stream.write('INFO: \u4e2d\u6587 \u0436 \U0001f600\n')
++        stream.flush()
++        self.assertEqual(raw.getvalue().decode('utf-8'), 'INFO: \u4e2d\u6587 \u0436 \U0001f600\n')
++
++    def test_each_line_reaches_a_pipe_when_written(self):
++        """A frozen build ignores PYTHONUNBUFFERED: a tool reading the log got nothing for minutes."""
++        raw = io.BytesIO()
++        stream = io.TextIOWrapper(raw, encoding='cp1252', newline='\n')
++        self.entry.utf8_streams([stream])
++        stream.write('[1/2] x [x] artifact started\n')
++        self.assertEqual(raw.getvalue(), b'[1/2] x [x] artifact started\n')
+     def test_output_without_a_console_is_discarded(self):
+         """Opened from Explorer the Windows build has no console, and stdout is None."""
+         kept = io.StringIO()

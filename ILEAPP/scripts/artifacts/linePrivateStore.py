@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Line",
+        "category": "Messaging",
         "notes": "Rows come from two places and the Row Source column says which. One kind is one "
                  "row per row of ZMESSAGEATTACHMENTINFO in the app's per account private store, "
                  "Library/Application Support/PrivateStore/P_<account "
@@ -67,7 +67,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Line",
+        "category": "Messaging",
         "notes": "One row per row of ZMANAGEDCNCONTACT in the per account private store's "
                  "Contacts Syncing/Contacts.sqlite. The table and folder names (ZMANAGEDCNCONTACT, "
                  "Contacts Syncing) point to the device address book as the origin of these "
@@ -109,7 +109,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Line",
+        "category": "Messaging",
         "notes": "One row per row of ZBROWSERHISTORYPAGEEVENT in the per account private store's "
                  "Browser History/BrowserHistory.sqlite, joined to the page record the event "
                  "names for the address, title and icon. The store's name and its place in the "
@@ -126,8 +126,8 @@ __artifacts_v2__ = {
         "output_types": "standard",
         "artifact_icon": "globe",
         "sample_data": {
-                           "hickman_ios13": "iOS 13.3.1 | Line | store not present",
-                           "hickman_ios14": "iOS 14.3 | Line | store not present",
+                           "hickman_ios13": "iOS 13.3.1 | Line | 0 rows (store not present)",
+                           "hickman_ios14": "iOS 14.3 | Line | 0 rows (store not present)",
                            "hickman_ios15": "iOS 15.3.1 | Line | 0 rows",
                            "iphone11_ios17": "iOS 17.3 | Line | 0 rows",
                        },
@@ -140,7 +140,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Line",
+        "category": "Messaging",
         "notes": "One row per row of ZE2EECHAT and of ZE2EEKEY in the per account private store's "
                  "Messages/E2EEData.sqlite, told apart by the Source Table column. A row records "
                  "that the app held encryption state for a chat. No key material is reported. The "
@@ -186,7 +186,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 
-from scripts.ilapfuncs import (artifact_processor, check_in_media, does_table_exist_in_db,
+from scripts.ilapfuncs import (artifact_processor, is_sqlite_sidecar, check_in_media, does_table_exist_in_db,
                                get_sqlite_db_records, logfunc)
 
 _UNIX_EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
@@ -204,7 +204,7 @@ def _stores(files_found, name):
     seen = []
     for found in files_found:
         path = str(found)
-        if os.path.isdir(path) or path.endswith(('-wal', '-shm')):
+        if os.path.isdir(path) or is_sqlite_sidecar(path):
             continue
         if os.path.basename(path) == name and path not in seen:
             seen.append(path)

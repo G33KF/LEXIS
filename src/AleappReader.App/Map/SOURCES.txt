@@ -1,0 +1,26 @@
+Map libraries embedded in LEXIS (written beside map.html at run time). Each tarball was checked against the
+integrity the npm registry publishes for it before extraction; the files are copied unchanged.
+
+https://registry.npmjs.org/leaflet/-/leaflet-1.9.4.tgz
+  integrity sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==
+  leaflet.js	147552 bytes	sha256 db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a
+  leaflet.css	14806 bytes	sha256 a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6
+  images/layers.png	696 bytes	sha256 1dbbe9d028e292f36fcba8f8b3a28d5e8932754fc2215b9ac69e4cdecf5107c6
+  images/layers-2x.png	1259 bytes	sha256 066daca850d8ffbef007af00b06eac0015728dee279c51f3cb6c716df7c42edf
+  images/marker-icon.png	1466 bytes	sha256 574c3a5cca85f4114085b6841596d62f00d7c892c7b03f28cbfa301deb1dc437
+  images/marker-icon-2x.png	2464 bytes	sha256 00179c4c1ee830d3a108412ae0d294f55776cfeb085c60129a39aa6fc4ae2528
+  images/marker-shadow.png	618 bytes	sha256 264f5c640339f042dd729062cfc04c17f8ea0f29882b538e3848ed8f10edb4da
+
+https://registry.npmjs.org/leaflet.markercluster/-/leaflet.markercluster-1.5.3.tgz
+  integrity sha512-vPTw/Bndq7eQHjLBVlWpnGeLa3t+3zGiuM7fJwCkiMFq+nmRuG3RI3f7f4N4TDX7T4NpbAXpR2+NTRSEGfCSeA==
+  leaflet.markercluster.js	34136 bytes	sha256 1e4e1d22972a3926f48598e0caf14e3fe7049835d428a344fed4f9e3665b3508
+  MarkerCluster.css	872 bytes	sha256 614dea0a98ff3f4ead74f04918f6b1d1b9ba435c25b5fc23b21a394d1e3e4d87
+  MarkerCluster.Default.css	1287 bytes	sha256 61258232d98d64dc2a7b1e02130d67421bc5b9bda5994eef70228ff97570c170
+
+https://registry.npmjs.org/protomaps-leaflet/-/protomaps-leaflet-5.1.0.tgz
+  integrity sha512-N0YY1Gbw5nZ9n8VUOvwHKm/w3zhTTuaZEeMZl8doHemeM4ujGPp2otI6t4Sgqrz8iM4svx2rpG1Q17rHkOWSaA==
+  protomaps-leaflet.js	128171 bytes	sha256 26af014f7b1af308ec120b791cff76657bb9c3383633b52033e6edf9e5e4cdb5
+
+https://registry.npmjs.org/cytoscape/-/cytoscape-3.30.4.tgz
+  integrity sha512-OxtlZwQl1WbwMmLiyPSEBuzeTIQnwZhJYYWFzZ2PhEHVFwpeaqNIkUzSiso00D98qk60l8Gwon2RP304d3BJ1A==
+  cytoscape.min.js	373734 bytes	sha256 1bb5340e549511e111b31e5684872c949ad33d40ea5dba0ad8e7d90c62c7b3b9

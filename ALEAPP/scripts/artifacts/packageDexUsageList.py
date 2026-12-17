@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Android System",
+        "category": "Installed Apps",
         "notes": (
             "Read from the platform's dex use store at /data/system/package-dex-usage.list. Reference: "
             'Android Open Source Project, '
@@ -96,7 +96,7 @@ __artifacts_v2__ = {
             '"..isolated" suffixes.'
         ),
         "paths": ('*/system/package-dex-usage.list',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "share-2",
         "sample_data": {
             "adams_ss134dl_a03s_logical": "0 rows",
@@ -148,7 +148,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": '2026-10-07',
         "requirements": "none",
-        "category": "Android System",
+        "category": "Installed Apps",
         "notes": (
             "Read from the platform's dex use store at /data/system/package-dex-usage.list. Reference: "
             'Android Open Source Project, '
@@ -238,7 +238,7 @@ __artifacts_v2__ = {
             'unchanged. Original contribution and research credit: Claude.'
         ),
         "paths": ('*/system/package-dex-usage.list',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "terminal",
         "sample_data": {
             "adams_ss134dl_a03s_logical": "0 rows",

@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Syncthing",
+        "category": "Cloud & Files",
         "notes": "One row per device element in files/config.xml, which lists the devices in the "
                  "configuration, the local device included. Each row carries the Device ID, the "
                  "Name, its configured addresses, whether it is paused or marked untrusted, the "
@@ -24,7 +24,7 @@ __artifacts_v2__ = {
                  "parsed here. A device being present in the configuration does not establish that "
                  "a transfer took place.",
         "paths": ('*/com.nutomic.syncthingandroid/files/config.xml',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "devices",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | com.nutomic.syncthingandroid vc 4395 | 2 rows",
@@ -37,7 +37,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Syncthing",
+        "category": "Cloud & Files",
         "notes": "One row per folder element in files/config.xml. Each row gives the folder's ID, the "
                  "Label and the Path the configuration stores for it, the folder Type as stored, "
                  "whether it is paused, the rescan interval, and Shared With, the devices named under "
@@ -47,7 +47,7 @@ __artifacts_v2__ = {
                  "establish that syncing took place. Path is the folder path as stored. On the tested "
                  "device the configuration held a sendonly Camera folder for the DCIM directory.",
         "paths": ('*/com.nutomic.syncthingandroid/files/config.xml',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "folder-share",
         "sample_data": {
             "emu_a15_oss_v1": "Android 15 | com.nutomic.syncthingandroid vc 4395 | 1 rows",

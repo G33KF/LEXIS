@@ -6,10 +6,10 @@ __artifacts_v2__ = {
         'creation_date': '2026-06-11',
         'last_update_date': '2026-06-12',
         'requirements': 'none',
-        'category': 'Life360',
+        'category': 'Locations & Maps',
         'notes': '',
         'paths': ('*/com.life360.android.safetymapd/databases/L360LocalStoreRoomDatabase*',),
-        'output_types': 'standard',
+        'output_types': ['html', 'tsv', 'lava'],
         'artifact_icon': 'circle',
         'sample_data': {
             'hc_pixel8pro_a16': 'Android 16 | com.life360.android.safetymapd vc 2897710 | 1 row',

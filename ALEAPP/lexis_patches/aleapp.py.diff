@@ -1,0 +1,313 @@
+diff --git a/base/aleapp.py b/local/aleapp.py
+index 8721b91..64924e0 100644
+--- a/base/aleapp.py
++++ b/local/aleapp.py
+@@ -7,7 +7,10 @@ import typing
+ import scripts.report as report
+ import scripts.artifact_report as artifact_report
+ import traceback
++import atexit
++import getpass
+ import sys
++import tarfile
+ 
+ import pathlib
+ import scripts.plugin_loader as plugin_loader
+@@ -15,7 +18,8 @@ import leapp_functions.app.history as history
+ 
+ from scripts.search_files import *  # pylint: disable=wildcard-import,unused-wildcard-import
+ from scripts.ram_dump_input import FileSeekerRamDump
+-from scripts.raw_image import FileSeekerRaw, cli_raw_input, input_text, logical_among, logical_refusal
++from scripts.raw_image import FileSeekerRaw, cli_raw_input, input_text, logical_among, logical_refusal, _secret_given
++from scripts.lexis_artifacts import android_backup, android_keystore
+ from scripts.ilapfuncs import *  # pylint: disable=wildcard-import,unused-wildcard-import
+ from scripts.html_safe import esc
+ from leapp_functions.app.output import validate_output_folder_available
+@@ -79,6 +83,9 @@ def validate_args(args):
+         raise argparse.ArgumentError(
+             None, f'{leapp.name} Profile file not found! Run the program again.')
+ 
++    if args.keystore and not os.path.isfile(args.keystore):
++        raise argparse.ArgumentError(None, 'Keystore file not found! Run the program again.')
++
+ 
+ def create_profile(plugins, path):
+     available_modules = [(module_data.category, module_data.name) for module_data in plugins]
+@@ -185,7 +192,7 @@ def main():
+     check_runtime_dependencies()
+     parser = argparse.ArgumentParser(
+         description=f'{leapp.name} v{leapp.version}: {leapp.description}.')
+-    parser.add_argument('-t', choices=['fs', 'tar', 'zip', 'gz', 'file', 'raw', 'ram'], required=False, action="store",
++    parser.add_argument('-t', choices=['fs', 'tar', 'zip', 'gz', 'file', 'raw', 'ram', 'ab'], required=False, action="store",
+                         help=("Specify the input type. "
+                               "'fs' for a folder containing extracted files with normal paths and names, "
+                               "'tar', 'zip', or 'gz' for compressed packages containing files with normal names, "
+@@ -201,7 +208,9 @@ def main():
+                               "are searched directly, "
+                               "'file' for a single file input, "
+                               "'ram' for a RAM dump of a phone, one file of 512 MiB or more, read in place "
+-                              "by the artifacts made for RAM dumps only."
++                              "by the artifacts made for RAM dumps only. "
++                              "'ab' for an Android backup file written by adb backup, encrypted or not "
++                              "(its password as for an encrypted image)."
+                               ))
+     parser.add_argument('-o', '--output_path', required=False, action="store",
+                         help='Path to base output folder (this must exist)')
+@@ -223,7 +232,7 @@ def main():
+                              'file')
+     parser.add_argument('--image_password_env', required=False, action="store",
+                         help='For an encrypted image, or a BitLocker, encrypted APFS or LUKS '
+-                             'volume in one (-t raw): take its password from this environment '
++                             'volume in one (-t raw), or an encrypted Android backup (-t ab): take its password from this environment '
+                              'variable. Without either, it is asked for at a terminal')
+     parser.add_argument('--image_private_key', required=False, action="store",
+                         help='For an image sealed to a certificate (-t raw; an Apple disk image, '
+@@ -256,17 +265,23 @@ def main():
+                         default=artifact_report.HTML_TABLE_ROW_LIMIT,
+                         help="Rows above which an artifact's table is left off its HTML page, which then points at "
+                              "the LAVA database and the TSV export instead (default %(default)s). 0 writes every table.")
+-    parser.add_argument('--hash', required=False, action='store_true',
+-                        help="Hash each staged file (SHA-256) after it is staged and before any "
+-                             "artifact opens it, and record the times its archive or image records "
+-                             "for it (UTC; a zip member's DOS date and time and a FAT or exFAT "
+-                             "entry's times are kept as text with no zone, and exFAT's UTC offsets "
+-                             "as stored, not applied) and where they came from, into LAVA's "
+-                             "_file_path_list and "
+-                             "'_TSV Exports/_Staged files SHA-256.tsv'. A folder or single-file input "
+-                             "records no times. Off by default; links and folders are recorded by "
+-                             "kind without a digest.")
++    parser.add_argument('--hash', required=False, nargs='?', const='sha256', default=None,
++                        choices=tuple(HASH_ALGORITHMS), metavar='{md5,sha1,sha256}',
++                        help="Hash each staged file after it is staged and before any artifact "
++                             "opens it, with the algorithm named (SHA-256 when none is), into "
++                             "LAVA's _file_path_list (SHA-256 in sha256, another in a column of "
++                             "its own name) and '_TSV Exports/_Staged files <algorithm>.tsv'. Off "
++                             "by default; links and folders are recorded by kind without a digest. "
++                             "Hashed or not, every run records the times the archive or image "
++                             "records for each staged file (UTC; a zip member's DOS date and time "
++                             "and a FAT or exFAT entry's times are kept as text with no zone, and "
++                             "exFAT's UTC offsets as stored, not applied) and where they came "
++                             "from; a folder or single-file input records no times.")
+     parser.add_argument('--custom_artifacts_path', required=False, action="store", help="Additional path to load artifacts from (e.g., scripts/alternate_artifacts)")
++    parser.add_argument('--keystore', required=False, action="store",
++                        help=("Path to an Android keystore export (JSON, or a zip holding it) captured "
++                              "from the device. Apps keep keys wrapped by the Keystore, which the file "
++                              "system extraction does not carry in usable form."))
+     parser.add_argument('--version', action='version', version=f'{leapp.name} {leapp.version}')
+ 
+     profile_filename = None
+@@ -434,6 +449,22 @@ def main():
+         input_path = raw_input.input_path
+         # what was found beside the image given, and any image given twice
+         found_members = raw_input
++    elif extracttype == 'ab':
++        try:
++            image_password = _secret_given(args.image_password_file, args.image_password_env)
++            with open(input_path, 'rb') as fp:
++                header = android_backup.read_header(fp)
++            if header['encryption'] != 'none':
++                if image_password is None and sys.stdin is not None and sys.stdin.isatty():
++                    image_password = getpass.getpass(f'Password for {os.path.basename(input_path)}: ')
++                if not image_password:
++                    raise android_backup.BackupError(
++                        'this Android backup is encrypted; give its password with --image_password_file '
++                        'or --image_password_env, or run at a terminal to be asked for it')
++                android_backup.unlock(header, image_password)
++        except (ValueError, OSError) as exc:
++            print(exc)
++            return
+ 
+     # Held in memory for this run only; never written to a profile or a report table. The log of
+     # the run records it at its start (signal_backup.report_supplied_recovery_key).
+@@ -451,6 +482,7 @@ def main():
+ 
+     out_params = OutputParameters(output_path, custom_output_folder)
+     Context.set_output_params(out_params)
++    android_keystore.set_path(args.keystore)
+     
+     initialize_lava(input_text(input_path, found_members),
+                     out_params.output_folder_base, extracttype, profile_filename, casedata)
+@@ -473,21 +505,62 @@ def main():
+     else:
+         sys.exit(1)
+ 
+-def staged_file_record(seeker, staged, file_info, hash_files):
+-    """(SHA-256 or None, kind) for one staged path, as _file_path_list records it.
++def _android_backup_seeker(input_path, out_params, password):
++    """Decode an adb backup into a plain tar beside the report and search that.
+ 
+-    Only the kinds whose staged copy holds what the evidence holds under that name
+-    are hashed (HASHED_KINDS); a link or a folder is recorded by kind alone. A file a
+-    raw image read with zeros where its acquisition's data ran out is hashed and its
+-    kind says so, so the digest is not read as the evidence's."""
++    The tar is deleted when the run ends; the renaming of every member is kept in
++    _HTML/_Script_Logs/Android Backup Members.tsv.
++    """
++    spool = os.path.join(out_params.output_folder_base, '_android_backup.tar')
++    try:
++        header, renamed, truncated = android_backup.decode(input_path, spool, password)
++    except android_backup.BackupError as ex:
++        logfunc(f'Android backup: {ex}')
++        if os.path.exists(spool):
++            os.remove(spool)
++        return None
++    logfunc(f'Android backup: format version {header["version"]}, '
++            f'{"compressed" if header["compressed"] else "not compressed"}, encryption {header["encryption"]}'
++            + (f' ({header["rounds"]} PBKDF2 rounds)' if 'rounds' in header else '')
++            + f'; {len(renamed)} members, {len({n.split("/")[1] for n, _ in renamed if n.startswith("apps/")})} apps')
++    if truncated:
++        logfunc('Android backup: the payload ends early (an interrupted backup); members up to there are read')
++    skipped = sum(1 for _, new in renamed if not new)
++    if skipped:
++        logfunc(f'Android backup: {skipped} members with an absolute path or ".." were not read')
++    with open(os.path.join(out_params.output_folder_base, '_HTML', '_Script_Logs', 'Android Backup Members.tsv'),
++              'w', encoding='utf-8', newline='') as members:
++        members.write('Name in backup\tRead as\n')
++        members.writelines(f'{old}\t{new}\n' for old, new in renamed)
++    try:
++        seeker = FileSeekerTar(spool, out_params.data_folder)
++    except tarfile.TarError as ex:
++        logfunc(f'Android backup: {ex}')
++        if os.path.exists(spool):
++            os.remove(spool)
++        return None
++    seeker._spool_path = spool  # pylint: disable=protected-access  # cleanup() deletes it
++    atexit.register(seeker._discard_spool)  # pylint: disable=protected-access
++    return seeker
++def staged_file_record(seeker, staged, file_info, hash_files):
++    """(digest or None, kind) for one staged path, as _file_path_list records it.
++
++    hash_files is the algorithm, a key of HASH_ALGORITHMS; True means SHA-256 and a
++    false value hashes nothing. The digest is kept on file_info under the algorithm's
++    name, so a file is hashed once. Only the kinds whose staged copy holds what the
++    evidence holds under that name are hashed (HASHED_KINDS); a link or a folder is
++    recorded by kind alone. A file a raw image read with zeros where its acquisition's
++    data ran out is hashed and its kind says so, so the digest is not read as the
++    evidence's."""
+     base = getattr(file_info, 'kind', 'file')
+     kind = base
+     if staged in getattr(seeker, 'padded_files', {}):
+         kind += "; read with zeros where the acquisition's data ran out"
+     if not hash_files or base not in HASHED_KINDS:
+         return None, kind
+-    if getattr(file_info, 'sha256', None) is None:
+-        digest = hashlib.sha256()
++    algorithm = 'sha256' if hash_files is True else hash_files
++    if getattr(file_info, algorithm, None) is None:
++        digest = hashlib.new(algorithm)
+         try:
+             with open(staged, 'rb') as handle:
+                 for chunk in iter(lambda: handle.read(1 << 20), b''):
+@@ -495,8 +568,8 @@ def staged_file_record(seeker, staged, file_info, hash_files):
+         except OSError as ex:
+             logfunc(f'Could not hash {file_info.source_path}: {ex}')
+             return None, kind
+-        file_info.sha256 = digest.hexdigest()
+-    return file_info.sha256, kind
++        setattr(file_info, algorithm, digest.hexdigest())
++    return getattr(file_info, algorithm), kind
+ 
+ 
+ @screen_log_session
+@@ -517,6 +590,7 @@ def crunch_artifacts(
+     logfunc('By: Alexis Brignoni | @AlexisBrignoni | abrignoni.com')
+     logfunc('By: Yogesh Khatri   | @SwiftForensics | swiftforensics.com')
+     logfunc('--------------------------------------------------------------------------------------')
++    android_keystore.report_supplied_keystore()  # LEXIS
+     signal_backup.report_supplied_recovery_key()
+     logdevinfo()
+     
+@@ -541,6 +615,11 @@ def crunch_artifacts(
+             seeker = FileSeekerRaw(input_path, out_params.data_folder, password=image_password,
+                                    found=found_members)
+ 
++        elif extracttype == 'ab':
++            seeker = _android_backup_seeker(input_path, out_params, image_password)
++            if seeker is None:
++                return False
++
+         else:
+             logfunc('Error on argument -o (input type)')
+             return False
+@@ -561,23 +640,31 @@ def crunch_artifacts(
+         logfunc('--------------------------------------------------------------------------------------')
+         logfunc('Run')
+         logfunc(f'  Modules loaded: {len(loader) - 1:,}') # excluding usagestatsVersion
++        for notice in plugin_loader.NOTICES:  # LEXIS: modules skipped, extensions not applied
++            logfunc(notice)
+         if profile_filename:
+             logfunc(f'  Profile: {profile_filename}')
+         logfunc(f'  Artifact categories to parse: {selected_count:,}')
+         input_path = input_text(input_path, found_members)
+         logfunc(f'  Input: {input_path}')
+         hashes = None
+-        if hash_files:
++        algorithm = 'sha256' if hash_files is True else (hash_files or None)
++        # every run records the staged files' times; a digest other than SHA-256 has
++        # no column of its own in _file_path_list, so it gets one named after it
++        own_column = algorithm not in (None, 'sha256')
++        lava_add_file_path_columns(STAGED_TIME_SQL_COLUMNS
++                                   + (((algorithm, 'TEXT'),) if own_column else ()))
++        if algorithm:
+             # opt in (--hash): each staged file is hashed once, after it is staged and
+             # before any artifact opens it, so the digest is of the bytes staged
+-            logfunc("Staged files are hashed (SHA-256) as they are staged, and their recorded "
+-                    "times kept: in LAVA's _file_path_list and _TSV Exports/_Staged files SHA-256.tsv")
++            label = HASH_ALGORITHMS[algorithm]
++            logfunc(f"Staged files are hashed ({label}) as they are staged: in LAVA's "
++                    f"_file_path_list and _TSV Exports/_Staged files {label}.tsv")
+             tsv_folder = os.path.join(out_params.output_folder_base, '_TSV Exports')
+             os.makedirs(tsv_folder, exist_ok=True)
+-            hashes = open(os.path.join(tsv_folder, '_Staged files SHA-256.tsv'), 'w',
++            hashes = open(os.path.join(tsv_folder, f'_Staged files {label}.tsv'), 'w',
+                           encoding='utf8', newline='')
+-            hashes.write(STAGED_FILES_TSV_HEADER)
+-            lava_add_file_path_columns(STAGED_TIME_SQL_COLUMNS)
++            hashes.write(staged_files_tsv_header(label))
+         hash_counts = {}
+         logfunc('\n--------------------------------------------------------------------------------------')
+ 
+@@ -624,7 +711,12 @@ def crunch_artifacts(
+                 lava_insert_sqlite_artifact_search_pattern(
+                     artifact_search_pattern_id, plugin.module_name, plugin.name, artifact_search_regex)
+                 pattern_already_searched = artifact_search_regex in seeker.searched
+-                found = seeker.search(artifact_search_regex)
++                try:
++                    found = seeker.search(artifact_search_regex)
++                except Exception as ex:  # pylint: disable=broad-exception-caught
++                    # a damaged or crafted entry costs this search, not the whole run
++                    logfunc(f'Searching {artifact_search_regex} for {plugin.name} had errors: {ex}')
++                    found = []
+                 if not found:
+                     log.write(f'<ul><li>No file found for regex <i>{esc(artifact_search_regex)}</i></li></ul>')
+                 else:
+@@ -639,10 +731,13 @@ def crunch_artifacts(
+                             if not pattern_already_searched and file_path_id not in file_path_ids:
+                                 file_info = seeker.file_infos.get(pathh)
+                                 digest, kind = staged_file_record(seeker, pathh, file_info,
+-                                                                  hash_files)
++                                                                  algorithm)
++                                extra = staged_time_values(file_info)
++                                if own_column:
++                                    extra[algorithm] = digest
+                                 lava_insert_sqlite_file_path(file_path_id, file_info.source_path,
+-                                                             digest, kind,
+-                                                             staged_time_values(file_info) if hash_files else None)
++                                                             None if own_column else digest,
++                                                             kind, extra)
+                                 if hashes is not None:
+                                     hashes.write(staged_files_tsv_line(file_info, kind, digest))
+                                     hash_counts[digest is not None] = \
+@@ -675,10 +770,10 @@ def crunch_artifacts(
+                     plugin_run_times.append((plugin.name, plugin_elapsed))
+                     logfunc('{} [{}] artifact failed after {:.1f}s'.format(
+                         plugin.name, plugin.module_name, plugin_elapsed))
+-                    lava_add_module(plugin.module_name, "Error", len(files_found), plugin.name)
++                    lava_add_module(getattr(plugin.method, 'module_ran', plugin.module_name), "Error", len(files_found), plugin.name)
+                     lava_commit()
+                     continue  # nope
+-                lava_add_module(plugin.module_name, "Complete", len(files_found), plugin.name)
++                lava_add_module(getattr(plugin.method, 'module_ran', plugin.module_name), "Complete", len(files_found), plugin.name)
+             else:
+                 lava_add_module(plugin.module_name, "No files found", 0, plugin.name)
+                 logfunc("No file found")

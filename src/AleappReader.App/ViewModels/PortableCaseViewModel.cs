@@ -47,8 +47,8 @@ public partial class PortableCaseViewModel : ObservableObject
     [ObservableProperty] private bool sign = true;
     /// <summary>The fingerprint the recipient compares, by another channel, with the one the reader shows them.</summary>
     public string SignText { get; } = ExaminerKey.Fingerprint() is { } f
-        ? $"Your examiner key's fingerprint: {f}. Give it to the recipient by another channel (mail, phone, the report)."
-        : "Your examiner key is created on the first signed case, in your Windows key store: it never leaves this account.";
+        ? Core.Loc.T("Your examiner key's fingerprint: {0}. Give it to the recipient by another channel (mail, phone, the report).", f)
+        : Core.Loc.T("Your examiner key is created on the first signed case, in your Windows key store: it never leaves this account.");
     [ObservableProperty] private bool includeFileSystem;
     [ObservableProperty] private bool allRead;
     /// <summary>Files tagged in Extraction Files or the gallery: carried with the case so the recipient sees them in its file system.</summary>
@@ -83,7 +83,7 @@ public partial class PortableCaseViewModel : ObservableObject
     void UpdateSelection()
     {
         var on = AllItems.Where(i => i.IsChecked).ToList();
-        SelectionText = $"{on.Count:N0} of {AllItems.Count():N0} artifacts · {on.Sum(i => i.Artifact.RecordCount):N0} records";
+        SelectionText = Core.Loc.T("{0:N0} of {1:N0} artifacts · {2:N0} records", on.Count, AllItems.Count(), on.Sum(i => i.Artifact.RecordCount));
         Estimate();
     }
 
@@ -103,20 +103,20 @@ public partial class PortableCaseViewModel : ObservableObject
     {
         var n = ++_estimate;
         if (!IncludeFileSystem && !(IncludeTaggedFiles && TaggedFileCount > 0)) { FileSystemText = ""; return; }
-        FileSystemText = "Counting the files…";
+        FileSystemText = Core.Loc.T("Counting the files…");
         var sel = Selection();
         string text;
         try
         {
             var fs = await Task.Run(() => PortableCase.FileSystemFiles(_s, sel));
             int x = fs.Count(f => f.FromExtraction), missing = fs.Count(f => f.Size < 0);
-            text = $"{fs.Count:N0} files · {Size(fs.Where(f => f.Size > 0).Sum(f => f.Size))} · {x:N0} from the extraction, " +
-                   $"{fs.Count - x - missing:N0} from ALEAPP's copies" + (missing > 0 ? $", {missing:N0} missing" : "") +
-                   (_s.Extraction is null ? " · extraction not found: locate it in Extraction Files to read the originals" : "");
+            text = Core.Loc.T("{0:N0} files · {1} · {2:N0} from the extraction", fs.Count, Size(fs.Where(f => f.Size > 0).Sum(f => f.Size)), x) + ", " +
+                   Core.Loc.T("{0:N0} from ALEAPP's copies", fs.Count - x - missing) + (missing > 0 ? ", " + Core.Loc.T("{0:N0} missing", missing) : "") +
+                   (_s.Extraction is null ? " · " + Core.Loc.T("extraction not found: locate it in Extraction Files to read the originals") : "");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            text = "Cannot count the files: " + e.Message;
+            text = Core.Loc.T("Cannot count the files: {0}", e.Message);
         }
         if (n == _estimate) FileSystemText = text;
     }
@@ -142,8 +142,8 @@ public partial class PortableCaseViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(NotRunning))]
     async Task Build()
     {
-        if (!AllItems.Any(i => i.IsChecked)) { Log += "Select at least one artifact.\n"; return; }
-        if (TaggedOnly && TaggedCount == 0) { Log += "No tagged items: tag records first or include all records.\n"; return; }
+        if (!AllItems.Any(i => i.IsChecked)) { Log += Core.Loc.T("Select at least one artifact.") + "\n"; return; }
+        if (TaggedOnly && TaggedCount == 0) { Log += Core.Loc.T("No tagged items: tag records first or include all records.") + "\n"; return; }
         var sel = Selection();
         Running = true;
         _cts = new CancellationTokenSource();
@@ -154,11 +154,11 @@ public partial class PortableCaseViewModel : ObservableObject
             Progress = 100.0 * b.Done / Math.Max(1, b.Total);
             if ((int)Progress == lastPct) return; // one label update per percent, not per megabyte
             lastPct = (int)Progress;
-            StatusText = $"Writing {Size(b.Done)} of {Size(b.Total)} ({lastPct}%)";
+            StatusText = Core.Loc.T("Writing {0} of {1} ({2}%)", Size(b.Done), Size(b.Total), lastPct);
         });
         var (zip, reader, sign) = (ZipPath, IncludeReader ? Reader : null, Sign);
         Progress = 0;
-        StatusText = "Preparing the content…";
+        StatusText = Core.Loc.T("Preparing the content…");
         try
         {
             string? fingerprint = null;
@@ -168,29 +168,29 @@ public partial class PortableCaseViewModel : ObservableObject
                 using var key = sign ? ExaminerKey.Open(create: true) : null;
                 fingerprint = key is null ? null : PortableCase.Fingerprint(key);
                 PortableCase.Build(_s, zip, sel, reader, "AleappReader.exe", progress, _cts.Token, bytes, key);
-                ((IProgress<string>)progress).Report("Computing the SHA-256 of the case…");
+                ((IProgress<string>)progress).Report(Core.Loc.T("Computing the SHA-256 of the case…"));
                 using var f = File.OpenRead(zip);
                 using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
                 var buf = new byte[1 << 20];
                 for (int n; (n = f.Read(buf)) > 0;) { _cts.Token.ThrowIfCancellationRequested(); hash.AppendData(buf, 0, n); }
                 return Convert.ToHexStringLower(hash.GetHashAndReset());
             });
-            StatusText = $"Completed: {zip} · {Size(new FileInfo(zip).Length)} · SHA-256 {sha}" +
-                         (fingerprint is null ? " · not signed" : $" · signed, key fingerprint {fingerprint}");
+            StatusText = Core.Loc.T("Completed: {0} · {1} · SHA-256 {2}", zip, Size(new FileInfo(zip).Length), sha) +
+                         (fingerprint is null ? " · " + Core.Loc.T("not signed") : " · " + Core.Loc.T("signed, key fingerprint {0}", fingerprint));
             Log += StatusText + "\n";
             ExportLog.Add("Portable case" + (fingerprint is null ? "" : " (signed)"), zip, $"SHA-256 {sha}", _s);
         }
         catch (OperationCanceledException)
         {
-            StatusText = File.Exists(zip) ? $"Cancelled after the case was written: {zip} is complete; the reader beside it or the SHA-256 may be missing."
-                                          : "Cancelled: no portable case was written.";
-            Log += "Cancelled.\n";
+            StatusText = File.Exists(zip) ? Core.Loc.T("Cancelled after the case was written: {0} is complete; the reader beside it or the SHA-256 may be missing.", zip)
+                                          : Core.Loc.T("Cancelled: no portable case was written.");
+            Log += Core.Loc.T("Cancelled.") + "\n";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException
                                       or Microsoft.Data.Sqlite.SqliteException or System.Security.Cryptography.CryptographicException)
         {
-            StatusText = "Failed: " + e.Message;
-            Log += "Failed: " + e.Message + "\n";
+            StatusText = Core.Loc.T("Failed: {0}", e.Message);
+            Log += Core.Loc.T("Failed: {0}", e.Message) + "\n";
         }
         finally { Running = false; }
     }

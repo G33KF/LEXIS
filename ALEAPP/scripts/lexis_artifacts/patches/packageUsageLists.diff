@@ -1,0 +1,141 @@
+--- a/scripts/artifacts/packageUsageLists.py
++++ b/scripts/lexis_artifacts/LEXIS_PackageUsageLists.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/packageUsageLists.py with the LEXIS changes (marked LEXIS). It declares the
++# same artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "packageUsage": {
+         "name": "Package Usage - Last Use by Reason",
+@@ -118,6 +120,21 @@
+ _DCL_LINE = re.compile(r'([A-Z]):([0-9]+):([^:,]+(?:,[^:,]+)*):((?:[^\\]|\\[\\nr])+)')
+ _DCL_TYPES = {'D': 'D (dex)', 'N': 'N (native)'}
+ _ESCAPES = {'\\': '\\', 'n': '\n', 'r': '\r'}
++# LEXIS: the source's own record pattern, which also takes a record with no loading package or a bad escape
++_DCL_LOOSE = re.compile(r'([A-Z]):([0-9]+):([^:]*):(.*)')
++
++
++def _log_mtime(context, path, label):
++    """LEXIS: the file's modification time in the run log, when the extraction records one."""
++    info = (getattr(context.get_seeker(), 'file_infos', None) or {}).get(path)
++    when = getattr(info, 'modification_date', None)
++    logfunc(f'{label}: {path} modified {when}' if when else f'{label}: {path}: no modification time recorded')
++
++
++def _dedup(rows):
++    """LEXIS: a row another file already gave (another view of the same file) is dropped; Source File is last."""
++    first = {}
++    return [row for row in rows if first.setdefault(row[:-1], row[-1]) == row[-1]]
+ 
+ 
+ def _lines(context, label):
+@@ -135,6 +152,7 @@
+         lines = text.split('\n')
+         if text.endswith('\n'):
+             lines.pop()
++        _log_mtime(context, file_found, label)
+         yield file_found, relative, lines
+ 
+ 
+@@ -148,14 +166,14 @@
+ 
+ @artifact_processor
+ def packageUsage(context):
+-    data_headers = (('Last Use', 'datetime'), 'Package', 'Reason')
++    data_headers = (('Last Use', 'datetime'), 'Package', 'Reason', 'Reason Index (as stored)', 'Source File')  # LEXIS
+     label = 'Package Usage'
+     data_list, sources = [], []
+     for path, relative, lines in _lines(context, label):
+         version_one = lines and lines[0] == 'PACKAGE_USAGE__VERSION_1'
+-        # Check the whole file before reporting a headerless pair from a mixed or damaged store.
+-        if not version_one and (not lines or any(line.startswith('PACKAGE_USAGE__') or
+-                                                not re.fullmatch(r'\S+ \S+', line) for line in lines)):
++        # LEXIS: a headerless file is read line by line, a line with another count of times logged and read by
++        # position (the platform stops at it); only another PACKAGE_USAGE__ header is refused.
++        if not version_one and (not lines or lines[0].startswith('PACKAGE_USAGE__')):
+             logfunc(f'{label}: {relative}: unrecognized package usage format, not read')
+             continue
+         rows = []
+@@ -164,6 +182,8 @@
+             if not line.strip():
+                 continue
+             tokens = line.split(' ')
++            if len(tokens) != (9 if version_one else 2):  # LEXIS
++                logfunc(f'{label}: {relative} line {number}: {len(tokens) - 1} times, read as stored')
+             for index, value in enumerate(tokens[1:]):
+                 when = _ms(value)
+                 if when is None:
+@@ -171,16 +191,16 @@
+                         logfunc(f'{label}: {relative} line {number}: time {value!r} not a positive integer')
+                     continue
+                 reason = _REASONS.get(index, f'index {index}') if version_one else ''
+-                rows.append((when, tokens[0], reason))
++                rows.append((when, tokens[0], reason, index if version_one else 'none (version 0)', relative))
+         if rows:
+             sources.append(path)
+         data_list += rows
+-    return data_headers, data_list, '\n'.join(sources)
++    return data_headers, _dedup(data_list), '\n'.join(sources)
+ 
+ 
+ @artifact_processor
+ def packageDynamicCode(context):
+-    data_headers = ('Android User', 'Owning Package', 'File Type', 'Loading Package', 'File Path')
++    data_headers = ('Android User', 'Owning Package', 'File Type', 'Loading Package', 'File Path', 'Source File')
+     label = 'Dynamic Code Loading'
+     data_list, sources = [], []
+     for path, relative, lines in _lines(context, label):
+@@ -189,29 +209,36 @@
+             continue
+         rows = []
+         owner = None
++        records = 0
+         for number, line in enumerate(lines[1:], 2):
+             if line.startswith('P:'):
+                 owner = line[2:]
+                 continue
+             match = _DCL_LINE.fullmatch(line)
++            loose = not match and owner and _DCL_LOOSE.fullmatch(line)  # LEXIS
++            if loose:
++                logfunc(f'{label}: {relative} line {number}: no loading package or a bad escape, kept as stored')
++                match = loose
+             if not match or not owner:
+                 if line:
+                     logfunc(f'{label}: {relative} line {number}: malformed, skipped')
+                 continue
+             kind, user, loaders, stored = match.groups()
+-            file_path = re.sub(r'\\([\\nr])', lambda m: _ESCAPES[m[1]], stored)
+-            for loader in loaders.split(','):
+-                rows.append((user, owner, _DCL_TYPES.get(kind, kind), loader, file_path))
++            file_path = stored if loose else re.sub(r'\\([\\nr])', lambda m: _ESCAPES[m[1]], stored)
++            records += 1
++            for loader in [name for name in loaders.split(',') if name] or ['']:
++                rows.append((user, owner, _DCL_TYPES.get(kind, kind), loader, file_path, relative))
++        logfunc(f'{label}: {relative}: {records} file records')  # LEXIS
+         if rows:
+             sources.append(path)
+         data_list += rows
+-    return data_headers, data_list, '\n'.join(sources)
++    return data_headers, _dedup(data_list), '\n'.join(sources)
+ 
+ 
+ @artifact_processor
+ def packageDiskStats(context):
+     data_headers = (('Query Time', 'datetime'), 'Package', 'App Size (as stored)', 'App Data Size (as stored)',
+-                    'Cache Size (as stored)')
++                    'Cache Size (as stored)', 'Source File')  # LEXIS
+     label = 'Disk Stats'
+     data_list, sources = [], []
+     for path, relative, lines in _lines(context, label):
+@@ -224,10 +251,10 @@
+             time = doc.get('queryTime')
+             query = (_ms(time) if type(time) is int else None) or ''  # pylint: disable=unidiomatic-typecheck
+             for values in zip(*columns, strict=True):
+-                rows.append((query, *values))
++                rows.append((query, *values, relative))
+         except (ValueError, KeyError, TypeError) as ex:
+             logfunc(f'{label}: {relative} stopped after {len(rows)} rows: {type(ex).__name__}')
+         if rows:
+             sources.append(path)
+         data_list += rows
+-    return data_headers, data_list, '\n'.join(sources)
++    return data_headers, _dedup(data_list), '\n'.join(sources)

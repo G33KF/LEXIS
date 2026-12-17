@@ -18,6 +18,7 @@ Functions:
     lava_add_module: Adds module information to the LAVA data.
     lava_create_sqlite_table: Creates a SQLite table for artifact data.
     lava_insert_sqlite_data: Inserts data rows into a SQLite table.
+    lava_blank_invalid_media_refs: Logs and blanks media column values that are not media references.
     lava_iter_artifact_rows: Streams stored artifact rows back from LAVA.
     lava_get_media_item: Retrieves media item information from database.
     lava_insert_sqlite_media_item: Inserts media item metadata into database.
@@ -31,7 +32,7 @@ import json
 import sqlite3
 import sys
 import os
-from platform import platform
+from platform import machine, platform
 from collections import OrderedDict
 import math
 import re
@@ -39,7 +40,7 @@ import datetime
 import queue
 import threading
 
-from scripts.version_info import leapp_name, leapp_version
+from leapp_functions import leapp
 from scripts.context import Context
 
 # Global variables
@@ -50,6 +51,9 @@ lava_json_name = '_lava_data.lava'
 lava_db_path = None
 _QUEUE_STOP = object()
 LAVA_SCHEMA_VERSION = 2
+# How many distinct invalid media references are logged per artifact before the rest are not.
+_INVALID_MEDIA_REF_LOG_LIMIT = 5
+_invalid_media_refs_logged = {}
 
 
 def sanitize_sql_name(name):
@@ -94,17 +98,23 @@ def quote_sql_name(name):
 
 def get_sql_type(python_type):
     """
-    Convert Python type names to SQL type names for database schema creation.
+    Convert a header type name to the SQL column type used when creating the table.
     Args:
-        python_type (str): The name of the Python type as a string (e.g., 'datetime', 'date', 'str').
+        python_type (str): The header type as a string (e.g., 'datetime', 'date', 'number').
     Returns:
-        str: The corresponding SQL type name. Returns 'INTEGER' for datetime and date types,
-             and 'TEXT' as the default for all other types.
+        str: 'INTEGER' for datetime, 'NUMERIC' for number, latitude and longitude, and
+             'TEXT' for date and every other type. A NUMERIC column stores values that read
+             as numbers as INTEGER or REAL, so LAVA sorts them as numbers, and keeps anything
+             else as text. It also rewrites the written form of what it converts ('007' is
+             stored as 7, '37.7700' as 37.77).
     """
 
     type_map = {
         'datetime': 'INTEGER',
         'date': 'TEXT',
+        'number': 'NUMERIC',
+        'latitude': 'NUMERIC',
+        'longitude': 'NUMERIC',
     }
     return type_map.get(python_type, 'TEXT')
 
@@ -276,7 +286,7 @@ def _restore_lava_value(value, column_type=None):
     return value
 
 
-def initialize_lava(input_path, output_path, input_type, profile_filename=None):
+def initialize_lava(input_path, output_path, input_type, profile_filename=None, case_data=None):
     '''
     Initialize the LAVA data.
     Args:
@@ -284,21 +294,29 @@ def initialize_lava(input_path, output_path, input_type, profile_filename=None):
         output_path: The path to the output file.
         input_type: The type of input file.
         profile_filename: The profile file used for module selection, if any.
+        case_data: Optional dictionary of user-supplied case information.
     '''
 
     # lava_data and lava_db are module level singletons for the run; this is the one
     # function that creates them, so the global statement is deliberate.
     global lava_data, lava_db, lava_db_path  # pylint: disable=global-statement
 
+    # The logo's path on the examiner's machine is not case information, so it stays out
+    # of the LAVA output. The logo itself (mimetype and base64) is kept.
+    if isinstance(case_data, dict):
+        case_data = {key: value for key, value in case_data.items() if key != 'Agency Logo Path'}
+    else:
+        case_data = {}
+
     lava_data = {
         "lava_schema_version": LAVA_SCHEMA_VERSION,
         "parser_info": {
-            "leapp_name": leapp_name,
-            "leapp_version": leapp_version,
+            "leapp_name": leapp.name,
+            "leapp_version": leapp.version,
             # LEXIS: this build loads scripts/lexis_artifacts, so the report says it was made by LEXIS
             # even when no LEXIS module found data (only modules with data are listed under modules).
             "processed_with": ("LEXIS" if os.path.isdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "lexis_artifacts"))
-                               else leapp_name),
+                               else leapp.name),
             # From source the script's name says which program runs. A build is one
             # executable that opens the window when started without arguments, so there the
             # GUI module having been loaded is what says it.
@@ -307,6 +325,10 @@ def initialize_lava(input_path, output_path, input_type, profile_filename=None):
                            else "CLI"),
             "package": "Source code" if not getattr(sys, 'frozen', False) else "Binary",
             "OS": platform(),
+            # The machine the Python process reports. platform() leaves it out on
+            # Windows. Under emulation (Rosetta, x64 on Windows ARM64) it can be the
+            # emulated architecture, not the host's.
+            "architecture": machine(),
             "start_timestamp": int(datetime.datetime.now(datetime.timezone.utc).timestamp())
         },
         "param_input": input_path,
@@ -314,6 +336,7 @@ def initialize_lava(input_path, output_path, input_type, profile_filename=None):
         "param_type": input_type,
         "param_profile": profile_filename,
         "profile_used": profile_filename is not None,
+        "case_data": case_data,
         "processing_status": "In Progress",
         "lava_db_name": lava_db_name,
         "modules": [],
@@ -325,6 +348,7 @@ def initialize_lava(input_path, output_path, input_type, profile_filename=None):
 
     lava_db_path = os.path.join(output_path, lava_db_name)
     lava_db = sqlite3.connect(lava_db_path)
+    _invalid_media_refs_logged.clear()
 
     cursor = lava_db.cursor()
     cursor.execute('''CREATE TABLE _artifact_search_patterns (
@@ -332,9 +356,13 @@ def initialize_lava(input_path, output_path, input_type, profile_filename=None):
                         module_name TEXT NOT NULL,
                         artifact_name TEXT NOT NULL,
                         regex TEXT NOT NULL)''')
+    # sha256 is the staged copy's digest when staged files are hashed (--hash) and
+    # its kind is one that is; kind is what the evidence holds at file_path
     cursor.execute('''CREATE TABLE _file_path_list (
                         id INTEGER PRIMARY KEY,
-                        file_path TEXT NOT NULL)''')
+                        file_path TEXT NOT NULL,
+                        sha256 TEXT,
+                        kind TEXT)''')
     cursor.execute('''CREATE TABLE _artifact_pattern_to_file (
                         id INTEGER PRIMARY KEY,
                         artifact_search_pattern_id INTEGER NOT NULL,
@@ -373,6 +401,7 @@ def initialize_lava(input_path, output_path, input_type, profile_filename=None):
                             lmi.is_embedded
                         FROM _lava_media_references as lmr
                         LEFT JOIN _lava_media_items as lmi ON lmr.media_item_id = lmi.id''')
+    lava_db.commit()
 
 
 # Conversation view keys whose value is data rather than a column name. LAVA reads these two
@@ -625,6 +654,72 @@ def lava_create_sqlite_table(table_name, data):
     return sanitized_table_name, column_map, object_columns
 
 
+def _log_invalid_media_ref(label, ref):
+    """Log one invalid media reference, at most _INVALID_MEDIA_REF_LOG_LIMIT per label."""
+    # ilapfuncs imports this module, so logfunc is imported when it is first needed.
+    from scripts.ilapfuncs import logfunc  # pylint: disable=import-outside-toplevel
+
+    shown = repr(ref)
+    if len(shown) > 80:
+        shown = shown[:77] + '...'
+    logged = _invalid_media_refs_logged.setdefault(label, set())
+    if shown in logged or len(logged) > _INVALID_MEDIA_REF_LOG_LIMIT:
+        return
+    logged.add(shown)
+    if len(logged) > _INVALID_MEDIA_REF_LOG_LIMIT:
+        logfunc(f"{label}: more media column values are not media references; not logging the rest")
+    else:
+        logfunc(f"{label}: media column value {shown} is not a reference from check_in_media; left blank")
+
+
+def lava_blank_invalid_media_refs(rows, media_indexes, label):
+    """
+    Yield rows with the media column values that are not media references removed.
+
+    A media column holds the IDs that check_in_media and check_in_embedded_media return.
+    Any other value (a file name, an ID from the source database) has no row in
+    _lava_media_references, so neither LAVA nor the HTML report can resolve it. Each such
+    value is logged and removed: a single value becomes None, and a list keeps only the
+    references that exist, or becomes None when none do.
+
+    Args:
+        rows (iterable): Rows of the artifact, each a sequence of values.
+        media_indexes (iterable): Positions of the media columns in a row.
+        label (str): Name used in the log message, normally the artifact name.
+    Yields:
+        tuple or the original row: The row, as a new tuple when a value was removed.
+    """
+    media_indexes = list(media_indexes)
+    known = {}
+
+    def is_reference(ref):
+        if not isinstance(ref, str):
+            return False
+        if ref not in known:
+            known[ref] = lava_get_media_references(ref) is not None
+        return known[ref]
+
+    for row in rows:
+        checked_row = None
+        for idx in media_indexes:
+            cell = row[idx]
+            if not cell:
+                continue
+            refs = cell if isinstance(cell, list) else [cell]
+            invalid = [ref for ref in refs if not is_reference(ref)]
+            if not invalid:
+                continue
+            for ref in invalid:
+                _log_invalid_media_ref(label, ref)
+            if checked_row is None:
+                checked_row = list(row)
+            if isinstance(cell, list):
+                checked_row[idx] = [ref for ref in refs if is_reference(ref)] or None
+            else:
+                checked_row[idx] = None
+        yield row if checked_row is None else tuple(checked_row)
+
+
 # column_map is unused here but is part of the established call signature: every caller
 # receives it from lava_create_sqlite_table and passes it straight through, so dropping
 # the parameter would mean touching every artifact that writes to LAVA.
@@ -636,7 +731,8 @@ def lava_insert_sqlite_data(
         column_map,  # pylint: disable=unused-argument
         batch_size=10000,
         async_write=False,
-        queue_size=5000):
+        queue_size=5000,
+        label=None):
     """
     Insert data into a SQLite database table with automatic column sanitization and type conversion.
     This function handles the insertion of multiple rows of data into a specified SQLite table,
@@ -655,6 +751,8 @@ def lava_insert_sqlite_data(
         batch_size (int): Maximum rows to insert per SQLite executemany call.
         async_write (bool): If True, prepare and insert rows on a writer thread.
         queue_size (int): Maximum rows waiting for the async writer.
+        label (str): Name used when logging a media column value that is not a media
+                     reference (see lava_blank_invalid_media_refs). Defaults to table_name.
     Returns:
         int: Number of rows inserted.
     """
@@ -672,6 +770,12 @@ def lava_insert_sqlite_data(
     query = f"INSERT INTO {quote_sql_name(table_name)} ({quoted_columns}) VALUES ({placeholders})"
 
     column_types = [object_columns.get(column) for column in sanitized_columns]
+
+    # Checked here, before any writer thread, so every LAVA write is covered, streamed
+    # rows included. The lookup needs lava_db, which belongs to this thread.
+    media_indexes = [index for index, column_type in enumerate(column_types) if column_type == 'media']
+    if media_indexes:
+        data = lava_blank_invalid_media_refs(data, media_indexes, label or table_name)
 
     def prepare_row(row):
         if isinstance(row, sqlite3.Row):
@@ -997,20 +1101,39 @@ def lava_insert_sqlite_artifact_search_pattern(artifact_regex_id, module_name, a
         print(str(e))
 
 
-def lava_insert_sqlite_file_path(file_id, file_path):
+def lava_add_file_path_columns(columns):
+    """
+    Add columns to the _file_path_list table: the staged files' times, and the digest
+    of a --hash algorithm other than SHA-256, which has no column of its own.
+    Args:
+        columns (iterable): (column name, SQLite type) pairs.
+    """
+    cursor = lava_db.cursor()
+    for name, sql_type in columns:
+        cursor.execute(f'ALTER TABLE _file_path_list ADD COLUMN {quote_sql_name(name)} {sql_type}')
+
+
+def lava_insert_sqlite_file_path(file_id, file_path, sha256=None, kind=None, times=None):
     """
     Insert a file path record into the _file_path_list table.
     Args:
         file_id (int): Unique identifier for the file path entry.
         file_path (str): Relative file path to store.
+        sha256 (str): The staged copy's SHA-256, when staged files are hashed.
+        kind (str): What the evidence holds at file_path (FileInfo.kind).
+        times (dict): {column: value} for the columns lava_add_file_path_columns
+            added; None leaves them out.
     """
 
+    columns = ['id', 'file_path', 'sha256', 'kind']
+    data = [file_id, file_path, sha256, kind]
+    for name, value in (times or {}).items():
+        columns.append(name)
+        data.append(value)
     cursor = lava_db.cursor()
-    sql = '''INSERT INTO _file_path_list
-                ("id", "file_path")
-                VALUES (?, ?)'''
-
-    data = (file_id, file_path)
+    sql = f'''INSERT INTO _file_path_list
+                ({", ".join(quote_sql_name(name) for name in columns)})
+                VALUES ({", ".join("?" for _ in columns)})'''
 
     try:
         cursor.execute(sql, data)
@@ -1039,11 +1162,11 @@ def lava_insert_sqlite_artifact_link_pattern_to_file(artifact_regex_id, file_id)
         print(str(e))
 
 
-def lava_finalize_output(output_path):
+def lava_finalize_output(output_path, processing_status="Complete"):
     """
     Finalizes the LAVA output by completing data processing and saving results.
     This function performs the following operations:
-    1. Sets the processing status to "Complete"
+    1. Sets the processing status, which LAVA shows as it is
     2. Sorts modules alphabetically by module name
     3. Sorts artifact categories alphabetically
     4. Sorts artifacts within each category alphabetically by name
@@ -1051,6 +1174,7 @@ def lava_finalize_output(output_path):
     6. Closes the SQLite database connection
     Args:
         output_path (str): The directory path where the LAVA JSON output file will be saved
+        processing_status (str): "Complete", or "Stopped" when artifacts were left unparsed
     Global Variables:
         lava_data (dict): Global dictionary containing LAVA processing data including modules,
                           artifacts, and processing status
@@ -1059,7 +1183,7 @@ def lava_finalize_output(output_path):
     """
 
 
-    lava_data["processing_status"] = "Complete"
+    lava_data["processing_status"] = processing_status
 
     # Sort modules alphabetically
     lava_data["modules"].sort(key=lambda x: x["module_name"])

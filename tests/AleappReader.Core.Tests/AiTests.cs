@@ -8,6 +8,14 @@ public sealed class AiTests : IDisposable
     readonly string _db = Path.Combine(Path.GetTempPath(), "AleappReaderTests", Guid.NewGuid().ToString("N") + "-ai.db");
     public void Dispose() { _c.Dispose(); try { File.Delete(_db); } catch (IOException) { } }
 
+    [Fact]
+    public void Task115_the_exploration_passes_the_chosen_model_only_when_one_is_chosen()
+    {
+        Assert.Empty(ClaudeCli.RunModel(null));
+        Assert.Empty(ClaudeCli.RunModel("  "));
+        Assert.Equal(["--model", "sonnet"], ClaudeCli.RunModel(" sonnet "));
+    }
+
     [Theory]
     [InlineData("http://localhost:11434", "local")]
     [InlineData("http://127.0.0.1:1234/v1", "local")]
@@ -21,6 +29,16 @@ public sealed class AiTests : IDisposable
     [InlineData("not a url", "remote")]
     public void Provider_location_is_judged_from_the_address(string address, string where) =>
         Assert.Equal(where, new AiProvider("x", AiKind.OpenAi, address).Where);
+
+    [Theory] // from Alessio Ferrara's fork (github.com/Medvjed80/LEXIS)
+    [InlineData("http://localhost:11434", false)]
+    [InlineData("http://192.168.1.20:11434", false)]
+    [InlineData("http://gpu-box:11434", false)]
+    [InlineData("https://api.openai.com/v1", false)]
+    [InlineData("http://api.example.com/v1", true)]
+    [InlineData("http://172.32.0.5:1234/v1", true)]
+    public void AiProvider_plain_http_is_refused_only_outside_the_network(string address, bool refused) =>
+        Assert.Equal(refused, AiProvider.IsPlainHttpOutside(address));
 
     /// <summary>Live check against a local model server, only when LEXIS_AI_URL and LEXIS_AI_MODEL are set
     /// (e.g. http://localhost:1235/v1 and google/gemma-4-e2b); synthetic records only.</summary>
@@ -138,11 +156,19 @@ public sealed class AiTests : IDisposable
         // text in any script goes as written, not as \u escapes; the answer's language is said before and after the records
         var p = AiText.Summarize("""{"key":"[get_chat#1]","Body":"明天见"}""", "Italian");
         Assert.Contains("明天见", p);
-        Assert.EndsWith("then answer in Italian. Words quoted from a record stay as written there.", p);
+        Assert.EndsWith("then answer in Italian. Headings and labels too are written in Italian, never left in the language of this " +
+            "request. Words quoted from a record stay as written there.", p);
         Assert.Contains("ANSWER SO FAR", AiText.Continue(p, "- x [get_chat#1]", "{}"));
         Assert.EndsWith("Words quoted from a record stay as written there.", AiText.Continue(p, "- x [get_chat#1]", "{}"));
         Assert.DoesNotContain("明天见", AiText.PromptOf(p));
         Assert.Contains("match by meaning", AiText.Theme("Drugs", "- prices", "{}", "Italian"));
+        // a COE heading left in English is written in the answer language; a heading inside a sentence, or another language, stays
+        Assert.Equal("Risposta:\n- x\n**Risultati chiave:**\n## Lacune e limiti:\n- the Evidence: x",
+            AiText.CoeHeadingsIn("Answer:\n- x\n**Key findings:**\n## Gaps and limits:\n- the Evidence: x", "Italiano"));
+        Assert.Equal("Constats clés:", AiText.CoeHeadingsIn("Key findings:", "French"));
+        Assert.Equal("Answer:", AiText.CoeHeadingsIn("Answer:", "Spanish"));
+        // every heading CoeReview asks for (qwen3.5-4b left Steps and Lanes in English, 2026-11-30); a lane's own point stays
+        Assert.Equal("Passaggi:\n- S1: x\nCorsie:\n- Device: x", AiText.CoeHeadingsIn("Steps:\n- S1: x\nLanes:\n- Device: x", "Italian"));
 
         var (known, unknown) = AiText.Check("A greets B [get_chat#1]; then [get_chat#2] and [get_chat#1] again.", keys);
         Assert.Equal(["[get_chat#1]"], known);
@@ -221,6 +247,26 @@ public sealed class AiTests : IDisposable
     }
 
     [Fact]
+    public void Task181_a_saved_answer_is_found_by_scope_kind_model_and_input_and_the_estimate_comes_from_the_answered_sends()
+    {
+        var store = new AiStore(_db);
+        var p = new AiProvider("lm", AiKind.OpenAi, "http://localhost:1/v1");
+        var sha = AiStore.InputSha("COE review", "Quick", "", "events");
+        Assert.NotEqual(sha, AiStore.InputSha("COE review", "Thorough", "", "events"));
+        Assert.Null(store.SecondsPerChar("gemma"));
+        var send = store.LogSend(p, "gemma", "COE review", "events");
+        store.Mark(send, AiStore.Answered, "");
+        var saved = store.Save(p, "gemma", "COE review", "task", "coe:1/A", "- x [chat#1]", ["[chat#1]"], [], send, inputSha: sha);
+        store.Save(p, "gemma", "COE review", "task", "coe:1/A", "older, other input", [], [], send);
+        Assert.Equal(saved.Id, store.SavedAnswer("coe:1/A", "COE review", "gemma", sha)?.Id);
+        Assert.Null(store.SavedAnswer("coe:1/A", "COE review", "qwen", sha));        // another model: asked again
+        Assert.Null(store.SavedAnswer("coe:2/A", "COE review", "gemma", sha));       // another COE
+        Assert.Null(store.SavedAnswer("coe:1/A", "COE description", "gemma", sha));  // another job
+        Assert.True(store.SecondsPerChar("gemma") >= 0);
+        Assert.Null(store.SecondsPerChar("qwen"));
+    }
+
+    [Fact]
     public void Store_keeps_sends_results_and_resume_marks()
     {
         var store = new AiStore(_db);
@@ -236,6 +282,29 @@ public sealed class AiTests : IDisposable
         Assert.False(store.IsDone("theme|x|1"));
         store.MarkDone("theme|x|1");
         Assert.True(store.IsDone("theme|x|1"));
+    }
+
+    [Fact]
+    public void Image_categories_come_from_the_newest_classification_not_excluded_and_on_the_list()
+    {
+        var store = new AiStore(_db);
+        var p = new AiProvider("LM Studio", AiKind.OpenAi, "http://localhost:1234/v1");
+        long Item(int n, string output) =>
+            store.Save(p, "gemma", "Image classification item", "classify", $"vision|x|{n}", $"[media#{n}] {output}", [$"[media#{n}]"], [], 0).Id;
+        Item(1, "a.jpg: weapons; 0.9; a gun");
+        Item(1, "a.jpg: Cash or payment cards; 0.8; notes");   // newer: replaces the older answer
+        Item(2, "b: c.jpg: **Drugs**; 0.7; powder");           // a name holding ": ", the model's bold
+        Item(3, "d.jpg: people; 0.9; two persons");
+        Item(3, "d.jpg: a cat; 0.9; a cat");                   // newer, off the list: no category, the older one not used
+        Item(4, "e.jpg: vehicles; 0.6; a car");
+        store.Revise(Item(4, "e.jpg: weapons; 0.5; unsure"), AiStore.Exclude); // excluded by the examiner
+        store.Revise(Item(5, "f.jpg: other; 0.4; ?"), AiStore.Edit, "[media#5] f.jpg: documents; 1; read by the examiner");
+        var c = store.ImageCategories("weapons, drugs, cash or payment cards, vehicles, people, documents, other");
+        Assert.Equal(new Dictionary<string, string>
+        {
+            ["[media#1]"] = "cash or payment cards", ["[media#2]"] = "drugs", ["[media#4]"] = "vehicles", ["[media#5]"] = "documents",
+        }, c);
+        Assert.Equal(["weapons", "drugs"], AiText.CategoryList(" weapons ,drugs,, Weapons"));
     }
 
     [Fact]
@@ -274,6 +343,53 @@ public sealed class AiTests : IDisposable
         Assert.Equal(-32700, (int)replies[6]["error"]!["code"]!);
         Assert.Equal(3, store.Sends().Count); // three tool answers left the machine
         Assert.All(store.Sends(), x => Assert.Equal("remote", x.Where));
+    }
+
+    [Fact]
+    public void Mcp_lists_the_chats_of_a_chat_artifact_and_reads_one_in_order()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        var mcp = new McpServer(s, new AiStore(_db), "run1");
+        string Call(string name, string args) => (string)mcp.Handle("tools/call", JsonNode.Parse($$"""{"name":"{{name}}","arguments":{{args}}}"""))["content"]![0]!["text"]!;
+
+        var chats = Call("list_chats", """{"table":"get_chat"}""");
+        Assert.Contains("\n1 · ", "\n" + chats);
+        Assert.Matches(@"· (Private|Group) · .*\d+ messages", chats);
+        var chat = Call("read_chat", """{"table":"get_chat","chat":"1","limit":2}""");
+        Assert.StartsWith("# ", chat);
+        Assert.Contains("[get_chat#", chat);
+        Assert.Equal(3, chat.Split('\n').Length); // header and two messages
+        Assert.Contains("No chat zz", Call("read_chat", """{"table":"get_chat","chat":"zz"}"""));
+        Assert.Contains("not a chat artifact", Call("list_chats", $$"""{"table":"{{s.Manifest.Artifacts.First(a => a.Conversation is null).TableName}}"}"""));
+    }
+
+    [Fact]
+    public void Task167_mcp_reads_what_the_case_holds_beyond_the_report_tables()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        var store = new AiStore(_db);
+        var p = new AiProvider("LM Studio", AiKind.OpenAi, "http://localhost:1234/v1");
+        var t = store.Save(p, "whisper", "Transcription", "transcribe", "voice.opus", "meet at the harbour", [], [], 0);
+        store.Save(p, "gemma", "Image description item", "describe", "vision|x|1", "[media#1] a red car", ["[media#1]"], [], 0);
+        TextStore.For(s).Save(new TextFile("private/var/mobile/notes.pdf", 10, "00", "Documents", "pdf", TextStore.HasText, 1, "PdfPig"),
+                              [("page 1", "the harbour at noon")]);
+        s.Tags.Set("get_chat", 2, "Evidence", "check this");
+        var mcp = new McpServer(s, store, "run1");
+        string Call(string name, string args) => (string)mcp.Handle("tools/call", JsonNode.Parse($$"""{"name":"{{name}}","arguments":{{args}}}"""))["content"]![0]!["text"]!;
+
+        var found = Call("search", """{"query":"harbour"}""");
+        Assert.Contains("private/var/mobile/notes.pdf · page 1 · ", found);
+        Assert.Contains($"[ai#{t.Id}] Transcription · ", found);
+        Assert.Equal("# private/var/mobile/notes.pdf\n[page 1 · PdfPig] the harbour at noon", Call("read_text", """{"file":"private/var/mobile/notes.pdf"}"""));
+        Assert.EndsWith("\nmeet at the harbour", Call("read_text", $$"""{"ai":{{t.Id}}}"""));
+        var list = Call("list_ai_results", "{}");
+        Assert.Contains($"[ai#{t.Id}] Transcription", list);
+        Assert.Contains("Image description item: 1 results", list);
+        Assert.Contains("a red car", Call("read_text", $$"""{"ai":{{store.Results("Image description item").Single().Id}}}"""));
+        Assert.Contains("[get_chat#2] Evidence · note: check this", Call("list_tags", "{}"));
+        Assert.StartsWith("artifacts: ", Call("case_info", "{}"));
+        Assert.Contains("No text read for", Call("read_text", """{"file":"nope"}"""));
+        Assert.Equal(McpServer.Names.Order(), ClaudeCli.AllowedTools.Select(x => x["mcp__lexis__".Length..]).Order());
     }
 
     [Fact]
@@ -473,5 +589,535 @@ public sealed class AiTests : IDisposable
         Assert.Equal(x.Steps, parts.Count);
         var first = parts.Select(p => int.Parse(System.Text.RegularExpressions.Regex.Match(p, @"#(\d+)\]").Groups[1].Value)).ToList();
         Assert.Equal(first.Order(), first); // the parts in the order of the records, whichever answer came first
+    }
+
+    [Fact]
+    public async Task Ollama_is_asked_not_to_think()
+    {
+        // from Alessio Ferrara's fork (github.com/Medvjed80/LEXIS): a thinking model spent the context on reasoning
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        using var http = new System.Net.HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
+        http.Start();
+        var sent = new TaskCompletionSource<(string Path, string Body)>();
+        _ = Task.Run(async () =>
+        {
+            var ctx = await http.GetContextAsync();
+            sent.TrySetResult((ctx.Request.Url!.AbsolutePath, await new StreamReader(ctx.Request.InputStream).ReadToEndAsync()));
+            var bytes = System.Text.Encoding.UTF8.GetBytes("""{"message":{"content":"ok"},"done_reason":"stop"}""");
+            ctx.Response.ContentType = "application/json";
+            await ctx.Response.OutputStream.WriteAsync(bytes);
+            ctx.Response.Close();
+        });
+        var client = new AiClient(new AiProvider("ollama", AiKind.Ollama, $"http://127.0.0.1:{port}"), null);
+        Assert.Equal("ok", await client.Chat("m", "sys", "hello"));
+        var (path, body) = await sent.Task;
+        Assert.Equal("/api/chat", path);
+        Assert.False((bool)JsonNode.Parse(body)!["think"]!);
+    }
+
+    [Theory]
+    [InlineData("not-loaded", 0, 50_000, 32_768)]   // loaded with the context asked, at most the model's own
+    [InlineData("not-loaded", 0, 20_000, 20_000)]
+    [InlineData("loaded", 20_000, 20_000, null)]    // loaded with that much already: left as it is
+    [InlineData("loaded", 8_192, 20_000, 20_000)]   // loaded with less: unloaded, then loaded with the context asked
+    [InlineData("loaded", 32_768, 50_000, null)]    // at its maximum already
+    public async Task LM_Studio_loads_a_model_with_the_context_asked(string state, int loadedWith, int asked, int? expected)
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        using var http = new System.Net.HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
+        http.Start();
+        var loads = new List<string>();
+        _ = Task.Run(async () =>
+        {
+            while (http.IsListening)
+            {
+                System.Net.HttpListenerContext ctx;
+                try { ctx = await http.GetContextAsync(); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; }
+                var body = await new StreamReader(ctx.Request.InputStream).ReadToEndAsync();
+                JsonObject reply = ctx.Request.HttpMethod == "POST"
+                    ? new JsonObject { ["status"] = "ok" }
+                    : new JsonObject { ["id"] = "m", ["state"] = state, ["max_context_length"] = 32_768, ["loaded_context_length"] = loadedWith };
+                if (ctx.Request.HttpMethod == "POST") lock (loads) loads.Add(ctx.Request.Url!.AbsolutePath + " " + body);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(reply.ToJsonString());
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.OutputStream.WriteAsync(bytes);
+                ctx.Response.Close();
+            }
+        });
+        var client = new AiClient(new AiProvider("LM Studio", AiKind.OpenAi, $"http://127.0.0.1:{port}/v1"), null);
+
+        Assert.Equal(expected, await client.LoadWith("m", asked));
+        string[] posts = expected is not { } c ? []
+            : state == "loaded" ? ["/api/v1/models/unload {\"instance_id\":\"m\"}", $"/api/v1/models/load {{\"model\":\"m\",\"context_length\":{c}}}"]
+            : [$"/api/v1/models/load {{\"model\":\"m\",\"context_length\":{c}}}"];
+        Assert.Equal(posts, loads);
+        foreach (var n in new[] { 9_000, 36_000, 90_001 }) Assert.True(AiText.Budget(AiText.ContextFor(n), 0) >= n);   // the context asked carries the text
+    }
+
+    [Theory]
+    [InlineData(0, "not-loaded", 0, AiClient.FirstLoad, true)] // automatic, not loaded: LEXIS loads it (LM Studio's own loading may be off, Task 150)
+    [InlineData(0, "loaded", 8_192, 8_192, false)]
+    [InlineData(200_000, "loaded", 8_192, 200_000, true)]     // set in the AI settings: the model reloaded with it
+    [InlineData(300_000, "not-loaded", 0, 262_144, true)]     // at most the model's own
+    [InlineData(100_000, "loaded", 131_072, 131_072, false)]  // loaded with more already: left as it is
+    public async Task The_context_set_in_the_AI_settings_is_the_one_the_model_is_loaded_with(int set, string state, int loadedWith, int expected, bool loads)
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        using var http = new System.Net.HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
+        http.Start();
+        var posts = new List<string>();
+        _ = Task.Run(async () =>
+        {
+            while (http.IsListening)
+            {
+                System.Net.HttpListenerContext ctx;
+                try { ctx = await http.GetContextAsync(); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; }
+                var body = await new StreamReader(ctx.Request.InputStream).ReadToEndAsync();
+                if (ctx.Request.HttpMethod == "POST") lock (posts) posts.Add(ctx.Request.Url!.AbsolutePath + " " + body);
+                var reply = ctx.Request.HttpMethod == "POST" ? new JsonObject { ["status"] = "ok" }
+                    : new JsonObject { ["id"] = "m", ["state"] = state, ["max_context_length"] = 262_144, ["loaded_context_length"] = loadedWith };
+                var bytes = System.Text.Encoding.UTF8.GetBytes(reply.ToJsonString());
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.OutputStream.WriteAsync(bytes);
+                ctx.Response.Close();
+            }
+        });
+        var client = new AiClient(new AiProvider("LM Studio", AiKind.OpenAi, $"http://127.0.0.1:{port}/v1"), null) { Context = set };
+
+        Assert.Equal(expected, await client.ContextOf("m"));
+        Assert.Equal(loads ? $"/api/v1/models/load {{\"model\":\"m\",\"context_length\":{expected}}}" : null, posts.LastOrDefault());
+        Assert.Equal(loads && state == "loaded", posts.Any(p => p.StartsWith("/api/v1/models/unload")));
+    }
+
+    [Theory]
+    [InlineData("length", 0, true)]        // the context filled up, no model to reload (not LM Studio): the cut is said
+    [InlineData("stop", 0, false)]
+    [InlineData("length", 4_096, false)]   // LM Studio: reloaded with twice the room, the request again, the whole answer
+    [InlineData("length", 262_144, true)]  // at its maximum already: the cut is said
+    public async Task An_answer_cut_by_the_context_goes_again_with_more_room_or_says_so(string finish, int loadedWith, bool cut)
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        using var http = new System.Net.HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
+        http.Start();
+        var calls = new List<string>();
+        _ = Task.Run(async () =>
+        {
+            while (http.IsListening)
+            {
+                System.Net.HttpListenerContext ctx;
+                try { ctx = await http.GetContextAsync(); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; }
+                var path = ctx.Request.Url!.AbsolutePath;
+                var body = await new StreamReader(ctx.Request.InputStream).ReadToEndAsync();
+                lock (calls) calls.Add(path.EndsWith("/load") ? path + " " + body : path);
+                var chats = calls.Count(c => c.EndsWith("/chat/completions"));
+                JsonObject? reply = path.EndsWith("/chat/completions")
+                    ? new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = "- [get_chat#1] seen\n-" },
+                        ["finish_reason"] = chats == 1 ? finish : "stop" }) }
+                    : loadedWith == 0 ? null   // another server: no LM Studio API
+                    : path.StartsWith("/api/v0/models") ? new JsonObject { ["id"] = "m", ["state"] = "loaded", ["max_context_length"] = 262_144, ["loaded_context_length"] = loadedWith }
+                    : new JsonObject { ["status"] = "ok" };
+                ctx.Response.StatusCode = reply is null ? 404 : 200;
+                var bytes = System.Text.Encoding.UTF8.GetBytes(reply?.ToJsonString() ?? "{}");
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.OutputStream.WriteAsync(bytes);
+                ctx.Response.Close();
+            }
+        });
+        var client = new AiClient(new AiProvider("LM Studio", AiKind.OpenAi, $"http://127.0.0.1:{port}/v1"), null);
+
+        var answer = await client.Chat("m", "sys", "user");
+        Assert.Equal(cut, answer.EndsWith(AiText.Cut, StringComparison.Ordinal));
+        Assert.Empty(AiText.Uncited(answer, new HashSet<string> { "[get_chat#1]" }));   // the notice is not an uncited statement
+        if (finish == "length" && !cut)
+            Assert.Equal(["/v1/chat/completions", "/api/v0/models/m", "/api/v1/models/unload",
+                $"/api/v1/models/load {{\"model\":\"m\",\"context_length\":{2 * AiText.ContextFor(7)}}}", "/v1/chat/completions"], calls);
+    }
+
+    [Fact]
+    public void Task178_a_block_repeated_over_and_over_at_the_end_is_a_loop_kept_up_to_its_first_copy()
+    {
+        var intro = "- [get_chat#1] 10:02 the device joined the network.\n";
+        var block = "- [get_chat#2] 10:03 the same event, said again.\n";
+        Assert.Equal(intro.Length + block.Length, AiText.Looping(intro + string.Concat(Enumerable.Repeat(block, 400))));   // the intro and one copy
+        Assert.Null(AiText.Looping(intro + string.Concat(Enumerable.Repeat(block, 50))));   // under 8,000 characters repeated: not yet
+        // a long table: rows alike, each its own
+        Assert.Null(AiText.Looping(string.Concat(Enumerable.Range(1, 2_000).Select(i => $"| [get_chat#{i}] | 10:{i % 60:00} | sent |\n"))));
+        Assert.Equal("Intro text - a\n".Length, AiText.Looping("Intro text " + string.Concat(Enumerable.Repeat("- a\n", 2_000))));   // one copy, not two
+        Assert.Null(AiText.Looping(new string('-', 7_999)));
+        Assert.Equal(1, AiText.Looping(new string('-', 8_000)));
+    }
+
+    [Theory]
+    [InlineData(AiKind.OpenAi)]
+    [InlineData(AiKind.Ollama)]
+    public async Task Task178_a_model_repeating_itself_is_stopped_while_it_writes_and_said_so_not_asked_again(AiKind kind)
+    {
+        var (http, url, chats, stopped) = Streaming(kind, i => i == 0 ? "- [get_chat#1] seen.\n" : "- [get_chat#1] seen again.\n", "stop");
+        using var server = http;
+        var client = new AiClient(new AiProvider("model", kind, kind == AiKind.Ollama ? url : url + "/v1"), null);
+
+        var answer = await client.Chat("m", "sys", "user");
+        Assert.EndsWith(AiText.Looped, answer, StringComparison.Ordinal);
+        Assert.StartsWith("- [get_chat#1] seen.\n- [get_chat#1] seen again.", answer);
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(answer, "seen again"));   // the first copy only
+        Assert.True(AiText.IsCut(answer));
+        Assert.Same(stopped, await Task.WhenAny(stopped, Task.Delay(10_000)));   // the connection closed: the server stops writing
+        Assert.Equal(1, chats());   // a model looping at temperature 0 would loop again: not reloaded, not asked again
+    }
+
+    [Theory]
+    [InlineData(AiKind.OpenAi, "stop", false)]
+    [InlineData(AiKind.OpenAi, "length", true)]
+    [InlineData(AiKind.Ollama, "stop", false)]
+    [InlineData(AiKind.Ollama, "length", true)]
+    public async Task Task178_an_answer_written_as_it_goes_is_read_whole_and_a_full_context_still_said(AiKind kind, string finish, bool cut)
+    {
+        string[] pieces = ["- [get_chat#1] ", "seen ", "at 10:02."];
+        var (http, url, _, _) = Streaming(kind, i => i < pieces.Length ? pieces[i] : null, finish);
+        using var server = http;
+        var client = new AiClient(new AiProvider("model", kind, kind == AiKind.Ollama ? url : url + "/v1"), null);
+
+        var answer = await client.Chat("m", "sys", "user");
+        Assert.Equal("- [get_chat#1] seen at 10:02." + (cut ? "\n\n" + AiText.Cut : ""), answer);
+    }
+
+    [Theory]
+    [InlineData("length", "\n\n" + AiText.Cut)]   // a thinking model that filled its context reasoning, no text: a cut, not an error
+    [InlineData("stop", "")]
+    public async Task Task178_a_streamed_answer_with_no_text_is_cut_or_empty_not_an_error(string finish, string expected)
+    {
+        var (http, url, _, _) = Streaming(AiKind.OpenAi, _ => null, finish);
+        using var server = http;
+        var client = new AiClient(new AiProvider("model", AiKind.OpenAi, url + "/v1"), null);
+        Assert.Equal(expected, await client.Chat("m", "sys", "user"));
+    }
+
+    /// <summary>A fake model that writes its answer as it goes, as LM Studio (SSE "data:" lines) or Ollama (JSON lines) do: piece
+    /// i, until null, then the finish reason. Other requests: 404. Stopped: the client closed the connection before the end.</summary>
+    static (System.Net.HttpListener Http, string Url, Func<int> Chats, Task Stopped) Streaming(AiKind kind, Func<int, string?> piece, string finish)
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        var http = new System.Net.HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
+        http.Start();
+        var (chats, stopped) = (0, new TaskCompletionSource());
+        string Line(string text, string? end) => kind == AiKind.Ollama
+            ? new JsonObject { ["message"] = new JsonObject { ["content"] = text }, ["done"] = end is not null, ["done_reason"] = end }.ToJsonString() + "\n"
+            : "data: " + new JsonObject { ["choices"] = new JsonArray(new JsonObject {   // the last chunk's delta has no content, as llama.cpp's
+                ["delta"] = text == "" ? new JsonObject() : new JsonObject { ["content"] = text }, ["finish_reason"] = end }) }.ToJsonString() + "\n\n";
+        _ = Task.Run(async () =>
+        {
+            while (http.IsListening)
+            {
+                System.Net.HttpListenerContext ctx;
+                try { ctx = await http.GetContextAsync(); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; }
+                var path = ctx.Request.Url!.AbsolutePath;
+                if (!path.EndsWith("/chat/completions") && path != "/api/chat") { ctx.Response.StatusCode = 404; ctx.Response.Close(); continue; }
+                Interlocked.Increment(ref chats);
+                ctx.Response.ContentType = kind == AiKind.Ollama ? "application/x-ndjson" : "text/event-stream";
+                ctx.Response.SendChunked = true;
+                try
+                {
+                    for (var i = 0; piece(i) is { } p && i < 1_000_000; i++)
+                    {
+                        await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(Line(p, null)));
+                        await ctx.Response.OutputStream.FlushAsync();
+                    }
+                    await ctx.Response.OutputStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(Line("", finish) + (kind == AiKind.Ollama ? "" : "data: [DONE]\n\n")));
+                    ctx.Response.Close();
+                }
+                catch (Exception e) when (e is System.Net.HttpListenerException or IOException or ObjectDisposedException) { stopped.TrySetResult(); }
+            }
+        });
+        return (http, $"http://127.0.0.1:{port}", () => Volatile.Read(ref chats), stopped.Task);
+    }
+
+    [Fact]
+    public void Items_worked_on_stay_marked_until_every_job_on_them_ends()
+    {
+        var changed = new List<string>();
+        void On(string db, IReadOnlyCollection<string> keys) { if (db == _db) changed.AddRange(keys); }
+        AiBusy.Changed += On;
+        try
+        {
+            var first = AiBusy.Mark(_db, ["[chat#1]", "[chat#2]", "[chat#1]"]);
+            var second = AiBusy.Mark(_db, ["[chat#2]"]);
+            Assert.True(AiBusy.Has(_db, "[chat#1]"));
+            Assert.False(AiBusy.Has(_db + "x", "[chat#1]")); // another case's base: not marked
+            first.Dispose();
+            first.Dispose(); // ended twice (finally after a failure): counted once
+            Assert.False(AiBusy.Has(_db, "[chat#1]"));
+            Assert.True(AiBusy.Has(_db, "[chat#2]")); // the second job still works on it
+            second.Dispose();
+            Assert.False(AiBusy.Has(_db, "[chat#2]"));
+            Assert.Equal(["[chat#1]", "[chat#2]", "[chat#2]", "[chat#1]", "[chat#2]", "[chat#2]"], changed);
+        }
+        finally { AiBusy.Changed -= On; }
+    }
+
+    [Fact]
+    public void A_saved_result_is_announced_with_its_base()
+    {
+        AiResult? seen = null;
+        void On(string db, AiResult r) { if (db == _db) seen = r; }
+        AiStore.Saved += On;
+        try
+        {
+            var r = new AiStore(_db).Save(new AiProvider("p", AiKind.OpenAi, "http://localhost:1"), "m", "Summary", "q", "s", "out", ["[chat#1]"], [], 0);
+            Assert.Equal(r.Id, seen?.Id);
+            Assert.Equal(["[chat#1]"], seen!.Cited);
+        }
+        finally { AiStore.Saved -= On; }
+    }
+
+    [Fact]
+    public void Items_sent_are_kept_and_mark_what_the_ai_analysed_alone_or_in_a_group()
+    {
+        var store = new AiStore(_db);
+        var p = new AiProvider("p", AiKind.OpenAi, "http://localhost:1");
+        store.Save(p, "m", "Summary", "q", "s", "[chat#1] x", ["[chat#1]"], [], 0, sent: ["[chat#2]", "[chat#1]", "[chat#3]"]);
+        store.Save(p, "m", "Translation", "q", "s", "[chat#4]: y\n[chat#5]: z", ["[chat#4]", "[chat#5]"], [], 0);
+        store.Save(p, "m", "Image description item", "q", "k", "d", ["[media#a]"], [], 0);
+        store.Save(p, "m", "Image description", "q", "1 images", "d", ["[media#a]", "[media#b]"], [], 0); // the batch: its items count
+        var gone = store.Save(p, "m", "Explanation", "q", "s", "w", ["[chat#6]"], [], 0);
+        store.Revise(gone.Id, AiStore.Exclude);
+
+        Assert.Equal(["[chat#1]", "[chat#2]", "[chat#3]"], store.Results("Summary")[0].Sent);
+        Assert.Null(store.Results("Translation")[0].Sent);
+        var reach = store.Reach();
+        Assert.Equal(AiReach.Group, reach["[chat#2]"]); // sent, not cited: still read
+        Assert.Equal(AiReach.Single, reach["[chat#5]"]);
+        Assert.Equal(AiReach.Single, reach["[media#a]"]);
+        Assert.False(reach.ContainsKey("[media#b]"));
+        Assert.False(reach.ContainsKey("[chat#6]")); // excluded by the examiner
+    }
+
+    [Fact]
+    public void A_base_made_before_the_sent_items_were_kept_still_reads()
+    {
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_db};Pooling=False"))
+        {
+            con.Open();
+            con.Exec("""
+                CREATE TABLE results(id INTEGER PRIMARY KEY, at INTEGER, kind TEXT, provider TEXT, location TEXT, model TEXT,
+                  prompt TEXT, scope TEXT, output TEXT, cited TEXT, unknown TEXT, send_id INTEGER);
+                INSERT INTO results VALUES(1, 0, 'Summary', 'p', 'local', 'm', 'q', 's', 'o', '["[chat#1]","[chat#2]"]', '[]', 0);
+                """);
+        }
+        var store = new AiStore(_db);
+        Assert.Null(store.Results()[0].Sent);
+        Assert.Equal(AiReach.Group, store.Reach()["[chat#2]"]); // included means cited
+    }
+
+    [Fact]
+    public void Resuming_ten_thousand_batches_checks_them_in_under_a_second()
+    {
+        var store = new AiStore(_db);
+        store.MarkDone("theme|h|p|m|seed"); // the base and its tables
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_db};Pooling=False"))
+        {
+            con.Open();
+            con.Exec("""
+                WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 9999)
+                INSERT INTO done(key, at) SELECT 'theme|h|p|m|get_chat|' || i, 0 FROM n;
+                """);
+        }
+        var keys = Enumerable.Range(0, 10_000).Select(i => $"theme|h|p|m|get_chat|{i}").ToList();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var done = store.DoneKeys("theme|h|p|m|");
+        var found = keys.Count(done.Contains);
+        sw.Stop();
+        Assert.Equal(10_000, found);
+        Assert.Contains("theme|h|p|m|seed", done); // every mark of the prefix, read in one query
+        Assert.True(sw.ElapsedMilliseconds < 1_000, $"10,000 resume checks took {sw.ElapsedMilliseconds:N0} ms on one thread");
+    }
+
+    [Fact]
+    public void What_the_ai_read_in_a_video_goes_with_its_file_without_the_frames_list()
+    {
+        var store = new AiStore(_db);
+        var v = store.Save(new AiProvider("p", AiKind.OpenAi, "http://localhost:1"), "m", "Video analysis", "q", "clip.mp4 · 2 frames",
+                           "[media#v1] clip.mp4\n00:01 a dog on a beach" + AiText.FramesSent + "2 of 2):\n00:01 abc", ["[media#v1]"], [], 0);
+        Assert.Contains(store.MediaResults(), r => r.Id == v.Id);
+        var note = Assert.Single(AiText.Notes([v], "[media#v1]"));
+        Assert.Equal("Video analysis", note.Name);
+        Assert.Contains("a dog on a beach", note.Text);
+        Assert.DoesNotContain("Frames sent", note.Text); // kept in the result, with the frames' SHA-256, not in the note
+    }
+
+    [Fact]
+    public void Each_record_has_its_newest_translation_with_its_language_by_the_ai_or_the_examiner()
+    {
+        var store = new AiStore(_db);
+        var p = new AiProvider("p", AiKind.OpenAi, "http://localhost:1");
+        var ai = store.Save(p, "m", "Translation", AiText.PromptOf(AiText.Translate("Italian", "")), "s", "[chat#1]: ciao\n[chat#2]: sì", ["[chat#1]", "[chat#2]"], [], 0);
+        Assert.Equal("Italian", AiText.LanguageOf(ai));
+        // the examiner corrects the AI's translation of one record of a batch: a new translation of theirs, the AI's kept
+        var mine = store.Save(AiProvider.Manual, "examiner", "Translation", AiText.ManualPrompt("Italian", ai.Id), "s",
+                              AiText.OneTranslation("[chat#2]", "sì,\ncerto"), ["[chat#2]"], [], 0);
+        Assert.True(mine.IsManual);
+        store.Save(AiProvider.Manual, "examiner", "Translation", AiText.ManualPrompt("Italian"), "s", AiText.OneTranslation("[chat#9]", "mio"), ["[chat#9]"], [], 0);
+        Assert.False(store.Reach().ContainsKey("[chat#9]")); // written by the examiner: not analysed by the AI
+        Assert.StartsWith("Translation by the examiner", mine.Label);
+
+        var t = AiText.RecordTranslations(store);
+        Assert.Equal(("ciao", ai.Id, "Italian"), (t["[chat#1]"].Text, t["[chat#1]"].Result.Id, t["[chat#1]"].Language));
+        Assert.Equal(("sì, certo", mine.Id, "Italian"), (t["[chat#2]"].Text, t["[chat#2]"].Result.Id, t["[chat#2]"].Language));
+
+        store.Revise(mine.Id, AiStore.Edit, "sì, sicuro"); // a later change to their own: a revision
+        Assert.Equal("sì, sicuro", AiText.RecordTranslations(store)["[chat#2]"].Text);
+        Assert.Equal("ciao", AiText.Translations([ai]).GetValueOrDefault("[chat#1]")); // the AI's text stays on record
+    }
+
+    [Fact]
+    public void An_item_lists_the_group_analyses_it_was_cited_by_or_only_read_in()
+    {
+        var store = new AiStore(_db);
+        var p = new AiProvider("p", AiKind.OpenAi, "http://localhost:1");
+        var sum = store.Save(p, "m", "Summary", "q", "s", "[chat#1] x", ["[chat#1]"], [], 0, sent: ["[chat#1]", "[chat#2]", "[chat#3]"]);
+        var ask = store.Save(p, "m", "Question", "q", "s", "[chat#2] y", ["[chat#2]", "[chat#3]"], [], 0);
+        store.Save(p, "m", "Explanation", "q", "s", "z", ["[chat#2]"], [], 0); // about the item alone: not a group
+        var gone = store.Save(p, "m", "Summary", "q", "s", "w", ["[chat#2]", "[chat#4]"], [], 0);
+        store.Revise(gone.Id, AiStore.Exclude);
+
+        var g = AiText.GroupAnalyses(store, ["[chat#2]"]);
+        Assert.Equal([ask.Id, sum.Id], g.Select(x => x.Result.Id));
+        Assert.True(g[0].Cited);
+        Assert.Equal(2, g[0].Items);
+        Assert.False(g[1].Cited); // read but not cited
+        Assert.Equal(3, g[1].Items);
+    }
+
+    [Fact]
+    public void An_answer_reads_as_points_each_with_its_sources_under_it()
+    {
+        var sent = new HashSet<string> { "[chat#1]", "[d1.files#7]", "[chat#2]" };
+        var p = AiText.Points("## What happened:\n- 13 Feb 23:13: Anna writes to Marco [chat#1, d1.files#7].\n" +
+                              "The phone saved the picture a minute later, d1.files#7\nSources: [chat#2]\n\n⚠ NO SOURCE · A guess", sent);
+        Assert.Equal(["What happened", "13 Feb 23:13: Anna writes to Marco.", "The phone saved the picture a minute later", "⚠ NO SOURCE · A guess"],
+                     p.Select(x => x.Text));
+        Assert.True(p[0].Heading);
+        Assert.Equal(["[chat#1]", "[d1.files#7]"], p[1].Keys);
+        Assert.Equal(["[d1.files#7]", "[chat#2]"], p[2].Keys);   // a bare key sent counts; a line of sources only goes under the point before
+        Assert.Empty(p[3].Keys);
+    }
+
+    [Fact]
+    public void The_details_show_a_point_citing_many_records_with_one_bracket_of_ranges()
+    {
+        var cites = string.Join(" ", Enumerable.Range(1, 16).Select(i => $"[get_chat#{i}]"));
+        var shown = AiText.Readable(AiText.CaseDataHead + "\nChat: A\n\n- The two talk about a meeting " + cites + " [get_chat#20], [calls#3].\n" +
+                                    "- One source [get_chat#4]\n- Grouped already [get_chat#5, get_chat#6, get_chat#7]");
+        Assert.Equal(AiText.CaseDataHead + "\nChat: A\n\n- The two talk about a meeting [get_chat #1–16, #20; calls #3].\n" +
+                     "- One source [get_chat#4]\n- Grouped already [get_chat #5–7]", shown);
+        Assert.Equal("t #1, #2; u #x, #y", AiText.Ranges(["t#2", "t#1", "u#x", "u#y"]));
+    }
+
+    [Fact]
+    public void Records_a_read_that_fails_midway_counts_what_was_not_sent()
+    {
+        var db = Path.Combine(_c.Report, "_lava_artifacts.db");
+        long pageSize;
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db};Pooling=False"))
+        {
+            con.Open();
+            con.Exec("""
+                INSERT INTO get_contacts(display_name, phone, photo)
+                  WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000)
+                  SELECT 'Synthetic ' || i || ' ' || hex(randomblob(60)), '0', NULL FROM n;
+                """);
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = "PRAGMA page_size";
+            pageSize = (long)cmd.ExecuteScalar()!;
+        }
+        using var s = CaseSession.Open(_c.Report);
+        // the file's last page is the newest leaf of get_contacts: garbage there makes reading its rows fail
+        using (var f = new FileStream(db, FileMode.Open, FileAccess.Write))
+        {
+            f.Seek(-pageSize, SeekOrigin.End);
+            f.Write(Enumerable.Repeat((byte)0xFF, (int)pageSize).ToArray());
+        }
+        var contacts = s.Manifest.Artifacts.Single(a => a.TableName == "get_contacts");
+        var (_, keys, omitted) = AiText.Records(s, [new AiSelection(contacts)], budget: int.MaxValue);
+        Assert.InRange(keys.Count, 1, 5002); // the rows before the damaged page were read
+        Assert.True(omitted > 0, $"{keys.Count} sent, {omitted} counted as not sent");
+    }
+
+    /// <summary>A fake model server: each request answered by <paramref name="reply"/> (path → status and JSON).</summary>
+    static (System.Net.HttpListener Http, string Url) Serve(Func<string, (int Status, string Json)> reply)
+    {
+        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        var http = new System.Net.HttpListener { Prefixes = { $"http://127.0.0.1:{port}/" } };
+        http.Start();
+        _ = Task.Run(async () =>
+        {
+            while (http.IsListening)
+            {
+                System.Net.HttpListenerContext ctx;
+                try { ctx = await http.GetContextAsync(); } catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; }
+                var (status, json) = reply(ctx.Request.Url!.AbsolutePath);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+                ctx.Response.StatusCode = status;
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.OutputStream.WriteAsync(bytes);
+                ctx.Response.Close();
+            }
+        });
+        return (http, $"http://127.0.0.1:{port}");
+    }
+
+    [Fact]
+    public async Task A_model_no_longer_on_LM_Studio_is_said_so_not_left_to_its_No_models_loaded()
+    {
+        var (http, url) = Serve(p => (200, p == "/api/v0/models" ? """{"data":[{"id":"other","state":"not-loaded"}]}""" : "{}"));
+        using var server = http;
+        var client = new AiClient(new AiProvider("LM Studio", AiKind.OpenAi, url + "/v1"), null);
+        var e = await Assert.ThrowsAsync<AiException>(() => client.ContextOf("gone"));
+        Assert.Contains("\"gone\"", e.Message);
+        Assert.Contains("AI settings", e.Message);
+    }
+
+    [Fact]
+    public async Task Each_send_keeps_its_outcome()
+    {
+        var answer = (200, """{"message":{"content":"ok"},"done_reason":"stop"}""");
+        var (http, url) = Serve(_ => answer);
+        using var server = http;
+        var db = Path.Combine(Path.GetTempPath(), $"ai-sends-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new AiStore(db);
+            var p = new AiProvider("ollama", AiKind.Ollama, url);
+            var client = new AiClient(p, null);
+            store.LogSend(p, "m", "test", "hello");
+            Assert.Equal("ok", await client.Chat("m", "sys", "hello"));
+            answer = (500, """{"error":"down"}""");
+            store.LogSend(p, "m", "test", "hello again");
+            await Assert.ThrowsAsync<AiException>(() => client.Chat("m", "sys", "hello again"));
+            var sends = store.Sends();
+            Assert.Equal((AiStore.Answered, "✓"), (sends[0].State, sends[0].Mark));
+            Assert.NotNull(sends[0].Done);
+            Assert.Equal(AiStore.Failed, sends[1].State);
+            Assert.Contains("500", sends[1].Note);
+            Assert.False(store.IsWaiting(sends[1].Id));
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(db); }
     }
 }

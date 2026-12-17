@@ -1,0 +1,41 @@
+--- a/scripts/artifacts/backupManager.py
++++ b/scripts/lexis_artifacts/LEXIS_BackupManager.py
+@@ -21,7 +21,8 @@
+                  "removed. Android User comes from the folder: /data/backup is user 0's and "
+                  "/data/system_ce/<user>/backup another user's, under a data or userdata folder of the input or "
+                  "at its root (an input of the data partition itself); a file under any other folder is logged "
+-                 "and not read.",
++                 "and not read. LEXIS reads a byte-identical copy of the same file of the same user under a "
++                 "second root once, and logs bytes left after the entries.",
+         "paths": ('*/backup/fb-schedule',),
+         "output_types": "standard",
+         "artifact_icon": "upload-cloud",
+@@ -165,6 +166,8 @@
+         name = data[pos + 2:pos + 2 + size].decode('utf-8', 'replace')
+         out.append((name, struct.unpack_from('>q', data, pos + 2 + size)[0]))
+         pos += 2 + size + 8
++    if pos != len(data):
++        logfunc(f'Backup Manager - Full Backup Schedule: {len(data) - pos} bytes after the {count} entries (not read)')
+     return out
+ 
+ 
+@@ -222,7 +225,7 @@
+ 
+     A file under another folder is logged and not opened; the artifacts add a file to their sources once it gave rows.
+     """
+-    out = []
++    out, seen = [], set()
+     for file_found in unique_files(context):
+         file_found = str(file_found)
+         relative = str(context.get_relative_path(file_found))
+@@ -240,6 +243,10 @@
+         except OSError as ex:
+             logfunc(f'{label}: {relative} not read: {type(ex).__name__}')
+             continue
++        # LEXIS: a byte-identical copy of the same file of the same user under a second root is read once
++        if (match.group(1) or '0', os.path.basename(file_found), data) in seen:
++            continue
++        seen.add((match.group(1) or '0', os.path.basename(file_found), data))
+         out.append((file_found, relative, match.group(1) or '0', data))
+     return out
+ 

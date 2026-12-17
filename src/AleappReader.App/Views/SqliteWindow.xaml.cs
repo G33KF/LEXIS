@@ -28,7 +28,7 @@ public partial class SqliteWindow : Window
         try { f = SqliteFile.Open(path, name, wal, shm, journal); }
         catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
         {
-            MessageBox.Show("Cannot copy the database: " + e.Message, "SQLite reader", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(Core.Loc.T("Cannot copy the database") + ": " + e.Message, Core.Loc.T("SQLite reader"), MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         new SqliteWindow(new SqliteViewModel(f, origin)) { Owner = Application.Current.MainWindow }.Show();

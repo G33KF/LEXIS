@@ -1,0 +1,203 @@
+diff --git a/base/ileapp.py b/local/ileapp.py
+index 1ebbdab..658c8f1 100644
+--- a/base/ileapp.py
++++ b/local/ileapp.py
+@@ -18,7 +18,7 @@ import leapp_functions.app.history as history
+ 
+ from shutil import copy2
+ from scripts.search_files import *  # pylint: disable=wildcard-import,unused-wildcard-import
+-from scripts.raw_image import FileSeekerRaw, cli_raw_input, input_text, logical_among, logical_refusal
++from scripts.raw_image import FileSeekerRaw, cli_raw_input, input_text, logical_among, logical_refusal, _secret_given
+ from scripts.ilapfuncs import *  # pylint: disable=wildcard-import,unused-wildcard-import
+ from scripts.html_safe import esc
+ from leapp_functions.app.input_type import cli_backup_keys, decrypt_itunes_backup, log_backup_password
+@@ -244,7 +244,7 @@ def main():
+                              'file')
+     parser.add_argument('--image_password_env', required=False, action="store",
+                         help='For an encrypted image, or a BitLocker, encrypted APFS or LUKS '
+-                             'volume in one (-t raw): take its password from this environment '
++                             'volume in one (-t raw), or an encrypted iTunes backup (-t itunes): take its password from this environment '
+                              'variable. Without either, it is asked for at a terminal')
+     parser.add_argument('--image_private_key', required=False, action="store",
+                         help='For an image sealed to a certificate (-t raw; an Apple disk image, '
+@@ -269,16 +269,18 @@ def main():
+                         default=artifact_report.HTML_TABLE_ROW_LIMIT,
+                         help="Rows above which an artifact's table is left off its HTML page, which then points at "
+                              "the LAVA database and the TSV export instead (default %(default)s). 0 writes every table.")
+-    parser.add_argument('--hash', required=False, action='store_true',
+-                        help="Hash each staged file (SHA-256) after it is staged and before any "
+-                             "artifact opens it, and record the times its archive or image records "
+-                             "for it (UTC; a zip member's DOS date and time and a FAT or exFAT "
+-                             "entry's times are kept as text with no zone, and exFAT's UTC offsets "
+-                             "as stored, not applied) and where they came from, into LAVA's "
+-                             "_file_path_list and "
+-                             "'_TSV Exports/_Staged files SHA-256.tsv'. A folder or single-file input "
+-                             "records no times. Off by default; links and folders are recorded by "
+-                             "kind without a digest.")
++    parser.add_argument('--hash', required=False, nargs='?', const='sha256', default=None,
++                        choices=tuple(HASH_ALGORITHMS), metavar='{md5,sha1,sha256}',
++                        help="Hash each staged file after it is staged and before any artifact "
++                             "opens it, with the algorithm named (SHA-256 when none is), into "
++                             "LAVA's _file_path_list (SHA-256 in sha256, another in a column of "
++                             "its own name) and '_TSV Exports/_Staged files <algorithm>.tsv'. Off "
++                             "by default; links and folders are recorded by kind without a digest. "
++                             "Hashed or not, every run records the times the archive or image "
++                             "records for each staged file (UTC; a zip member's DOS date and time "
++                             "and a FAT or exFAT entry's times are kept as text with no zone, and "
++                             "exFAT's UTC offsets as stored, not applied) and where they came "
++                             "from; a folder or single-file input records no times.")
+     parser.add_argument('--custom_artifacts_path', required=False, action="store", help="Additional path to load artifacts from (e.g., scripts/alternate_artifacts)")
+     parser.add_argument('--itunes_password', required=False, action="store", help="Password used for encrypted iTunes backup")
+     parser.add_argument('--keychain', required=False, action="store",
+@@ -462,6 +464,16 @@ def main():
+         input_path = raw_input.input_path
+         # what was found beside the image given, and any image given twice
+         found_members = raw_input
++    elif extracttype in ('itunes', 'zip') and not itunes_backup_password:  # LEXIS: zip, for an encrypted backup inside it
++        # The backup password the way an image password is given, kept off the command line.
++        try:
++            given = _secret_given(args.image_password_file, args.image_password_env)
++        except (ValueError, OSError) as exc:
++            print(exc)
++            return
++        if isinstance(given, bytes):
++            given = given.decode('utf-8')
++        itunes_backup_password = given
+ 
+     # An encrypted iTunes backup is opened here, as the window opens it before its run: with
+     # --itunes_password, or a password asked for at a terminal. Refused before anything is written.
+@@ -536,20 +548,24 @@ def version_readers_first(plugins):
+ 
+ 
+ def staged_file_record(seeker, staged, file_info, hash_files):
+-    """(SHA-256 or None, kind) for one staged path, as _file_path_list records it.
+-
+-    Only the kinds whose staged copy holds what the evidence holds under that name
+-    are hashed (HASHED_KINDS); a link or a folder is recorded by kind alone. A file a
+-    raw image read with zeros where its acquisition's data ran out is hashed and its
+-    kind says so, so the digest is not read as the evidence's."""
++    """(digest or None, kind) for one staged path, as _file_path_list records it.
++
++    hash_files is the algorithm, a key of HASH_ALGORITHMS; True means SHA-256 and a
++    false value hashes nothing. The digest is kept on file_info under the algorithm's
++    name, so a file is hashed once. Only the kinds whose staged copy holds what the
++    evidence holds under that name are hashed (HASHED_KINDS); a link or a folder is
++    recorded by kind alone. A file a raw image read with zeros where its acquisition's
++    data ran out is hashed and its kind says so, so the digest is not read as the
++    evidence's."""
+     base = getattr(file_info, 'kind', 'file')
+     kind = base
+     if staged in getattr(seeker, 'padded_files', {}):
+         kind += "; read with zeros where the acquisition's data ran out"
+     if not hash_files or base not in HASHED_KINDS:
+         return None, kind
+-    if getattr(file_info, 'sha256', None) is None:
+-        digest = hashlib.sha256()
++    algorithm = 'sha256' if hash_files is True else hash_files
++    if getattr(file_info, algorithm, None) is None:
++        digest = hashlib.new(algorithm)
+         try:
+             with open(staged, 'rb') as handle:
+                 for chunk in iter(lambda: handle.read(1 << 20), b''):
+@@ -557,8 +573,8 @@ def staged_file_record(seeker, staged, file_info, hash_files):
+         except OSError as ex:
+             logfunc(f'Could not hash {file_info.source_path}: {ex}')
+             return None, kind
+-        file_info.sha256 = digest.hexdigest()
+-    return file_info.sha256, kind
++        setattr(file_info, algorithm, digest.hexdigest())
++    return getattr(file_info, algorithm), kind
+ 
+ 
+ @screen_log_session
+@@ -594,7 +610,7 @@ def crunch_artifacts(
+             seeker = FileSeekerTar(input_path, out_params.data_folder)
+ 
+         elif extracttype == 'zip':
+-            seeker = FileSeekerZip(input_path, out_params.data_folder)
++            seeker = FileSeekerZip(input_path, out_params.data_folder, backup_password=password)  # LEXIS: backup_password
+ 
+         elif extracttype == 'raw':
+             seeker = FileSeekerRaw(input_path, out_params.data_folder, password=image_password,
+@@ -649,23 +665,31 @@ def crunch_artifacts(
+         logfunc('--------------------------------------------------------------------------------------')
+         logfunc('Run')
+         logfunc(f'  Modules loaded: {len(loader) - 3:,}')
++        for notice in plugin_loader.NOTICES:  # LEXIS: modules skipped, extensions not applied
++            logfunc(notice)
+         if profile_filename:
+             logfunc(f'  Profile: {profile_filename}')
+         logfunc(f'  Artifacts to parse: {selected_count:,}')
+         input_path = input_text(input_path, found_members)
+         logfunc(f'  Input: {input_path}')
+         hashes = None
+-        if hash_files:
++        algorithm = 'sha256' if hash_files is True else (hash_files or None)
++        # every run records the staged files' times; a digest other than SHA-256 has
++        # no column of its own in _file_path_list, so it gets one named after it
++        own_column = algorithm not in (None, 'sha256')
++        lava_add_file_path_columns(STAGED_TIME_SQL_COLUMNS
++                                   + (((algorithm, 'TEXT'),) if own_column else ()))
++        if algorithm:
+             # opt in (--hash): each staged file is hashed once, after it is staged and
+             # before any artifact opens it, so the digest is of the bytes staged
+-            logfunc("Staged files are hashed (SHA-256) as they are staged, and their recorded "
+-                    "times kept: in LAVA's _file_path_list and _TSV Exports/_Staged files SHA-256.tsv")
++            label = HASH_ALGORITHMS[algorithm]
++            logfunc(f"Staged files are hashed ({label}) as they are staged: in LAVA's "
++                    f"_file_path_list and _TSV Exports/_Staged files {label}.tsv")
+             tsv_folder = os.path.join(out_params.output_folder_base, '_TSV Exports')
+             os.makedirs(tsv_folder, exist_ok=True)
+-            hashes = open(os.path.join(tsv_folder, '_Staged files SHA-256.tsv'), 'w',
++            hashes = open(os.path.join(tsv_folder, f'_Staged files {label}.tsv'), 'w',
+                           encoding='utf8', newline='')
+-            hashes.write(STAGED_FILES_TSV_HEADER)
+-            lava_add_file_path_columns(STAGED_TIME_SQL_COLUMNS)
++            hashes.write(staged_files_tsv_header(label))
+         hash_counts = {}
+         logfunc('\n--------------------------------------------------------------------------------------')
+ 
+@@ -758,7 +782,12 @@ def crunch_artifacts(
+                     lava_insert_sqlite_artifact_search_pattern(
+                         artifact_search_pattern_id, plugin.module_name, plugin.name, artifact_search_regex)
+                     pattern_already_searched = artifact_search_regex in seeker.searched
+-                    found = seeker.search(artifact_search_regex)
++                    try:
++                        found = seeker.search(artifact_search_regex)
++                    except Exception as ex:  # pylint: disable=broad-exception-caught
++                        # a damaged or crafted entry costs this search, not the whole run
++                        logfunc(f'Searching {artifact_search_regex} for {plugin.name} had errors: {ex}')
++                        found = []
+                     if not found:
+                         if plugin.name == 'logarchive' and extracttype != 'fs' and extracttype != 'file':
+                             # beside the image given (the first of several read together)
+@@ -783,10 +812,13 @@ def crunch_artifacts(
+                                 if not pattern_already_searched and file_path_id not in file_path_ids:
+                                     file_info = seeker.file_infos.get(pathh)
+                                     digest, kind = staged_file_record(seeker, pathh, file_info,
+-                                                                      hash_files)
++                                                                      algorithm)
++                                    extra = staged_time_values(file_info)
++                                    if own_column:
++                                        extra[algorithm] = digest
+                                     lava_insert_sqlite_file_path(file_path_id, file_info.source_path,
+-                                                                 digest, kind,
+-                                                                 staged_time_values(file_info) if hash_files else None)
++                                                                 None if own_column else digest,
++                                                                 kind, extra)
+                                     if hashes is not None:
+                                         hashes.write(staged_files_tsv_line(file_info, kind, digest))
+                                         hash_counts[digest is not None] = \
+@@ -833,10 +865,10 @@ def crunch_artifacts(
+                     plugin_run_times.append((plugin.name, plugin_elapsed))
+                     logfunc('{} [{}] artifact failed after {:.1f}s'.format(
+                         plugin.name, plugin.module_name, plugin_elapsed))
+-                    lava_add_module(plugin.module_name, "Error", len(files_found), plugin.name)
++                    lava_add_module(getattr(plugin.method, 'module_ran', plugin.module_name), "Error", len(files_found), plugin.name)
+                     lava_commit()
+                     continue  # nope
+-                lava_add_module(plugin.module_name, "Complete", len(files_found), plugin.name)
++                lava_add_module(getattr(plugin.method, 'module_ran', plugin.module_name), "Complete", len(files_found), plugin.name)
+             else:
+                 lava_add_module(plugin.module_name, "No files found", 0, plugin.name)
+                 logfunc("No file found")

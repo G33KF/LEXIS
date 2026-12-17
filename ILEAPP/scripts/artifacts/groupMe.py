@@ -4,9 +4,9 @@ __artifacts_v2__ = {
         'description': 'Direct and group messages, attachments and shared locations from GroupMe',
         'author': '@AlexisBrignoni',
         'creation_date': '2026-07-25',
-        'last_update_date': '2026-08-18',
+        'last_update_date': '2026-11-01',
         'requirements': 'none',
-        'category': 'GroupMe',
+        'category': 'Messaging',
         'notes': 'Deletion Status Recorded, System Deleted and Deletion Actor (as stored) '
                  'come from ZGMMESSAGE.ZMESSAGEDELETIONSTATUS, an NSKeyedArchiver archive '
                  'of a GMMessageDeletionStatus object whose keys are isSystemDeleted and '
@@ -26,9 +26,15 @@ __artifacts_v2__ = {
                  '14.3 image; on an iOS 15.3.1 image the archived object carries '
                  'isSystemDeleted with no deletionActor key. From Me is 1 when the row\'s sender id '
                  'equals the userId value in com.groupme.iphone-app.plist, 0 when it does not, and '
-                 'blank for system messages or when no userId was read from that file. Chat Type is '
-                 'Group when the linked chat row stores the type group and Direct Message '
-                 'otherwise, including when no chat row is linked.',
+                 'blank for system messages or when no userId was read from that file. Chat Type '
+                 '(as stored) is the ZCHATTYPE value of the linked ZGMCHAT row, reported as '
+                 'stored with no label applied; it is blank when no chat row is linked or the '
+                 'stored value is NULL. The meaning of values other than group is not '
+                 'established here. ' 'Every GroupMe.sqlite found is read, under Library/Application Support and under '
+                 'Documents, and Source File names the store each row came from. On the iOS 17.3 '
+                 'image both exist and the Documents copy holds the same tables with no rows in any '
+                 'of the GroupMe entity tables (only the Core Data metadata tables hold rows); the '
+                 'iOS 14.3 and 15.3.1 images hold only the Documents copy.',
         'paths': (
             '*/mobile/Containers/Data/Application/*/Library/Application Support/GroupMe.sqlite*',
             '*/mobile/Containers/Data/Application/*/Documents/GroupMe.sqlite*',
@@ -55,14 +61,19 @@ __artifacts_v2__ = {
     },
     'groupMeChats': {
         'name': 'GroupMe - Chats',
-        'description': 'Rows of the ZGMCHAT table of GroupMe.sqlite. Chat Type reads Group when '
-                       'the stored type is group and Direct Message for any other stored value',
+        'description': 'Rows of the ZGMCHAT table of GroupMe.sqlite, with the chat type as stored',
         'author': '@AlexisBrignoni',
         'creation_date': '2026-07-25',
-        'last_update_date': '2026-08-18',
+        'last_update_date': '2026-10-19',
         'requirements': 'none',
-        'category': 'GroupMe',
-        'notes': '',
+        'category': 'Messaging',
+        'notes': 'Chat Type (as stored) is ZGMCHAT.ZCHATTYPE reported as stored, blank when the '
+                 'stored value is NULL. The meaning of values other than group is not '
+                 'established here. ' 'Every GroupMe.sqlite found is read, under Library/Application Support and under '
+                 'Documents, and Source File names the store each row came from. On the iOS 17.3 '
+                 'image both exist and the Documents copy holds the same tables with no rows in any '
+                 'of the GroupMe entity tables (only the Core Data metadata tables hold rows); the '
+                 'iOS 14.3 and 15.3.1 images hold only the Documents copy.',
         'paths': (
             '*/mobile/Containers/Data/Application/*/Library/Application Support/GroupMe.sqlite*',
             '*/mobile/Containers/Data/Application/*/Documents/GroupMe.sqlite*',
@@ -70,7 +81,7 @@ __artifacts_v2__ = {
         'output_types': 'standard',
         'artifact_icon': 'users-group',
         'sample_data': {
-            'iphone11_ios17': 'iOS 17.3 | 15 rows (13 direct message, 2 group)',
+            'iphone11_ios17': 'iOS 17.3 | 15 rows (2 with the stored type group, 13 with another stored type or none)',
             'hickman_ios15': 'iOS 15.3.1 | 12 rows',
             'hickman_ios14': 'iOS 14.3 | 1 row',
         },
@@ -81,15 +92,19 @@ __artifacts_v2__ = {
                        "state as stored",
         'author': '@AlexisBrignoni',
         'creation_date': '2026-07-25',
-        'last_update_date': '2026-08-18',
+        'last_update_date': '2026-10-19',
         'requirements': 'none',
-        'category': 'GroupMe',
-        'notes': '',
+        'category': 'Messaging',
+        'notes': 'Every GroupMe.sqlite found is read, under Library/Application Support and under '
+                 'Documents, and Source File names the store each row came from. On the iOS 17.3 '
+                 'image both exist and the Documents copy holds the same tables with no rows in any '
+                 'of the GroupMe entity tables (only the Core Data metadata tables hold rows); the '
+                 'iOS 14.3 and 15.3.1 images hold only the Documents copy.',
         'paths': (
             '*/mobile/Containers/Data/Application/*/Library/Application Support/GroupMe.sqlite*',
             '*/mobile/Containers/Data/Application/*/Documents/GroupMe.sqlite*',
         ),
-        'output_types': 'standard',
+        'output_types': ['html', 'tsv', 'lava'],
         'artifact_icon': 'users',
         'sample_data': {
             'iphone11_ios17': 'iOS 17.3 | 5 rows',
@@ -102,10 +117,14 @@ __artifacts_v2__ = {
         'description': 'Contacts and relationships stored by the GroupMe application',
         'author': '@AlexisBrignoni',
         'creation_date': '2026-07-25',
-        'last_update_date': '2026-08-18',
+        'last_update_date': '2026-10-19',
         'requirements': 'none',
-        'category': 'GroupMe',
-        'notes': '',
+        'category': 'Messaging',
+        'notes': 'Every GroupMe.sqlite found is read, under Library/Application Support and under '
+                 'Documents, and Source File names the store each row came from. On the iOS 17.3 '
+                 'image both exist and the Documents copy holds the same tables with no rows in any '
+                 'of the GroupMe entity tables (only the Core Data metadata tables hold rows); the '
+                 'iOS 14.3 and 15.3.1 images hold only the Documents copy.',
         'paths': (
             '*/mobile/Containers/Data/Application/*/Library/Application Support/GroupMe.sqlite*',
             '*/mobile/Containers/Data/Application/*/Documents/GroupMe.sqlite*',
@@ -125,10 +144,10 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-25',
         'last_update_date': '2026-08-18',
         'requirements': 'none',
-        'category': 'GroupMe',
+        'category': 'Messaging',
         'notes': '',
         'paths': ('*/mobile/Containers/Data/Application/*/Library/Preferences/com.groupme.iphone-app.plist',),
-        'output_types': 'standard',
+        'output_types': ['html', 'tsv', 'lava'],
         'artifact_icon': 'user',
         'sample_data': {
             'iphone11_ios17': 'iOS 17.3 | 13 rows',
@@ -139,6 +158,7 @@ __artifacts_v2__ = {
 }
 
 import plistlib
+from pathlib import Path
 
 from scripts.ilapfuncs import artifact_processor, logfunc, \
     get_file_path, get_plist_content, get_plist_file_content, get_sqlite_db_records, \
@@ -162,6 +182,17 @@ ACCOUNT_KEYS = (
     ('syncContactsToServer', 'Sync Contacts To Server'),
     ('apnsId', 'APNS ID'),
 )
+
+def _store_paths(files_found):
+    """Every GroupMe.sqlite found, in a fixed order.
+
+    The app has kept its store under Documents (iOS 14.3 and 15.3.1 images) and
+    under Library/Application Support (iOS 17.3 image), and an extraction can
+    hold both. Reading only the first match let file order decide which one was
+    reported, so every copy is read and each row names its store.
+    """
+    return sorted({path for path in files_found if Path(path).match('GroupMe.sqlite')})
+
 
 # Resolves both direct messages (ZUSER) and group lines (ZGROUP) to ZGMCHAT.
 CHAT_JOIN = 'LEFT JOIN ZGMCHAT c ON c.Z_PK = COALESCE(m.ZGROUP, m.ZUSER)'
@@ -210,10 +241,54 @@ def _decode_deletion_status(blob):
     )
 
 
+def _coordinate_text(value):
+    """Python's own text for a stored coordinate, or '' when there is none.
+
+    Joining the values in SQL with GROUP_CONCAT made SQLite turn each float into text,
+    and that text depends on the SQLite library the run links: through 3.51 it keeps 15
+    significant digits (35.6612259448805), from 3.52 it keeps 17 (35.661225944880535).
+    Python prints the same float the same way on every platform.
+    """
+    if value is None:
+        return ''
+    return str(value)
+
+
+def _locations_by_message(path):
+    """Message row id mapped to its location attachments' latitudes, longitudes and venue
+    names, each joined with ', ' in attachment row order.
+
+    Only location attachments carry real coordinates; every other type stores 0.0/0.0,
+    which would litter the map output with null island. The three columns are built from
+    one ordered read, so the nth latitude, longitude and venue belong to the same
+    attachment; GROUP_CONCAT gives no order, so three separate ones did not promise that.
+    """
+    query = """
+    SELECT a.ZMESSAGE AS messageRowId, a.ZLAT AS latitude, a.ZLNG AS longitude,
+           a.ZVENUENAME AS venueName
+    FROM ZGMATTACHMENT a
+    WHERE a.ZTYPE = 'location'
+    ORDER BY a.ZMESSAGE, a.Z_PK
+    """
+    grouped = {}
+    for record in get_sqlite_db_records(path, null_absent_columns(path, query)):
+        grouped.setdefault(record['messageRowId'], []).append(record)
+    locations = {}
+    for message_row_id, attachments in grouped.items():
+        # A missing venue keeps its slot as '', so the nth venue is the nth attachment's.
+        venues = [_coordinate_text(a['venueName']) for a in attachments]
+        locations[message_row_id] = (
+            ', '.join(_coordinate_text(a['latitude']) for a in attachments),
+            ', '.join(_coordinate_text(a['longitude']) for a in attachments),
+            ', '.join(venues) if any(venues) else None,
+        )
+    return locations
+
+
 @artifact_processor
 def groupMeMessages(context):
     files_found = context.get_files_found()
-    source_path = get_file_path(files_found, 'GroupMe.sqlite')
+    store_paths = _store_paths(files_found)
     data_list = []
 
     local_user_id = _get_local_user_id(files_found)
@@ -242,18 +317,17 @@ def groupMeMessages(context):
           WHERE a.ZMESSAGE = m.Z_PK) AS attachmentType,
         (SELECT GROUP_CONCAT(COALESCE(a.ZURL, a.ZFILENAME), ', ') FROM ZGMATTACHMENT a
           WHERE a.ZMESSAGE = m.Z_PK AND COALESCE(a.ZURL, a.ZFILENAME) IS NOT NULL) AS attachmentUrl,
-        (SELECT GROUP_CONCAT(a.ZLAT, ', ') FROM ZGMATTACHMENT a
-          WHERE a.ZMESSAGE = m.Z_PK AND a.ZTYPE = 'location') AS latitude,
-        (SELECT GROUP_CONCAT(a.ZLNG, ', ') FROM ZGMATTACHMENT a
-          WHERE a.ZMESSAGE = m.Z_PK AND a.ZTYPE = 'location') AS longitude,
-        (SELECT GROUP_CONCAT(a.ZVENUENAME, ', ') FROM ZGMATTACHMENT a
-          WHERE a.ZMESSAGE = m.Z_PK AND a.ZTYPE = 'location') AS venueName
+        m.Z_PK AS messageRowId
     FROM ZGMMESSAGE m
     {CHAT_JOIN}
     ORDER BY m.ZCREATEDAT
     '''
 
-    for record in get_sqlite_db_records(source_path, null_absent_columns(source_path, query)):
+    locations_by_store = {path: _locations_by_message(path) for path in store_paths}
+
+    for source_path, record in (
+            (path, record) for path in store_paths
+            for record in get_sqlite_db_records(path, null_absent_columns(path, query))):
         sender_id = record['senderId']
         if local_user_id is not None and not record['isSystem']:
             from_me = 1 if str(sender_id) == local_user_id else 0
@@ -263,10 +337,8 @@ def groupMeMessages(context):
         chat_type = record['chatType']
         conversation = record['chatName'] or record['chatId'] or ''
 
-        # Only location attachments carry real coordinates; every other type
-        # stores 0.0/0.0, which would litter the map output with null island.
-        latitude = record['latitude'] if record['latitude'] is not None else ''
-        longitude = record['longitude'] if record['longitude'] is not None else ''
+        latitude, longitude, venue_name = locations_by_store[source_path].get(
+            record['messageRowId'], ('', '', None))
 
         deletion_recorded, system_deleted, deletion_actor = \
             _decode_deletion_status(record['deletionStatus'])
@@ -278,11 +350,11 @@ def groupMeMessages(context):
             conversation,
             record['message'],
             record['chatId'],
-            'Group' if chat_type == 'group' else 'Direct Message',
+            chat_type if chat_type is not None else '',
             sender_id,
             record['attachmentType'],
             record['attachmentUrl'],
-            record['venueName'],
+            venue_name,
             latitude,
             longitude,
             'Yes' if record['isSystem'] else '',
@@ -294,6 +366,7 @@ def groupMeMessages(context):
             record['replyMessageId'],
             record['messageId'],
             record['sourceGuid'],
+            context.get_relative_path(source_path),
         ))
 
     data_headers = (
@@ -303,7 +376,7 @@ def groupMeMessages(context):
         'Conversation',
         'Message',
         'Chat ID',
-        'Chat Type',
+        'Chat Type (as stored)',
         'Sender ID',
         'Attachment Type',
         'Attachment',
@@ -319,14 +392,15 @@ def groupMeMessages(context):
         'Reply To Message ID',
         'Message ID',
         'Source GUID',
+        'Source File',
     )
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(store_paths) or None
 
 
 @artifact_processor
 def groupMeChats(context):
-    source_path = get_file_path(context.get_files_found(), 'GroupMe.sqlite')
+    store_paths = _store_paths(context.get_files_found())
     data_list = []
 
     query = '''
@@ -353,14 +427,15 @@ def groupMeChats(context):
     ORDER BY c.ZLASTMESSAGEDATE
     '''
 
-    for record in get_sqlite_db_records(source_path, query):
+    for source_path, record in (
+            (path, record) for path in store_paths for record in get_sqlite_db_records(path, query)):
         data_list.append((
             convert_cocoa_core_data_ts_to_utc(record['ZCREATEDAT']) if record['ZCREATEDAT'] else '',
             convert_cocoa_core_data_ts_to_utc(record['ZLASTMESSAGEDATE']) if record['ZLASTMESSAGEDATE'] else '',
             convert_cocoa_core_data_ts_to_utc(record['ZLASTVIEWED']) if record['ZLASTVIEWED'] else '',
             record['chatName'],
             record['chatId'],
-            'Group' if record['chatType'] == 'group' else 'Direct Message',
+            record['chatType'] if record['chatType'] is not None else '',
             record['groupType'],
             record['groupDescription'],
             record['otherUserId'],
@@ -371,20 +446,22 @@ def groupMeChats(context):
             'Yes' if record['hidden'] else '',
             record['shareUrl'],
             record['avatarUrl'],
+            context.get_relative_path(source_path),
         ))
 
     data_headers = (
         ('Created', 'datetime'), ('Last Message', 'datetime'), ('Last Viewed', 'datetime'),
-        'Chat Name', 'Chat ID', 'Chat Type', 'Group Type', 'Group Description',
+        'Chat Name', 'Chat ID', 'Chat Type (as stored)', 'Group Type',
+        'Group Description',
         'Other Party User ID', 'Creator ID', 'Message Count', 'Unread Count',
-        'Muted', 'Hidden', 'Share URL', 'Avatar URL')
+        'Muted', 'Hidden', 'Share URL', 'Avatar URL', 'Source File')
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(store_paths) or None
 
 
 @artifact_processor
 def groupMeGroupMembers(context):
-    source_path = get_file_path(context.get_files_found(), 'GroupMe.sqlite')
+    store_paths = _store_paths(context.get_files_found())
     data_list = []
 
     query = '''
@@ -403,7 +480,8 @@ def groupMeGroupMembers(context):
     ORDER BY c.ZNAME, mem.ZNAME
     '''
 
-    for record in get_sqlite_db_records(source_path, query):
+    for source_path, record in (
+            (path, record) for path in store_paths for record in get_sqlite_db_records(path, query)):
         data_list.append((
             record['groupName'],
             record['groupId'],
@@ -414,18 +492,19 @@ def groupMeGroupMembers(context):
             record['state'],
             'Yes' if record['autoKicked'] else '',
             record['avatarUrl'],
+            context.get_relative_path(source_path),
         ))
 
     data_headers = (
         'Group Name', 'Group ID', 'Nickname', 'Real Name', 'User ID',
-        'Member ID', 'State', 'Auto Kicked', 'Avatar URL')
+        'Member ID', 'State', 'Auto Kicked', 'Avatar URL', 'Source File')
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(store_paths) or None
 
 
 @artifact_processor
 def groupMeContacts(context):
-    source_path = get_file_path(context.get_files_found(), 'GroupMe.sqlite')
+    store_paths = _store_paths(context.get_files_found())
     data_list = []
 
     query = '''
@@ -447,7 +526,8 @@ def groupMeContacts(context):
     ORDER BY r.ZNAME
     '''
 
-    for record in get_sqlite_db_records(source_path, query):
+    for source_path, record in (
+            (path, record) for path in store_paths for record in get_sqlite_db_records(path, query)):
         data_list.append((
             convert_cocoa_core_data_ts_to_utc(record['ZCREATEDAT']) if record['ZCREATEDAT'] else '',
             convert_cocoa_core_data_ts_to_utc(record['ZUPDATEDAT']) if record['ZUPDATEDAT'] else '',
@@ -461,15 +541,16 @@ def groupMeContacts(context):
             'Yes' if record['isAppUser'] else '',
             record['addressBookId'],
             record['avatarUrl'],
+            context.get_relative_path(source_path),
         ))
 
     data_headers = (
         ('Created', 'datetime'), ('Updated', 'datetime'), 'Name',
         'Address Book Name', ('Phone Number', 'phonenumber'), 'User ID',
         'Relationship ID', 'Blocked', 'Hidden', 'GroupMe User',
-        'Address Book ID', 'Avatar URL')
+        'Address Book ID', 'Avatar URL', 'Source File')
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(store_paths) or None
 
 
 @artifact_processor

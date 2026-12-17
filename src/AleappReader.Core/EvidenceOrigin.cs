@@ -6,6 +6,33 @@ namespace AleappReader.Core;
 /// <summary>Where a record's file sits in the forensic extraction, as opposed to the working copy ALEAPP made of it.</summary>
 public static class EvidenceOrigin
 {
+    /// <summary>Copies <paramref name="src"/> to <paramref name="dst"/>, hashing what it reads: SHA-256 (lower hex) and size.</summary>
+    internal static (string Sha, long Size) CopyHashed(Stream src, Stream dst, Action<int>? wrote = null, CancellationToken ct = default)
+    {
+        using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buf = new byte[1 << 20];
+        long size = 0;
+        for (int n; (n = src.Read(buf)) > 0; size += n)
+        {
+            ct.ThrowIfCancellationRequested(); // a single video can take minutes
+            sha.AppendData(buf, 0, n);
+            dst.Write(buf, 0, n);
+            wrote?.Invoke(n);
+        }
+        return (Convert.ToHexStringLower(sha.GetHashAndReset()), size);
+    }
+
+    /// <summary>The stream's bytes; over <paramref name="max"/> bytes it throws <see cref="InvalidDataException"/> with <paramref name="tooLarge"/>.</summary>
+    internal static byte[] ReadCapped(Stream s, long max, string tooLarge)
+    {
+        var ms = new MemoryStream();
+        var buf = new byte[1 << 16];
+        for (int n; (n = s.Read(buf)) > 0;)
+            if (ms.Length + n > max) throw new InvalidDataException(tooLarge);
+            else ms.Write(buf, 0, n);
+        return ms.ToArray();
+    }
+
     /// <summary>The extraction ALEAPP read (param_input), as given to it, or where the examiner located it on this
     /// machine, or the extraction files a portable case carries; "" when it is not a full path (a portable case keeps
     /// only its name), so nothing is looked up relative to the working directory.</summary>
@@ -14,9 +41,14 @@ public static class EvidenceOrigin
             : s.PackagePath is { } zip ? $"{zip} › {PortableCase.CaseDir}/{PortableCase.ExtractionDir}" // read inside the zip
             : Path.Combine(s.RootDir, PortableCase.ExtractionDir));
 
-    /// <summary>The extraction's path as ALEAPP recorded it, wherever it is now.</summary>
+    /// <summary>The extraction's path as ALEAPP recorded it, wherever it is now. A network path (\\host\share) only when the
+    /// report itself is on that host: a report received on a local disk is not let reach, and sign in to, the host its
+    /// manifest names (the examiner locates the extraction instead).</summary>
     public static string RecordedInputPath(CaseSession s) =>
-        s.Manifest.Params.GetValueOrDefault("input") is { } p && Path.IsPathRooted(p) ? p : "";
+        s.Manifest.Params.GetValueOrDefault("input") is { } p && Path.IsPathRooted(p) && (Host(p) is not { } h || h == Host(s.RootDir)) ? p : "";
+
+    static string? Host(string path) => path.Replace('/', '\\') is var p && p.StartsWith(@"\\", StringComparison.Ordinal)
+        ? p[2..].Split('\\')[0].ToUpperInvariant() : null;
 
     /// <summary>
     /// Whether <paramref name="candidate"/> (a zip or folder) is the extraction this report was made from: the recorded
@@ -128,6 +160,8 @@ public static class EvidenceOrigin
     public static IReadOnlyList<(string Path, string? Sha256, long Size, bool FromExtraction)> Hashes(CaseSession s, ArtifactInfo a) =>
         RecordedSources(a).Select(p => p.Replace('\\', '/').TrimStart('/')).Select(p =>
         {
+            // as ExportSources: the manifest names the files, nothing outside the extraction or the case is read
+            if (p.Split('/').Contains("..") || Path.IsPathRooted(p) || p.Contains(':')) return (DevicePath(p), (string?)null, -1L, false);
             try
             {
                 if (s.Extraction is { } x && x.Contains(p)) { var (sha, size) = x.Open(p, ShaSize); return (DevicePath(p), (string?)sha, size, true); }
@@ -223,14 +257,8 @@ public static class EvidenceOrigin
         (string Sha, long Size) Copy(Stream src)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long size = 0;
-            using (var dst = File.Create(part))
-            {
-                var buf = new byte[1 << 20];
-                for (int n; (n = src.Read(buf)) > 0; size += n) { hash.AppendData(buf, 0, n); dst.Write(buf, 0, n); }
-            }
-            return (Convert.ToHexStringLower(hash.GetHashAndReset()), size);
+            using var dst = File.Create(part);
+            return CopyHashed(src, dst);
         }
         try
         {

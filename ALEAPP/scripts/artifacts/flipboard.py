@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-05",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "Flipboard",
+        "category": "Music, Video & News",
         "sample_data": {
             "emu_a15_oss_v10": "Flipboard 4.3.62 | 2 rows",
         },
@@ -39,7 +39,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-05",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "Flipboard",
+        "category": "Music, Video & News",
         "sample_data": {
             "emu_a15_oss_v10": "Flipboard 4.3.62 | 5 rows",
         },
@@ -59,7 +59,7 @@ __artifacts_v2__ = {
                  "profile and no other service. Both are kept as columns; a device with more "
                  "than one profile or service was not exercised.",
         "paths": ('*/flipboard.app/databases/users-v6.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "hash",
     },
 }

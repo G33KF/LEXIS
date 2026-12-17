@@ -27,10 +27,10 @@ public static class WhisperSetup
 
     static readonly (string Variant, Regex Name)[] Variants =
     [
-        ("CPU", new(@"^whisper-bin-x64\.zip$")),
-        ("CPU with OpenBLAS", new(@"^whisper-blas-bin-x64\.zip$")),
-        ("NVIDIA CUDA 12", new(@"^whisper-(bin-win-cuda-12[\d.]*-x64|cublas-12[\d.]*-bin-x64)\.zip$")),
-        ("NVIDIA CUDA 11", new(@"^whisper-(bin-win-cuda-11[\d.]*-x64|cublas-11[\d.]*-bin-x64)\.zip$")),
+        ("CPU", new(@"^whisper-bin-x64\.zip\z")),
+        ("CPU with OpenBLAS", new(@"^whisper-blas-bin-x64\.zip\z")),
+        ("NVIDIA CUDA 12", new(@"^whisper-(bin-win-cuda-12[\d.]*-x64|cublas-12[\d.]*-bin-x64)\.zip\z")),
+        ("NVIDIA CUDA 11", new(@"^whisper-(bin-win-cuda-11[\d.]*-x64|cublas-11[\d.]*-bin-x64)\.zip\z")),
     ];
 
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan, DefaultRequestHeaders = { { "User-Agent", "LEXIS" } } };
@@ -47,7 +47,7 @@ public static class WhisperSetup
         foreach (var (variant, name) in Variants)
             foreach (var r in releases)
                 if ((r["assets"] as JsonArray ?? []).FirstOrDefault(a => name.IsMatch((string?)a?["name"] ?? "")) is { } a
-                    && (string?)a["digest"] is { } d && Regex.IsMatch(d, "^sha256:[0-9a-fA-F]{64}$") && (string?)a["browser_download_url"] is { } url
+                    && (string?)a["digest"] is { } d && Regex.IsMatch(d, @"^sha256:[0-9a-fA-F]{64}\z") && (string?)a["browser_download_url"] is { } url
                     && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.AbsoluteUri.StartsWith(BuildDownloads, StringComparison.Ordinal)) // only the project's own release files, over HTTPS, after ".." is resolved
                 {
                     builds.Add(new(variant, (string?)r["tag_name"] ?? "", new((string)a["name"]!, (long?)a["size"] ?? 0, d[7..].ToLowerInvariant(), url)));
@@ -60,13 +60,14 @@ public static class WhisperSetup
     public static List<Download> ParseModels(string json) =>
         (JsonNode.Parse(json) as JsonArray ?? []).OfType<JsonNode>()
             .Select(f => (Name: (string?)f["path"] ?? "", Size: (long?)f["size"] ?? 0, Sha: (string?)f["lfs"]?["oid"] ?? ""))
-            .Where(f => Regex.IsMatch(f.Name, @"^ggml-[\w.-]+\.bin$") && f.Size > 0 && Regex.IsMatch(f.Sha, "^[0-9a-f]{64}$"))
+            .Where(f => Regex.IsMatch(f.Name, @"^ggml-[\w.-]+\.bin\z") && f.Size > 0 && Regex.IsMatch(f.Sha, @"^[0-9a-f]{64}\z"))
             .Select(f => new Download(f.Name, f.Size, f.Sha, ModelFile + f.Name)).ToList();
 
     public static async Task<List<Build>> Builds(CancellationToken ct) => ParseBuilds(await List(Releases, ct));
     public static async Task<List<Download>> Models(CancellationToken ct) => ParseModels(await List(ModelTree, ct));
 
-    static async Task<string> List(string url, CancellationToken ct)
+    /// <summary>A JSON list from a public source, read within 30 seconds.</summary>
+    public static async Task<string> List(string url, CancellationToken ct)
     {
         using var t = CancellationTokenSource.CreateLinkedTokenSource(ct);
         t.CancelAfter(TimeSpan.FromSeconds(30));
@@ -108,24 +109,25 @@ public static class WhisperSetup
         catch { File.Delete(part); throw; }
     }
 
-    /// <summary>Unpacks a build's zip into <paramref name="folder"/>\bin, replacing an earlier one, and returns its
-    /// whisper-cli.exe. The folder holding it becomes bin, so the models folder beside bin is kept across updates.
-    /// A bin LEXIS did not install (no <see cref="Marker"/> inside it) is never replaced: the folder is refused.</summary>
-    public static string Unpack(string zip, string folder)
+    /// <summary>Unpacks a zip into <paramref name="folder"/>\bin, replacing an earlier one, and returns its
+    /// <paramref name="exeName"/> (whisper.cpp's whisper-cli.exe by default, go-pmtiles' pmtiles.exe for the maps). The folder
+    /// holding it becomes bin, so what sits beside bin (models) is kept across updates. A bin LEXIS did not install (no
+    /// <paramref name="marker"/> inside it) is never replaced: the folder is refused.</summary>
+    public static string Unpack(string zip, string folder, string exeName = "whisper-cli.exe", string marker = Marker)
     {
         var bin = Path.Combine(folder, "bin");
-        if (Directory.Exists(bin) && !File.Exists(Path.Combine(bin, Marker)))
-            throw new AiException($"{folder} already has a bin folder that LEXIS did not install; choose an empty folder for whisper.cpp.");
+        if (Directory.Exists(bin) && !File.Exists(Path.Combine(bin, marker)))
+            throw new AiException($"{folder} already has a bin folder that LEXIS did not install; choose an empty folder.");
         var fresh = Path.Combine(folder, $"bin.{Guid.NewGuid():N}.new"); // its own, never a folder already there
         try
         {
             ZipFile.ExtractToDirectory(zip, fresh); // refuses entries that would land outside it
-            var exe = Directory.EnumerateFiles(fresh, "whisper-cli.exe", SearchOption.AllDirectories).FirstOrDefault()
-                      ?? throw new AiException($"{Path.GetFileName(zip)} has no whisper-cli.exe.");
-            File.WriteAllText(Path.Combine(Path.GetDirectoryName(exe)!, Marker), $"installed by LEXIS from {Path.GetFileName(zip)}\n");
+            var exe = Directory.EnumerateFiles(fresh, exeName, SearchOption.AllDirectories).FirstOrDefault()
+                      ?? throw new AiException($"{Path.GetFileName(zip)} has no {exeName}.");
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(exe)!, marker), $"installed by LEXIS from {Path.GetFileName(zip)}\n");
             if (Directory.Exists(bin)) Directory.Delete(bin, true);
             Directory.Move(Path.GetDirectoryName(exe)!, bin);
-            return Path.Combine(bin, "whisper-cli.exe");
+            return Path.Combine(bin, exeName);
         }
         finally { if (Directory.Exists(fresh)) Directory.Delete(fresh, true); }
     }
@@ -144,6 +146,22 @@ public static class WhisperSetup
     {
         if (model is null) await WhisperCpp.Exec(exe, ["-h"], Path.GetDirectoryName(exe)!, "whisper-cli", WhisperCpp.FfmpegLimit, ct);
         else await WhisperCpp.Transcribe(exe, model, "silence.wav", [.. SilkAudio.WavHeader(32000, 16000), .. new byte[32000]], ct);
+    }
+
+    /// <summary>The build LEXIS last installed for <paramref name="exe"/> (its bin folder's install.log): the zip and its
+    /// release tag, to say whether a newer one is published (Task 155); null when none is logged (installed by hand).</summary>
+    public static (string Zip, string Tag)? InstalledBuild(string exe)
+    {
+        var bin = Path.GetDirectoryName(Path.GetFullPath(exe))!;
+        var log = Path.Combine(Path.GetDirectoryName(bin) ?? bin, LogName);
+        if (!File.Exists(log)) return null;
+        try
+        {
+            return File.ReadLines(log).Select(l => l.Split('\t'))
+                .Where(f => f.Length >= 5 && f[4].StartsWith(BuildDownloads, StringComparison.Ordinal) && f[1].EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                .Select(f => ((string, string)?)(f[1], f[4][BuildDownloads.Length..].Split('/')[0])).LastOrDefault();
+        }
+        catch (IOException) { return null; }
     }
 
     /// <summary>Adds a line to <paramref name="folder"/>\install.log: when, the file, its size and SHA-256, its source, where it went.</summary>

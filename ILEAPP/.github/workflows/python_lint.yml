@@ -4,6 +4,9 @@ on:
   pull_request:
     paths:
       - '**.py' # only trigger on python files
+      # The Biome reference job below reads these, so a change to them alone must run it
+      - 'admin/data/biome_framework_reference.json'
+      - 'admin/data/biome_reference_exceptions.json'
 
 permissions:
   contents: read
@@ -43,7 +46,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.changed-files-py.outputs.any_changed == 'true'
-        run: python -m pip install -r requirements.txt
+        run: python admin/scripts/install_requirements.py
 
       - name: Guard against PyPI blackboxprotobuf imports
         if: steps.changed-files-py.outputs.any_changed == 'true'
@@ -105,11 +108,21 @@ jobs:
         if: steps.changed-files-py.outputs.any_changed == 'true'
         run: python admin/scripts/check_report_local_paths.py
 
+      # A staged copy's own time is not evidence. For a FAT, exFAT or DOS-only zip reading
+      # it is that reading placed in the examiner's time zone, so a report built on it
+      # changes with the machine that ran the tool.
+      - name: Guard report output against staged file times
+        if: steps.changed-files-py.outputs.any_changed == 'true'
+        run: |
+          python admin/scripts/check_staged_file_times.py
+          python admin/test/scripts/test_check_staged_file_times.py
+
       # The third element of an artifact's return tuple becomes the report's
       # "located at" line and the LAVA manifest source_path, so it has to be real
       # paths. Prose standing in for one points the examiner at a column that often
-      # holds a basename, and the location ends up nowhere in the report.
-      - name: Guard against prose returned as a source path
+      # holds a basename, and the location ends up nowhere in the report. Paths
+      # listed with ', ' or '; ' instead of newlines reach the wrapper as one piece.
+      - name: Guard the source path against prose and non-newline joins
         if: steps.changed-files-py.outputs.any_changed == 'true'
         run: python admin/scripts/check_source_path.py
 
@@ -144,3 +157,29 @@ jobs:
           echo "Comparing against merge base $BASE"
           python admin/scripts/lint_changed.py --base-ref "$BASE" \
             ${{ steps.changed-files-py.outputs.all_changed_files }}
+
+  # Biome modules take stream, field and enum names from Apple's frameworks. This compares
+  # them with the names saved in admin/data/biome_framework_reference.json and fails only on
+  # a contradiction. Something missing from the reference is reported as could not check.
+  # It is its own job so a change to only the reference or its exceptions still runs it.
+  biome-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /*
+            !/admin/test/cases/data
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Check Biome modules against the framework reference
+        run: python admin/scripts/check_biome_reference.py
+
+      - name: Test the Biome reference check
+        run: python admin/test/scripts/test_check_biome_reference.py

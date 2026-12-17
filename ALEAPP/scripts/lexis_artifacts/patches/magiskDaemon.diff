@@ -1,0 +1,65 @@
+--- a/scripts/artifacts/magiskDaemon.py
++++ b/scripts/lexis_artifacts/LEXIS_Magisk.py
+@@ -197,7 +197,7 @@
+         if rows:
+             source_paths.append(file_found)
+         found.extend((relative, tuple(row)) for row in rows)
+-    suffix = ('Source File',) if len(source_paths) > 1 else ()
++    suffix = ('Source File',)  # LEXIS: always, also for one database
+     return [row + ((relative,) if suffix else ()) for relative, row in found], source_paths, suffix
+ 
+ 
+@@ -231,7 +231,7 @@
+ 
+ @artifact_processor
+ def magisk_log(context):
+-    data_list, source_paths = [], []
++    data_list, source_paths, seen = [], [], set()
+     for file_found in unique_files(context):
+         file_found = str(file_found)
+         relative = context.get_relative_path(file_found)
+@@ -248,13 +248,17 @@
+         if lines:
+             source_paths.append(file_found)
+         for number, line in enumerate(lines, 1):
++            if (name, number, line) in seen:
++                continue  # the same line of a second copy of this file
++            seen.add((name, number, line))
+             match = _LOG_LINE.fullmatch(line)
+             if match:
+                 when, pid, tid, level, message = match.groups()
+-                data_list.append((when, level, int(pid), int(tid), message, name, number))
++                data_list.append((when, level, int(pid), int(tid), message, name, number, relative))
+             else:
+-                data_list.append(('', '', '', '', line, name, number))
+-    data_headers = ('Time (as stored, no year or zone)', 'Level', 'PID', 'TID', 'Message', 'Log File', 'Line')
++                data_list.append(('', '', '', '', line, name, number, relative))
++    data_headers = ('Time (as stored, no year or zone)', 'Level', 'PID', 'TID', 'Message', 'Log File', 'Line',
++                    'Source File')
+     return data_headers, data_list, '\n'.join(source_paths)
+ 
+ 
+@@ -315,7 +319,7 @@
+ 
+ @artifact_processor
+ def magisk_files(context):
+-    data_list, source_paths = [], []
++    data_list, source_paths, seen = [], [], set()
+     seeker = context.get_seeker()
+     for file_found in unique_files(context):
+         file_found = str(file_found)
+@@ -330,9 +334,12 @@
+             logfunc(f'Magisk - Installation Files: {relative} not read: {type(ex).__name__}')
+             continue
+         source_paths.append(file_found)
++        if (inner, sha) in seen:
++            continue  # a second copy of the same file
++        seen.add((inner, sha))
+         recorded, reading = _file_times(seeker, file_found)
+-        data_list.append((_sec_to_utc(recorded), reading, inner, size, sha, version, code))
++        data_list.append((_sec_to_utc(recorded), reading, inner, size, sha, version, code, relative))
+     data_list.sort(key=lambda row: row[2])
+     data_headers = (('Modified (file time, UTC)', 'datetime'), 'Modified (file time, no zone, as recorded)', 'Path',
+-                    'Size', ('SHA-256', 'hash'), 'Magisk Version', 'Magisk Version Code')
++                    'Size', ('SHA-256', 'hash'), 'Magisk Version', 'Magisk Version Code', 'Source File')
+     return data_headers, data_list, '\n'.join(source_paths)

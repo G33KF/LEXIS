@@ -6,10 +6,10 @@ __artifacts_v2__ = {
         "creation_date": "2024-10-29",
         "last_update_date": "2026-06-24",
         "requirements": "none",
-        "category": "DHCP",
+        "category": "Network & Connectivity",
         "notes": "LeaseStartDate is a plist date value and is reported as UTC without a zone shift.",
         "paths": ('*/db/dhcpclient/leases/en*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "wifi",
         "sample_data": {
             "felix_ios17": "iOS 17.6.1 | 6 rows",
@@ -66,4 +66,4 @@ def dhcpLeases(context):
             data_list.append((key, val, rel))
         sources.append(rel)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

@@ -41,7 +41,7 @@ public sealed class SqliteFile : IDisposable
     /// temporary folder. The sidecars are taken from beside the file unless given.</summary>
     public static SqliteFile Open(string path, string? name = null, string? wal = null, string? shm = null, string? journal = null)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "LEXIS-sqlite", Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(TempWork.Root, "LEXIS-sqlite", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         var copy = Path.Combine(dir, "db");
         CopyIn(path, copy);
@@ -51,6 +51,17 @@ public sealed class SqliteFile : IDisposable
         if ((journal ?? path + "-journal") is var jr && File.Exists(jr)) CopyIn(jr, j = Path.Combine(dir, "rollback-journal"));
         return new SqliteFile(name ?? Path.GetFileName(path), dir, copy, j);
     }
+
+    /// <summary>A new database LEXIS writes itself (not evidence) in a temporary folder deleted on Dispose; read like a copy.</summary>
+    public static SqliteFile Scratch(string name)
+    {
+        var dir = Path.Combine(TempWork.Root, "LEXIS-sqlite", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return new SqliteFile(name, dir, Path.Combine(dir, "db"), null);
+    }
+
+    /// <summary>A database that is not evidence (the case's report) read where it is, read-only; nothing is deleted on Dispose.</summary>
+    public static SqliteFile InPlace(string path) => new(Path.GetFileName(path), "", path, null);
 
     static void CopyIn(string from, string to)
     {
@@ -71,7 +82,9 @@ public sealed class SqliteFile : IDisposable
         return con;
     }
 
-    public IReadOnlyList<SqliteObject> Objects(bool applyWal)
+    /// <paramref name="only"/>: the names whose rows are counted (the others are listed with no count), so a few tables of a
+    /// large report are not paid for with a count of all of it.
+    public IReadOnlyList<SqliteObject> Objects(bool applyWal, Func<string, bool>? only = null)
     {
         using var con = Connect(applyWal);
         var list = new List<SqliteObject>();
@@ -87,7 +100,7 @@ public sealed class SqliteFile : IDisposable
                     type == "table" && sql?.Contains("WITHOUT ROWID", StringComparison.OrdinalIgnoreCase) != true));
             }
         }
-        return list.Select(o => o.Type is "table" or "view" ? o with { Rows = Count(con, o.Name) } : o).ToList();
+        return list.Select(o => o.Type is "table" or "view" && only?.Invoke(o.Name) != false ? o with { Rows = Count(con, o.Name) } : o).ToList();
     }
 
     static long? Count(SqliteConnection con, string name)
@@ -150,6 +163,7 @@ public sealed class SqliteFile : IDisposable
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
+        if (_dir == "") return;
         try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 }

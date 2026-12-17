@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2023-11-21",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "'No Pass' in the PIN column means the values the code looks for at indexes 3 and "
                  "4 of the objects list were not found, not that no PIN was set. That index 5 "
                  "holds the app PIN is the module author's reading; no source for it is cited "
@@ -19,7 +19,7 @@ __artifacts_v2__ = {
                  "Resilience (CSR); the paper was not read for these notes, so no reading here "
                  "rests on it.",
         "paths": ('*/Library/Support/configFile1',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "password",
     },
     "get_dmss_channels": {
@@ -27,12 +27,12 @@ __artifacts_v2__ = {
         "description": "Extract channels from Dahua Technology (DMSS) Application",
         "author": "@theAtropos4n6",
         "creation_date": "2023-11-21",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-11-01",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "",
         "paths": ('*/Library/Support/Devices.sqlite3*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "layout-grid",
     },
     "get_dmss_info": {
@@ -42,9 +42,9 @@ __artifacts_v2__ = {
                        "DMSS app.",
         "author": "@theAtropos4n6",
         "creation_date": "2023-11-21",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-11-01",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "Only DEVICES rows with a DDNSCONFIG row whose DEVICEID equals the device's IP "
                  "value are reported. Stored password values are reported as stored; the column "
                  "headers call them encrypted, and that is not established here. The path pattern "
@@ -55,7 +55,7 @@ __artifacts_v2__ = {
                  "Technology', 2023 IEEE International Conference on Cyber Security and Resilience "
                  "(CSR); the paper was not read for these notes, so no reading here rests on it.",
         "paths": ('*/Library/Support/Devices.sqlite3*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "info-circle",
     },
     "get_dmss_registered_sensors": {
@@ -64,9 +64,9 @@ __artifacts_v2__ = {
                        "DMSS app.",
         "author": "@theAtropos4n6",
         "creation_date": "2023-11-21",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-11-01",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "alarmState, onLineState and fullDayAlarm values 0 and 1 are shown as off and on; "
                  "any other value is shown blank. Owner is taken from the name of the folder "
                  "holding the database: a folder named 0 is shown as '(without DMSS account)' and "
@@ -77,7 +77,7 @@ __artifacts_v2__ = {
                  "IEEE International Conference on Cyber Security and Resilience (CSR); the paper "
                  "was not read for these notes, so no reading here rests on it.",
         "paths": ('*/Library/Support/*/DMSSCloud.sqlite*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "radar",
     },
     "get_dmss_registered_devices": {
@@ -86,9 +86,9 @@ __artifacts_v2__ = {
                        "DMSS app.",
         "author": "@theAtropos4n6",
         "creation_date": "2023-11-21",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-11-01",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "Receive Share From and Send Share To are the ReceiveShare and SendShareStr "
                  "columns as stored; what the app records in them is not established here. Owner "
                  "is taken from the name of the folder holding the database: a folder named 0 is "
@@ -100,7 +100,7 @@ __artifacts_v2__ = {
                  "Security and Resilience (CSR); the paper was not read for these notes, so no "
                  "reading here rests on it.",
         "paths": ('*/Library/Support/*/DMSSCloud.sqlite*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "video",
     },
     "get_dmss_notifications": {
@@ -109,9 +109,9 @@ __artifacts_v2__ = {
                        "app, joined to the device each names.",
         "author": "@theAtropos4n6",
         "creation_date": "2023-11-21",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-11-01",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "Ten stored alarm type codes are shown as a sentence written for this report, not "
                  "text the app stored; other codes are shown as stored. Timestamp (Local) is the "
                  "TIME column as stored; its zone is not established. Checked reads Yes for "
@@ -137,7 +137,7 @@ __artifacts_v2__ = {
         "creation_date": "2023-11-21",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Dahua Technology (DMSS)",
+        "category": "Smart Home & Connected Devices",
         "notes": "The folder names are not unique to the Dahua DMSS app and nothing in the code "
                  "ties a file to that app or to how the file came to exist, so check the Source "
                  "File path. Files ending .jpg whose path contains Videos are not reported. No "
@@ -147,7 +147,7 @@ __artifacts_v2__ = {
                  "International Conference on Cyber Security and Resilience (CSR); the paper was "
                  "not read for these notes, so no reading here rests on it.",
         "paths": ('*/Documents/Captures/*','*/Documents/Videos/*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "movie",
     }
 }
@@ -183,7 +183,8 @@ import sqlite3
 import base64
 import os
 from scripts.ilapfuncs import logfunc, open_sqlite_db_readonly, check_in_media, \
-    artifact_processor, get_plist_content
+    artifact_processor, get_plist_content, is_sqlite_sidecar, sqlite_databases
+
 
 @artifact_processor
 def get_dmss_pin(context):
@@ -214,10 +215,12 @@ def get_dmss_channels(context):
     data_headers = ('Device Name','Channel ID','Channel Name', 'Source file')
     data_list = []
     source_dirs = set()
-    for file_found in context.get_files_found():
+    for file_found in sqlite_databases(context.get_files_found()):
         file_found = str(file_found)
         source_dirs.add(os.path.dirname(file_found))
         db = open_sqlite_db_readonly(file_found)
+        if db is None:
+            continue
         cursor = db.cursor()
         
         cursor.execute('''
@@ -242,10 +245,12 @@ def get_dmss_info(context):
                     'DDNS Server Port', 'DDNS Username', 'DDNS Password (Enc.)', 'DDNS Type', 'DDNS Alias', 'Source File')
     data_list = []
     source_dirs = set()
-    for file_found in context.get_files_found():
+    for file_found in sqlite_databases(context.get_files_found()):
         file_found = str(file_found)
         source_dirs.add(os.path.dirname(file_found))
         db = open_sqlite_db_readonly(file_found)
+        if db is None:
+            continue
         cursor = db.cursor()
         
         cursor.execute('''
@@ -289,11 +294,13 @@ def get_dmss_registered_sensors(context):
                     'Associated Hub SN', 'Online State', 'Door State Sensor', 'Full Day Alarm', 'Tamper Status', 'Owner', 'Source File')
     data_list = []
     source_dirs = set()
-    for file_found in context.get_files_found():
+    for file_found in sqlite_databases(context.get_files_found()):
         file_found = str(file_found)
         source_dirs.add(os.path.dirname(file_found))
         try:
             db = open_sqlite_db_readonly(file_found)
+            if db is None:
+                continue
             cursor = db.cursor()
             
             cursor.execute('''
@@ -348,11 +355,13 @@ def get_dmss_registered_devices(context):
                     'RTSP Port', 'Hardware ID', 'Owner', 'Source File')
     data_list = []
     source_dirs = set()
-    for file_found in context.get_files_found():
+    for file_found in sqlite_databases(context.get_files_found()):
         file_found = str(file_found)
         source_dirs.add(os.path.dirname(file_found))
         try:
             db = open_sqlite_db_readonly(file_found)
+            if db is None:
+                continue
             cursor = db.cursor()
             
             cursor.execute('''
@@ -402,11 +411,13 @@ def get_dmss_notifications(context):
                     'Alarm Notification', 'Checked', 'Owner', 'Source File')
     data_list = []
     source_dirs = set()
-    for file_found in context.get_files_found():
+    for file_found in sqlite_databases(context.get_files_found()):
         file_found = str(file_found)
         source_dirs.add(os.path.dirname(file_found))
         try:
             db = open_sqlite_db_readonly(file_found)
+            if db is None:
+                continue
             cursor = db.cursor()
             
             cursor.execute('''
@@ -467,7 +478,7 @@ def get_dmss_created_media(context):
     data_headers = ('File Name', ('File Content', 'media'), 'Source File') 
     for file_found in files_found:
         file_found = str(file_found)
-        if file_found.endswith(('-wal', '-shm', '-journal')):
+        if is_sqlite_sidecar(file_found):
             continue
         file_name = os.path.basename(file_found)
         #Dahua CCTV - User Created Media: - Collecting Files

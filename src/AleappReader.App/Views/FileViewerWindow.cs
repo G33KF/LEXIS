@@ -9,7 +9,7 @@ public sealed class FileViewerWindow : Window
 {
     public FileViewerWindow(FilesViewModel vm, Window owner)
     {
-        Title = "File viewer";
+        Title = Core.Loc.T("File viewer");
         (Owner, Width, Height, ShowInTaskbar, DataContext) = (owner, 760, 620, false, vm);
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Content = new ContentControl { Content = vm, ContentTemplate = (DataTemplate)FindResource("FileViewer"), Focusable = false };

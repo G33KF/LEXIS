@@ -2,8 +2,8 @@ __artifacts_v2__ = {
     "icloudSharedOwnerInfo": {
         "name": "iCloud Shared Albums - Owner Info",
         "description": "iCloud shared album owner info (Info.plist)",
-        "author": "@abrignoni", "creation_date": "2026-06-23", "last_update_date": "2026-06-24", "requirements": "none",
-        "category": "iCloud Shared Albums", "notes": "",
+        "author": "@abrignoni", "creation_date": "2026-06-23", "last_update_date": "2026-12-07", "requirements": "none",
+        "category": "Photos & Media", "notes": "",
         "paths": ('*/mobile/Media/PhotoData/PhotoCloudSharingData/*',),
         "output_types": "standard", "artifact_icon": "users",
         "sample_data": {
@@ -28,9 +28,9 @@ __artifacts_v2__ = {
         "name": "iCloud Shared Albums - Album Data",
         "description": "iCloud shared album DCIM counters (DCIM_CLOUD.plist)",
         "author": "@abrignoni", "creation_date": "2026-06-23", "last_update_date": "2026-07-31", "requirements": "none",
-        "category": "iCloud Shared Albums", "notes": "",
+        "category": "Photos & Media", "notes": "",
         "paths": ('*/mobile/Media/PhotoData/PhotoCloudSharingData/*',),
-        "output_types": "standard", "artifact_icon": "photo",
+        "output_types": ['html', 'tsv', 'lava'], "artifact_icon": "photo",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",
@@ -53,7 +53,7 @@ __artifacts_v2__ = {
         "name": "iCloud Shared Albums - Person Info",
         "description": "Person records held in cloudSharedPersonInfos.plist of the iCloud shared album data (first email address display and stored email fields)",
         "author": "@abrignoni, @AlexisBrignoni, Codex", "creation_date": "2026-06-23", "last_update_date": "2026-10-06", "requirements": "none",
-        "category": "iCloud Shared Albums", "notes": "Email keeps the existing first-entry display: a truthy emails field supplies its "
+        "category": "Photos & Media", "notes": "Email keeps the existing first-entry display: a truthy emails field supplies its "
                  "first indexed value; otherwise the scalar email field is used. Emails Field "
                  "and Email Field contain compact typed JSON of the corresponding plistlib-decoded "
                  "fields, including key presence, value types, array order and repeated values. "
@@ -72,7 +72,7 @@ __artifacts_v2__ = {
                  "keys. Multiple-address arrays and other native types were exercised only "
                  "on constructed XML or binary plists.",
         "paths": ('*/mobile/Media/PhotoData/PhotoCloudSharingData/*',),
-        "output_types": "standard", "artifact_icon": "user",
+        "output_types": ['html', 'tsv', 'lava'], "artifact_icon": "user",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 1 row",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",
@@ -95,9 +95,9 @@ __artifacts_v2__ = {
         "name": "iCloud Shared Albums - Emails",
         "description": "iCloud shared album emails (cloudSharedEmails.plist)",
         "author": "@abrignoni", "creation_date": "2026-06-23", "last_update_date": "2026-06-24", "requirements": "none",
-        "category": "iCloud Shared Albums", "notes": "",
+        "category": "Photos & Media", "notes": "",
         "paths": ('*/mobile/Media/PhotoData/PhotoCloudSharingData/*',),
-        "output_types": "standard", "artifact_icon": "mail",
+        "output_types": ['html', 'tsv', 'lava'], "artifact_icon": "mail",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 0 rows",
             "dexter_ios18": "iOS 18.3.2 | 0 rows",
@@ -130,9 +130,9 @@ from scripts.ilapfuncs import artifact_processor
 
 @artifact_processor
 def icloudSharedOwnerInfo(context):
-    data_headers = ('Album Title', 'Album ID', 'Cloud Owner Email', 'Cloud Owner First Name',
-                    'Cloud Owner Last Name', 'Cloud Public URL Enabled?',
-                    ('Cloud Subscription Date', 'datetime'), 'Cloud Relationship State',
+    data_headers = (('Cloud Subscription Date', 'datetime'), 'Album Title', 'Album ID',
+                    'Cloud Owner Email', 'Cloud Owner First Name', 'Cloud Owner Last Name',
+                    'Cloud Public URL Enabled?', 'Cloud Relationship State',
                     'Cloud Owner Hashed Person ID', 'File Location')
     data_list = []
     sources = []
@@ -144,13 +144,14 @@ def icloudSharedOwnerInfo(context):
         with open(file_found, 'rb') as fp:
             pl = plistlib.load(fp)
         rel = context.get_relative_path(file_found)
-        data_list.append((pl.get('title', ''), album_id, pl.get('cloudOwnerEmail', ''),
+        data_list.append((pl.get('cloudSubscriptionDate', ''),
+                          pl.get('title', ''), album_id, pl.get('cloudOwnerEmail', ''),
                           pl.get('cloudOwnerFirstName', ''), pl.get('cloudOwnerLastName', ''),
-                          pl.get('cloudPublicURLEnabled', ''), pl.get('cloudSubscriptionDate', ''),
+                          pl.get('cloudPublicURLEnabled', ''),
                           pl.get('cloudRelationshipState', ''),
                           pl.get('cloudOwnerHashedPersonID', ''), rel))
         sources.append(rel)
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
@@ -170,7 +171,7 @@ def icloudSharedAlbumData(context):
         data_list.append((album_id, pl.get('DCIMLastDirectoryNumber', ''),
                           pl.get('DCIMLastFileNumber', ''), rel))
         sources.append(rel)
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 def _person_value_node(value):
@@ -232,7 +233,7 @@ def icloudSharedPersonInfo(context):
                               info.get('fullName', ''), identifier,
                               _person_field_json(info, 'emails'), _person_field_json(info, 'email')))
         sources.append(context.get_relative_path(file_found))
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
@@ -249,4 +250,4 @@ def icloudSharedEmails(context):
         for key, value in pl.items():
             data_list.append((key, value))
         sources.append(context.get_relative_path(file_found))
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

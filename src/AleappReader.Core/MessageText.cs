@@ -35,11 +35,12 @@ public static partial class MessageText
     /// values) that is markup this reads.</summary>
     public static string Readable(string text, IEnumerable<string>? others = null)
     {
+        text = text.Replace("￼", ""); // iOS keeps U+FFFC in the body where an attachment sat: the attachment is told apart
         var s = text.Trim();
         if (s != "") return Read(s) ?? text;
         foreach (var o in others ?? [])
             if (o.Contains('<') && Read(o.Trim()) is { Length: > 0 } r) return r;
-        return text;
+        return ""; // whitespace alone (a body of U+FFFC and spaces) is no text
     }
 
     static string? Read(string s)
@@ -52,7 +53,7 @@ public static partial class MessageText
         {
             // Markup this does not read stays as stored. Inline markup that is not XML (WeChat system notices hold
             // <img …> and <_wc_custom_link_ …> around their text) is shown as its text.
-            try { return Xml(XElement.Parse(body)); }
+            try { StructuredValue.CheckDepth(body); return Xml(XElement.Parse(body)); }
             catch (System.Xml.XmlException) { return Spaces().Replace(Tag().Replace(s, " "), " ").Trim() is { Length: > 0 } t && t != s ? t : null; }
         }
         if (s.Contains("<_wc_custom_link_")) return Tag().Replace(s, "");

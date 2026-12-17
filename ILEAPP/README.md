@@ -1,4 +1,4 @@
-![iLEAPP](scripts/_elements/iLEAPP_banner.png)
+<img src="scripts/_elements/iLEAPP_banner.png" alt="iLEAPP" height="80">
 
 # iOS Logs, Events, And Plists Parser
 
@@ -15,8 +15,8 @@ Download a pre-built release — no Python installation required.
 
 | Platform | Download |
 | -------- | -------- |
-| Windows (Intel/AMD) | `iLEAPP-*-windows-x64-setup.exe` (installer) or `iLEAPP-*-windows-x64-portable.zip` |
-| Windows (ARM) | `iLEAPP-*-windows-arm64-setup.exe` or `iLEAPP-*-windows-arm64-portable.zip` |
+| Windows (Intel/AMD) | `iLEAPP-*-windows-x64-portable.zip` |
+| Windows (ARM) | `iLEAPP-*-windows-arm64-portable.zip` |
 | macOS (Apple Silicon) | `iLEAPP-*-macos-arm64.dmg` |
 | macOS (Intel) | `iLEAPP-*-macos-x64.dmg` |
 | Linux (Intel/AMD) | `iLEAPP-*-linux-x64.AppImage` |
@@ -24,14 +24,15 @@ Download a pre-built release — no Python installation required.
 
 Each download holds one program, `ileapp`. `SHA256SUMS.txt` in each release lets you check a download.
 
-**GUI** — open iLEAPP the usual way: from the Start menu after installing on Windows, by
-double-clicking `ileapp.exe` in the portable folder, iLEAPP in Applications on macOS, or
-the AppImage on Linux. Started without arguments, it opens the window; select your input
+**Linux compatibility:** The official AppImages are built on Ubuntu 22.04 and need glibc 2.35 or
+newer.
+
+**GUI** — open iLEAPP the usual way: by double-clicking `ileapp.exe` from the zip on
+Windows, iLEAPP in Applications on macOS, or the AppImage on Linux. Started without arguments, it opens the window; select your input
 type, source path, output folder, and modules to process.
 
 **CLI** — give `ileapp` arguments in a terminal and it runs as a command line instead. The
-output folder must already exist. On Windows, keep `ileapp.exe` in its folder with the
-files beside it.
+output folder must already exist. On Windows, use `ileapp.exe` from the zip.
 
 ```
 ileapp.exe -t zip -i C:\path\to\extraction.zip -o C:\path\to\output\
@@ -116,6 +117,7 @@ Artifact modules live in `scripts/artifacts/` and are loaded dynamically at runt
 **Additional references:**
 
 - [Artifact Info Block Structure](admin/docs/artifact_info_block.md)
+- [Helper Functions for Artifact Modules](admin/docs/helper_functions.md)
 - [Updating Modules for Automatic Output Generation](admin/docs/module_updates.md)
 - [Updating Complex Modules to Include LAVA Output](admin/docs/module_updates_advanced.md)
 - [Testing Modules](admin/docs/testing/readme.md)
@@ -188,7 +190,7 @@ Releases are the easiest way to run iLEAPP. Use source if you are developing mod
 
 ### Requirements
 
-- Python 3.10 to 3.14
+- Python 3.11 to 3.15
 - Git
 
 ### Setup
@@ -228,12 +230,12 @@ a split set), or an acquisition and the segments or files beside it (EnCase/EWF
 `.E01`, SMART `.s01`, EWF2 `.Ex01`, AFF `.aff`, AFM `.afm`, any `.aff` in an AFD folder,
 AFF4 `.aff4`, an Apple `.dmg`, with any `.dmgpart` files beside it, `.sparseimage` or
 `.sparsebundle` folder, or a virtual machine disk, `.vhd`, `.vhdx`, `.vmdk` or `.qcow2`), in
-place: no mounting and no administrator rights. Its NTFS, FAT32, exFAT, ext2/3/4,
+place: no mounting and no administrator rights. Its NTFS, FAT32, FAT16, FAT12, exFAT, ext2/3/4,
 F2FS, HFS+, APFS, QNX6, QNX4, ETFS, EFS, SquashFS, JFFS2, UBI/UBIFS, YAFFS and QNX IFS
 volumes are searched directly (and a U-Boot environment or Belkin NVRM store is read as one
 file), and
 only the files an artifact asks for are read out of the image. Logical evidence, an
-EnCase `.L01` or an FTK Imager `.ad1`, is read as the files it holds. The GUI picks
+EnCase `.L01` or `.Lx01` or an FTK Imager `.ad1`, is read as the files it holds. The GUI picks
 `raw` on its own for those extensions, and for a sparse bundle or AFD folder chosen with
 its folder button. See `admin/docs/raw_image_input.md`.
 
@@ -241,10 +243,23 @@ An encrypted image opens with its password (`--image_password_file` or
 `--image_password_env`), or, when it is sealed to a certificate, with that certificate's
 RSA private key (`--image_private_key`). A BitLocker volume in an image opens with its
 password or recovery password, given the same way, or its startup key
-(`--bitlocker_key`, repeatable), and an APFS volume macOS encrypted in software with its
-password or personal recovery key, given the same way. At a terminal whatever is missing
-is asked for, and the GUI asks in dialogs; a BitLocker or APFS volume nothing opens is
-reported and not searched.
+(`--bitlocker_key`, repeatable), an APFS volume macOS encrypted in software with its
+password or personal recovery key, and a LUKS container with its passphrase, each given
+the same way. At a terminal whatever is missing is asked for, and the GUI asks in dialogs;
+a BitLocker, APFS or LUKS volume nothing opens is reported and not searched.
+
+The disk images of a Linux software RAID set (md, or LVM2 across disks) are read
+together: give them all to `-i` with `-t raw`, or pick them together in the GUI's file
+dialog. Given one image that holds a member, the other members are looked for in its
+folder by what each file records about itself, not by its name; the command line lists
+what it found and what it left out and why before reading the set (`--no-find-members`
+reads only the image given), and the GUI asks before reading files it found. The report
+names every image read and marks the ones found automatically. One image that holds an
+md member is read with its arrays too: a lone RAID1 member with metadata 1.1 or 1.2
+now reads its filesystem through the array, and its volume names gain the image's or
+the array's name in front. One disk given twice is read once. An image in which no
+RAID metadata is found is read as before; see `admin/docs/raw_image_input.md` for what
+qnxprobe 1.71 does with DDF, IMSM and md member images read alone.
 
 `tar` also reads an xz-compressed tar (`.tar.xz`), and the GUI picks `tar` for that
 extension. A compressed tar, `.tar.gz` included, is decompressed once into the report folder
@@ -267,7 +282,7 @@ bundle the Unified Log parser.
 
 ```
 python packaging/build.py exe          # dist/iLEAPP/, and dist/iLEAPP.app on macOS
-python packaging/build.py smoke        # run what it built, without opening a window
+python packaging/build.py smoke        # run what it built; on Windows its window opens briefly
 python packaging/build.py installer    # Windows: Inno Setup installer; macOS: .dmg; Linux: AppImage
 ```
 
@@ -275,6 +290,69 @@ python packaging/build.py installer    # Windows: Inno Setup installer; macOS: .
 instead. The Windows installer needs [Inno Setup](https://jrsoftware.org/isdl.php); on
 Linux, `smoke` needs a display, which `xvfb-run` provides. `python packaging/build.py --help`
 has the rest.
+
+A Linux build needs the glibc of the machine that built it, or newer. A build made on a newer
+distribution will not start on older ones; build on Ubuntu 22.04 to match the release builds.
+
+## Code signing policy
+
+Windows releases after v2026.5.0 are signed with
+[Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/), Microsoft's
+signing service. The publisher Windows shows is Alexis Brignoni, the maintainer of the LEAPPs.
+
+The Windows executables attached to
+[GitHub Releases](https://github.com/abrignoni/iLEAPP/releases) are built from this
+repository by GitHub Actions, on GitHub-hosted runners, and signed in the same run
+([`release.yml`](.github/workflows/release.yml)). In this repository
+only the `signing` environment can use the certificate, from `main` or a version tag. The
+macOS disk images are signed separately, with an Apple Developer ID, and notarised by Apple.
+
+What is signed is `ileapp.exe`, the single-file program in the portable zip. Third-party
+files packed inside it, such as Mandiant's Unified Log parser (`unifiedlog_iterator.exe`),
+are not signed on their own.
+
+### Team roles
+
+- Committers and reviewers: [@abrignoni](https://github.com/abrignoni),
+  [@JamesHabben](https://github.com/JamesHabben),
+  [@Johann-PLW](https://github.com/Johann-PLW), [@stark4n6](https://github.com/stark4n6)
+- Approvers: [@abrignoni](https://github.com/abrignoni),
+  [@Johann-PLW](https://github.com/Johann-PLW)
+
+Changes proposed by people who are not committers are reviewed by a committer before they
+are merged. A release is built as a draft, and an approver publishes it.
+
+### Privacy policy
+
+iLEAPP processes extractions locally, on the machine it runs on. This program will not
+transfer any information to other networked systems unless specifically requested by the
+user or the person installing or operating it.
+
+The same policy covers the other LEAPPs:
+[leapps.org/releases#code-signing-policy](https://leapps.org/releases#code-signing-policy).
+
+## Citing iLEAPP
+
+iLEAPP is free to use under the MIT licence, and that stays the same. If iLEAPP helped your
+research, a training course, a published paper or a product, please mention it. This is a
+request. The licence does not require it. Many people in the DFIR community wrote its
+artifacts, and a mention is how they see their work being used.
+
+The "Cite this repository" button on the right of the GitHub page gives the citation in APA
+and BibTeX, built from `CITATION.cff`. A plain line works too:
+
+> Brignoni, A. and the iLEAPP contributors. iLEAPP: iOS Logs, Events, And Plists Parser. https://github.com/abrignoni/iLEAPP
+
+Nothing here asks for more in a case report than your lab already records about the tools it
+used: the name and the version.
+
+## Licence
+
+iLEAPP's code is under the MIT licence (`LICENSE`). To show HEIC images the packaged programs on
+the releases page include heicreader, which is MIT and built from MIT and BSD-3-Clause code. Its
+licence texts are in [`LICENSES/`](LICENSES/THIRD-PARTY-NOTICES.md). Every packaged program also
+carries, in `LICENSES/bundled/`, the licence of each Python package it holds and of each library it takes from the build machine, and names the ones
+under copyleft terms, such as simplekml (LGPL), with a link to their source.
 
 ## Acknowledgements
 

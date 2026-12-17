@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2021-11-10",
         "last_update_date": "2026-08-01",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("Source: MeWe moved its chat store from 'app_database' to 'app_v3.db'; both are read. "
                   "An empty 'mewe_old' can sit beside it and is skipped.\n"
                   "Direction: Sent is shown where the CHAT_MESSAGE 'currentUserMessage' flag is 1 "
@@ -55,15 +55,18 @@ __artifacts_v2__ = {
         "description": "Feed posts cached by MeWe, including group, author, text, link, media and poll details.",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-07-26",
-        "last_update_date": "2026-08-01",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("This is cached feed content, not an authorship record. Rows are posts held in "
                   "the app's POST table, so their presence shows what was cached on the device, "
                   "NOT that the device owner wrote, opened or read any of "
-                  "it. On the one tested image that held posts, currentUserPost was 0 on all 74 "
-                  "rows. Use 'Posted By Device Owner' = Yes to isolate "
-                  "the owner's own posts.\n"
+                  "it. currentUserPost is the POST column of that name, reported as stored; that "
+                  "it marks posts written by the signed in account is read from the column name "
+                  "and was not traced to a source. On the two tested images that held posts it "
+                  "was 0 on every row (74 on pixel7a_a14, 30 on pixel3_a12). A column the store "
+                  "version does not have is reported empty; the pixel3_a12 store has no "
+                  "ownerHandle, isDiscoveryFeed or isFavoriteFeed column.\n"
                   "Feed Context lists the feed flags set on the row (isAllfeed, isDiscoveryFeed, "
                   "isFavoriteFeed, inProfile, isRefpost). Rows are not de-duplicated. Whether one "
                   "Post Id occurs on more than one row was not measured for these notes, so count "
@@ -78,6 +81,7 @@ __artifacts_v2__ = {
         "sample_data": {
             "pixel7a_a14": "Android 14 | app_v3.db | 74 rows",
             "hc_pixel8pro_a16": "Android 16 | app_v3.db | 0 rows (POST empty)",
+            "pixel3_a12": "Android 12 | app_database | 30 rows",
         },
     },
     "get_mewe_comments": {
@@ -85,14 +89,18 @@ __artifacts_v2__ = {
         "description": "Comments on MeWe posts, with the text of the post each one replies to.",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-07-26",
-        "last_update_date": "2026-07-26",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("Like MeWe - Posts, this is cached feed content: comments held in the app's "
                   "COMMENT table for posts it cached. Presence does not imply the device owner "
                   "wrote or "
-                  "read them. 'By Device Owner' = Yes marks the owner's own comments; in both test "
-                  "images none of the 16 cached comments were the owner's.\n"
+                  "read them. currentUserPost is the COMMENT column of that name, reported as "
+                  "stored; that it marks the signed in account's own comments is read from the "
+                  "column name and was not traced to a source. It was 0 on all 16 cached "
+                  "comments of pixel7a_a14 and on the 1 of pixel3_a12. A column the store version "
+                  "does not have is reported empty; the pixel3_a12 store has no ownerHandle "
+                  "column.\n"
                   "'On Post By' and 'On Post Text' come from a LEFT JOIN to the cached post. If the "
                   "parent post is no longer cached these are blank, and the comment is still "
                   "reported rather than dropped; use Post Id to correlate.\n"
@@ -104,6 +112,7 @@ __artifacts_v2__ = {
         "sample_data": {
             "pixel7a_a14": "Android 14 | app_v3.db | 16 rows",
             "hc_pixel8pro_a16": "Android 16 | app_v3.db | 0 rows (COMMENT empty)",
+            "pixel3_a12": "Android 12 | app_database | 1 row",
         },
     },
     "get_mewe_post_media": {
@@ -113,7 +122,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-07-26",
         "last_update_date": "2026-07-26",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("Image URL and Video URL Template are server-side paths on MeWe's CDN (for "
                   "example /api/v2/photo/...), NOT files on the device. Do not expect to find a "
                   "file at that path. This artifact does not correlate them to files in the "
@@ -142,7 +151,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-07-26",
         "last_update_date": "2026-07-26",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("One row per poll option, so a poll spans several rows sharing a Post Id and Question.\nOption Votes and Total Votes are the POLL_OPTION votes and POST pollVotes values as stored. This artifact reports no column for the account's own vote. The POST table has a pollVoted column, not reported here, that was 0 on every cached poll in the test image; what it records was not established.\nCounts are the stored values and can differ from the live ones."),
         "paths": ('*/com.mewe/databases/app_database',
                   '*/com.mewe/databases/app_v3.db*'),
@@ -154,16 +163,16 @@ __artifacts_v2__ = {
     },
     "get_mewe_reactions": {
         "name": "MeWe - Reactions",
-        "description": "Emoji reactions on posts, comments and chat messages, including whether a reaction was recorded for the account.",
+        "description": "Emoji reaction tallies on posts, comments and chat messages, with the stored userReacted flag of each tally row.",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-07-26",
-        "last_update_date": "2026-07-26",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("Reactions are stored as a per-emoji tally, not a list of reactors. Reaction "
                   "Count is the stored count for that emoji on that object and names no one. "
-                  "Device Owner Reacted shows Yes where the row's userReacted flag is set; that "
-                  "the flag marks the signed in account's own reaction is read from the column "
+                  "userReacted is the column of that name on the tally row, reported as stored; "
+                  "that it marks the signed in account's own reaction is read from the column "
                   "name and was not traced to a source.\n"
                   "'Reacted To' says which object was reacted to (Post, Comment or Chat Message), "
                   "since the three come from separate tables merged here. Target Author, Target "
@@ -184,9 +193,9 @@ __artifacts_v2__ = {
         "description": "Cached group, page and community records from the MeWe database.",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-07-26",
-        "last_update_date": "2026-08-01",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("Three tables are merged and the Type column says which one a row came from: "
                   "Group (GROUP_), Page (PAGE) or Community (COMMUNITY). The same entity can appear "
                   "twice, once as a Group or Page and again as a Community; match on Id.\nA "
@@ -199,7 +208,9 @@ __artifacts_v2__ = {
                   "Opened is GROUP_ lastOpenTime on Group rows and COMMUNITY lastVisit on "
                   "Community rows, converted from milliseconds, and is blank on Page rows; what "
                   "event the app records it for was "
-                  "not established, so it is not by itself evidence of a deliberate visit."),
+                  "not established, so it is not by itself evidence of a deliberate visit.\nA "
+                  "column the store version does not have is reported empty; the pixel3_a12 "
+                  "GROUP_ table has no ownerId column."),
         "paths": ('*/com.mewe/databases/app_database',
                   '*/com.mewe/databases/app_v3.db*'),
         "output_types": "standard",
@@ -207,6 +218,7 @@ __artifacts_v2__ = {
         "sample_data": {
             "hc_pixel8pro_a16": "Android 16 | app_v3.db | 4 rows (1 group, 1 page, 2 community)",
             "pixel7a_a14": "Android 14 | app_v3.db | 2 rows",
+            "pixel3_a12": "Android 12 | app_database | 2 rows",
         },
     },
     "get_mewe_chat_participants": {
@@ -214,12 +226,15 @@ __artifacts_v2__ = {
         "description": "Participant rows from MeWe's CHAT_THREAD_PARTICIPANT table, with the thread each one names.",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-07-26",
-        "last_update_date": "2026-08-01",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("Rows are the participants recorded for a thread in CHAT_THREAD_PARTICIPANT. "
-                  "Whether the device owner is listed among them was not established; each test "
-                  "image yielded a single participant row in total. Is Owner and Is Admin show "
+                  "Whether the device owner is listed among them was not established; "
+                  "pixel7a_a14 and hc_pixel8pro_a16 each yielded a single participant row and "
+                  "pixel3_a12 three. A column the store version does not have is reported empty: "
+                  "the pixel3_a12 table has no handle, isOwner or isAdmin column, so Handle, Is "
+                  "Owner and Is Admin are blank there. Is Owner and Is Admin show "
                   "Yes where the participant row's isOwner and isAdmin flags are set; what the "
                   "app sets them for was not established, and Is Owner is not a statement about "
                   "the device owner. Participant Id can be compared with the suffix of the "
@@ -232,11 +247,12 @@ __artifacts_v2__ = {
                   "thread was not established."),
         "paths": ('*/com.mewe/databases/app_database',
                   '*/com.mewe/databases/app_v3.db*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "users",
         "sample_data": {
             "hc_pixel8pro_a16": "Android 16 | app_v3.db | 1 row",
             "pixel7a_a14": "Android 14 | app_v3.db | 1 row",
+            "pixel3_a12": "Android 12 | app_database | 3 rows",
         },
     },
     "get_mewe_session": {
@@ -246,7 +262,7 @@ __artifacts_v2__ = {
         "creation_date": "2021-11-10",
         "last_update_date": "2021-11-10",
         "requirements": "none",
-        "category": "MeWe",
+        "category": "Social Media",
         "notes": ("Every key and value is reported as stored, including a key of the form "
                   "'user_info<id>' where one is present. That its suffix is the signed in "
                   "account's MeWe user id "
@@ -271,7 +287,7 @@ import sqlite3
 import xml.etree.ElementTree as ET
 
 from scripts.ilapfuncs import artifact_processor, open_sqlite_db_readonly, logfunc, \
-    does_column_exist_in_db, does_table_exist_in_db
+    does_column_exist_in_db, does_table_exist_in_db, null_absent_columns, is_sqlite_sidecar
 from scripts.artifacts.storagePathViews import unique_files
 
 # Module-level constants (kept for backwards-compatibility; snapchat.py imports APP_NAME)
@@ -377,7 +393,7 @@ def get_mewe_chat(context):
     sources = []
     for file_found in files_found:
         file_found = str(file_found)
-        if file_found.endswith(('-wal', '-shm', '-journal')):
+        if is_sqlite_sidecar(file_found):
             continue
         if not file_found.endswith(DB_NAMES):
             continue
@@ -405,7 +421,7 @@ def get_mewe_chat(context):
             values = tuple('' if value is None else value for value in row[1:])
             data_list.append((timestamp,) + values)
 
-    source_path = ', '.join(sources)
+    source_path = '\n'.join(sources)
     data_headers = (('Timestamp', 'datetime'), 'Message Direction', 'User Name', 'Thread Name',
                     'Message Text', 'Thread Id', 'Group Id', 'Chat Type', 'User Id',
                     'Message Type', 'Attachment Name', 'Deleted')
@@ -419,7 +435,7 @@ def get_mewe_session(context):
     source_path = ''
     for file_found in files_found:
         file_found = str(file_found)
-        if file_found.endswith(('-wal', '-shm', '-journal')):
+        if is_sqlite_sidecar(file_found):
             continue
         if not file_found.endswith(SGSESSION_FILE):
             continue
@@ -445,14 +461,19 @@ def _chat_databases(files_found):
     """Yield MeWe chat databases, skipping the empty 'mewe_old' left by upgrades."""
     for file_found in files_found:
         file_found = str(file_found)
-        if file_found.endswith(('-wal', '-shm', '-journal')):
+        if is_sqlite_sidecar(file_found):
             continue
         if file_found.endswith(DB_NAMES):
             yield file_found
 
 
 def _rows(db_path, query):
-    """Run a read-only query, logging and swallowing schema mismatches."""
+    """Run a read-only query, logging and swallowing schema mismatches.
+
+    A column this version of the store does not have is read as NULL, so the rows
+    are still reported with that cell empty.
+    """
+    query = null_absent_columns(db_path, query)
     db = open_sqlite_db_readonly(db_path)
     try:
         return db.cursor().execute(query).fetchall()
@@ -520,14 +541,14 @@ POSTS_QUERY = '''
 @artifact_processor
 def get_mewe_posts(context):
     headers = (('Created', 'datetime'), ('Edited', 'datetime'), 'Author', 'Author Handle',
-               'Group Name', 'Group Id', 'Text', 'Posted By Device Owner', 'Comments',
+               'Group Name', 'Group Id', 'Text', 'currentUserPost', 'Comments',
                'Media Count', 'Shares', 'Link URL', 'Link Title', 'Album Name',
                'Poll Question', 'Poll Votes', 'Event Name', 'Event Location',
                'Feed Context', 'Post Id')
 
     def build(r):
         return (_epoch(r[0]), _epoch(r[1]), r[2], r[3], r[4], r[5], r[6],
-                'Yes' if r[7] else '', r[8], r[9], r[10],
+                r[7], r[8], r[9], r[10],
                 r[12] if r[11] else '', r[13] if r[11] else '', r[14],
                 r[15], r[16] if r[15] else '', r[17], r[18],
                 _feed_context(r[19], r[20], r[21], r[22], r[23]), r[24])
@@ -549,13 +570,13 @@ COMMENTS_QUERY = '''
 @artifact_processor
 def get_mewe_comments(context):
     headers = (('Created', 'datetime'), ('Edited', 'datetime'), 'Author', 'Author Handle',
-               'Comment Text', 'By Device Owner', 'Replies', 'Has Photo', 'Photo Name',
+               'Comment Text', 'currentUserPost', 'Replies', 'Has Photo', 'Photo Name',
                'Has Audio', 'Audio Duration', 'Link URL', 'Document Name',
                'On Post By', 'On Post Text', 'Post Id', 'Comment Id')
 
     def build(r):
         return (_epoch(r[0]), _epoch(r[1]), r[2], r[3], r[4],
-                'Yes' if r[5] else '', r[6], 'Yes' if r[7] else '', r[8],
+                r[5], r[6], 'Yes' if r[7] else '', r[8],
                 'Yes' if r[9] else '', r[10], r[12] if r[11] else '', r[13],
                 r[16], r[15], r[14], r[17])
 
@@ -623,7 +644,7 @@ REACTION_SOURCES = (
 @artifact_processor
 def get_mewe_reactions(context):
     headers = (('Target Created', 'datetime'), 'Reacted To', 'Emoji', 'Reaction Count',
-               'Device Owner Reacted', 'Target Author', 'Target Text', 'Target Id')
+               'userReacted', 'Target Author', 'Target Text', 'Target Id')
     data_list = []
     sources = []
 
@@ -635,11 +656,11 @@ def get_mewe_reactions(context):
             for row in _rows(db_path, query):
                 found_any = True
                 data_list.append((_epoch(row[6]), label, row[0], row[1],
-                                  'Yes' if row[2] else '', row[4], row[5], row[3]))
+                                  row[2], row[4], row[5], row[3]))
         if found_any:
             sources.append(db_path)
 
-    return headers, data_list, ', '.join(sources)
+    return headers, data_list, '\n'.join(sources)
 
 
 @artifact_processor
@@ -682,7 +703,7 @@ def get_mewe_groups(context):
         if found_any:
             sources.append(db_path)
 
-    return headers, data_list, ', '.join(sources)
+    return headers, data_list, '\n'.join(sources)
 
 
 PARTICIPANTS_QUERY = '''

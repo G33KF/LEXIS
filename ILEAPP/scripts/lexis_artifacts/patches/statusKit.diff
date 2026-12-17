@@ -1,0 +1,52 @@
+--- a/scripts/artifacts/statusKit.py
++++ b/scripts/lexis_artifacts/LEXIS_StatusKit.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/statusKit.py (ILEAPP upstream 3f3e735e) with the LEXIS changes.
++# It declares the same artifact key, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "statusKitSharing": {
+         "name": "StatusKit Status Sharing",
+@@ -25,7 +27,9 @@
+                  "handle or time (1 row on iphone11_ios17), and ZPUBLISHEDLOCALSTATUS, which on iphone11_ios17 "
+                  "held 2 key-value records of other system domains and no handle, so it does not tell which "
+                  "handle is the device's user either. Checked on iphone11_ios17 (11 invitations, 3 invited "
+-                 "users, 3 statuses); also seen on a private sample.",
++                 "users, 3 statuses); also seen on a private sample. "
++                 "LEXIS: Source File is the statuskit database each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/StatusKit/database/statuskit-*.db*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | statuskit db | 17 rows"
+@@ -83,7 +87,7 @@
+ def statusKitSharing(context):
+     data_headers = (('Time', 'datetime'), ('Published', 'datetime'), ('Received', 'datetime'),
+                     ('Expired', 'datetime'), 'Identifier', 'Channel', 'Sender Handle', 'Invited Handle', 'Event',
+-                    'Status Type', 'Raw Payload')
++                    'Status Type', 'Raw Payload', 'Source File')
+     stores = _stores(context)
+     own_type, folder_types = {}, {}
+     for found, present in stores:
+@@ -112,18 +116,20 @@
+                            i.ZINVITEDHANDLE, i.ZSTATUSTYPEIDENTIFIER, i.ZINVITATIONPAYLOAD
+                     FROM ZRECEIVEDINVITATION i {join.format('i')}'''):
+                 data_list.append((_mac(row[0]), '', '', '', row[1], row[2], row[3], row[4], 'Invitation received',
+-                                  row[5] or channel_type(found, row[2]), _plist_json(row[6])))
++                                  row[5] or channel_type(found, row[2]), _plist_json(row[6]),
++                                  context.get_relative_path(found)))
+         if 'ZINVITEDUSER' in present:
+             for row in get_sqlite_db_records(found, f'''
+                     SELECT u.ZDATEINVITATIONPAYLOADCREATED, {channel}, u.ZSENDERHANDLE, u.ZINVITEDHANDLE,
+                            u.ZINVITATIONPAYLOAD
+                     FROM ZINVITEDUSER u {join.format('u')}'''):
+                 data_list.append((_mac(row[0]), '', '', '', '', row[1], row[2], row[3], 'Invited user',
+-                                  channel_type(found, row[1]), _plist_json(row[4])))
++                                  channel_type(found, row[1]), _plist_json(row[4]), context.get_relative_path(found)))
+         if 'ZSTATUS' in present:
+             for row in get_sqlite_db_records(found, '''
+                     SELECT ZDATECREATED, ZDATEPUBLISHED, ZDATERECEIVED, ZDATEEXPIRED, ZUNIQUEIDENTIFIER,
+                            ZCHANNELIDENTIFIER, ZRAWDATA FROM ZSTATUS'''):
+                 data_list.append((_mac(row[0]), _mac(row[1]), _mac(row[2]), _mac(row[3]), row[4], row[5],
+-                                  '', '', 'Status', channel_type(found, row[5]), _plist_json(row[6])))
++                                  '', '', 'Status', channel_type(found, row[5]), _plist_json(row[6]),
++                                  context.get_relative_path(found)))
+     return data_headers, data_list, '\n'.join(sources)

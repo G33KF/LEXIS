@@ -1,0 +1,28 @@
+--- a/scripts/artifacts/chatgpt.py
++++ b/scripts/lexis_artifacts/LEXIS_ChatGPT.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/chatgpt.py (ILEAPP upstream c2398578) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "chatgptConversationsMetadata": {
+         "name": "ChatGPT - Conversations Metadata",
+@@ -146,8 +148,8 @@
+                  "string, 1 developer_content row that stores only its content_type, and 2 thoughts "
+                  "and 2 reasoning_recap rows, which keep their text under thoughts and content keys "
+                  "that are not read. Metadata is blank on 3 rows. "
+-                 "The conversation view groups rows by File Path. Each file holds one conversation. "
+-                 "Files with the same Conversation ID appear separately. Author is the stored role. "
++                 "The conversation view groups rows by Conversation ID, so files with the same Conversation ID "
++                 "appear as one conversation; File Path tells them apart. Author is the stored role. "
+                  "On felix_ios17 the roles were user, assistant, system and tool. The view places user "
+                  "on the sent side. The role does not identify who wrote a message or on which device.",
+         "paths": ('**/Containers/Data/Application/*/Library/Application Support/conversations-*/*.json',
+@@ -170,7 +172,7 @@
+         },
+         "data_views": {
+             "conversation": {
+-                "conversationDiscriminatorColumn": "File Path",
++                "conversationDiscriminatorColumn": "Conversation ID",
+                 "conversationLabelColumn": "Conversation Title",
+                 "textColumn": "Content",
+                 "mediaColumn": "Attachment",

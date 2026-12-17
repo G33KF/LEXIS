@@ -26,7 +26,7 @@ public class ZonesTests
         Assert.Equal([new ZoneVisit(0, 4000, 4600, 2), new ZoneVisit(1, 4300, 4300, 1), new ZoneVisit(1, 20000, 20000, 1)], work.Visits);
         var together = Assert.Single(work.Overlaps);
         Assert.Equal([0, 1], together.Devices);
-        Assert.Equal((4300L, 4300L), (together.From, together.To));
+        Assert.Equal((4300L, 4300L, false), (together.From, together.To, together.Near));
         Assert.Equal([0, 1], work.Devices);
     }
 
@@ -46,10 +46,20 @@ public class ZonesTests
     public void Visits_within_the_tolerance_count_as_together_and_the_period_limits_the_positions()
     {
         var near = Zones.Find([[P(45, 9, 0)], [P(45, 9, 300)]], 100, TimeSpan.FromHours(1), TimeSpan.FromMinutes(10));
-        Assert.Equal(new[] { (0L, 300L) }, near[0].Overlaps.Select(o => (o.From, o.To)));
+        Assert.Equal(new[] { (0L, 300L, true) }, near[0].Overlaps.Select(o => (o.From, o.To, o.Near)));   // the gap between them, no time together
         Assert.Empty(Zones.Find([[P(45, 9, 0)], [P(45, 9, 3000)]], 100, TimeSpan.FromHours(1), TimeSpan.FromMinutes(10))[0].Overlaps);
 
         var later = Zones.Find(Devices, 200, TimeSpan.FromHours(1), TimeSpan.FromMinutes(10), from: 4000);
         Assert.Equal([new ZoneVisit(0, 9000, 9000, 1)], later.Single(z => z.Lat == 45.0).Visits);
+    }
+
+    [Fact]
+    public void A_position_the_record_only_names_is_no_visit()
+    {
+        // a position received in a chat on device 0, where device 1 was: no zone of device 0, nothing together
+        var zones = Zones.Find([[P(45, 9, 0) with { Cited = true }], [P(45, 9, 60)]], 100, TimeSpan.FromHours(1), TimeSpan.FromMinutes(10));
+        var z = Assert.Single(zones);
+        Assert.Equal([1], z.Devices);
+        Assert.Empty(z.Overlaps);
     }
 }

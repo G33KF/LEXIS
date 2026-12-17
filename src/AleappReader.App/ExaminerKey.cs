@@ -31,5 +31,5 @@ static class ExaminerKey
 
     /// <summary>A package check in words, saying when the signing key is this examiner's own.</summary>
     public static string Describe(PackageCheck c) =>
-        c.Describe() + (c.SignatureValid == true && c.Fingerprint == Fingerprint() ? "\nThe key is your own examiner key on this machine." : "");
+        c.Describe() + (c.SignatureValid == true && c.Fingerprint == Fingerprint() ? "\n" + Core.Loc.T("The key is your own examiner key on this machine.") : "");
 }

@@ -7,14 +7,14 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-23",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Mobile Activation Logs",
+        "category": "Device Information",
         "notes": "Timestamps are read from the log line, which carries no time zone marker; the "
                  "artifact reports them as text, and whether the log writes UTC or device-local time "
                  "is not established here. A log present both in the file system and inside a "
                  "sysdiagnose archive is read from each, so the same event can appear more than "
                  "once; Log Name gives the file. Only two kinds of line are reported: 'Upgrade "
                  "from X to Y detected' and the Mobile Activation Startup banner.",
-        "paths": ('*/mobileactivationd.log*', '*/sysdiagnose_*.tar.gz'),
+        "paths": ('*/mobileactivationd.log*', '*/sysdiagnose_*.tar.gz', '*/*_sysdiagnose.tar.gz'),
         "output_types": "standard",
         "artifact_icon": "settings",
         "sample_data": {
@@ -89,5 +89,5 @@ def mobileActivationLogs(context):
                 data_list.append((dtime_obj, f'Mobile Activation Startup at line: {linecount}', log_name))
 
     # 4. Join the fully prepared, deduplicated strings
-    source_path = ', '.join(source_files)
+    source_path = '\n'.join(source_files)
     return data_headers, data_list, source_path

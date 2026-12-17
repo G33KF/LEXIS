@@ -27,6 +27,7 @@ public sealed class PlayerView : UserControl
     readonly TextBlock _note = new() { FontSize = 11, Opacity = 0.75, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
     readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(250) };
     bool _moving; // the bar follows the playback: not a seek
+    bool _converted; // the video failed once and was converted: a second failure is explained
 
     public PlayerView()
     {
@@ -40,9 +41,9 @@ public sealed class PlayerView : UserControl
         }
         var bar = new DockPanel();
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        buttons.Children.Add(B("", "Play", async () => { if (await Open()) { _me.Play(); _tick.Start(); } }));
-        buttons.Children.Add(B("", "Pause", () => _me.Pause()));
-        buttons.Children.Add(B("", "Stop", () => { _me.Stop(); Show(); }));
+        buttons.Children.Add(B("", Core.Loc.T("Play"), async () => { if (await Open()) { _me.Play(); _tick.Start(); } }));
+        buttons.Children.Add(B("", Core.Loc.T("Pause"), () => _me.Pause()));
+        buttons.Children.Add(B("", Core.Loc.T("Stop"), () => { _me.Stop(); Show(); }));
         DockPanel.SetDock(buttons, Dock.Left);
         DockPanel.SetDock(_time, Dock.Right);
         bar.Children.Add(buttons);
@@ -59,7 +60,7 @@ public sealed class PlayerView : UserControl
             Show();
         };
         _me.MediaEnded += (_, _) => { _me.Stop(); _tick.Stop(); Show(); };
-        _me.MediaFailed += (_, e) => _time.Text = "Cannot play: " + e.ErrorException.Message;
+        _me.MediaFailed += (_, e) => Failed(e.ErrorException);
         _tick.Tick += (_, _) => Show();
         _seek.ValueChanged += (_, e) => { if (!_moving) { _me.Position = TimeSpan.FromSeconds(e.NewValue); Show(); } };
         Unloaded += (_, _) => { _tick.Stop(); _me.Close(); };
@@ -83,6 +84,7 @@ public sealed class PlayerView : UserControl
         _time.Text = "0:00";
         _note.Visibility = Visibility.Collapsed;
         _me.Source = null;
+        _converted = false;
         var m = Media;
         var playable = m is { Exists: true } && (m.Kind == "audio" || m.Kind == "video" && !AudioOnly);
         _me.Visibility = m?.Kind == "video" ? Visibility.Visible : Visibility.Collapsed;
@@ -98,21 +100,61 @@ public sealed class PlayerView : UserControl
         if (Media is not { } m) return false;
         try
         {
-            _time.Text = "Opening…";
-            var (file, sha) = await Task.Run(() => m.AudioFolders is { Length: > 0 } f ? SilkAudio.Playable(m, f) : (m.LocalFile(), null));
+            _time.Text = Core.Loc.T("Opening…");
+            // a WAV decoded for listening is a utility file: the player says nothing of it, only the original counts (Task 99)
+            var (file, _, _) = await Task.Run(() => m.AudioFolders is { Length: > 0 } f ? SilkAudio.Playable(m, f) : (m.PlayableFile(), null, null));
             if (Media != m) return false;
             _me.Source = new Uri(file);
-            if (sha is not null)
-            {
-                _note.Text = "SILK audio, converted to WAV for listening; original unchanged.";
-                _note.ToolTip = $"Original: {m.Name}, SHA-256 {sha}\nWAV: {file}\nDecoder: {SilkAudio.Decoder}";
-                _note.Visibility = Visibility.Visible;
-            }
         }
-        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException or DllNotFoundException or BadImageFormatException)
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.IO.InvalidDataException or DllNotFoundException or BadImageFormatException or AiException)
         {
-            if (Media == m) _time.Text = (e is System.IO.IOException or UnauthorizedAccessException ? "Cannot read the file: " : "Cannot convert the SILK audio: ") + e.Message;
+            if (Media == m) _time.Text = (e is System.IO.IOException or UnauthorizedAccessException ? Core.Loc.T("Cannot read the file") : Core.Loc.T("Cannot play")) + ": " + e.Message;
         }
         return _me.Source is not null;
+    }
+
+    /// <summary>Windows' player could not open the file: a video (an iPhone's HEVC) is converted once by LEXIS's ffmpeg and
+    /// the conversion played (<see cref="SilkAudio.ViewableVideo"/>); otherwise, or when that fails too, <see cref="Explain"/>.</summary>
+    async void Failed(Exception error)
+    {
+        if (!_converted && Media is { Kind: "video", AudioFolders: { Length: > 0 } folders } m && WhisperCpp.BundledFfmpeg is not null)
+        {
+            _converted = true;
+            _time.Text = Core.Loc.T("Opening…");
+            try
+            {
+                var v = await Task.Run(() => SilkAudio.ViewableVideo(m, folders));
+                if (Media != m) return;
+                if (v is { } ok)
+                {
+                    _me.Source = new Uri(ok.File); // a utility file for viewing: the player says nothing of it (Task 99)
+                    _time.Text = "0:00";
+                    _me.Play();
+                    _me.Pause(); // the first frame and the length
+                    return;
+                }
+            }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or AiException or System.ComponentModel.Win32Exception)
+            {
+                if (Media != m) return;
+                error = e;
+            }
+        }
+        _time.Text = Core.Loc.T("Cannot play") + ": " + error.Message;
+        Explain();
+    }
+
+    /// <summary>Windows' player could not decode the file: says which codecs it holds, read by LEXIS's own ffmpeg, and that
+    /// the system's player (with its codec extensions, HEVC for an iPhone video) may play it.</summary>
+    async void Explain()
+    {
+        if (Media is not { } m || _me.Source is not { IsFile: true } src || WhisperCpp.BundledFfmpeg is not { } ff) return;
+        string? codecs = null;
+        try { codecs = await VideoFrames.CodecsOf(ff, _converted ? await Task.Run(m.LocalFile) : src.LocalPath, CancellationToken.None); } // the original's codecs, never the conversion's
+        catch (Exception e) when (e is AiException or System.ComponentModel.Win32Exception or System.IO.IOException) { }
+        if (Media != m) return;
+        _note.Text = Core.Loc.T("Windows' player cannot decode this file ({0}): “Open with default program” plays it with the system's player, which needs Microsoft's codec extensions (HEVC Video Extensions for an iPhone video).",
+            codecs ?? Core.Loc.T("codec not recognised"));
+        _note.Visibility = Visibility.Visible;
     }
 }

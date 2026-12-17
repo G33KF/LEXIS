@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-23",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Mobile Container Manager",
+        "category": "Installed Apps",
         "notes": "Two log phrasings are matched. 'Removing group container [id]' from "
                  "MCMGroupManager _cleanupUnreferencedGroupContainers... is observed on the iOS 15 "
                  "test image. 'Last reference to group container' from MCMGroupManager "
@@ -26,7 +26,7 @@ __artifacts_v2__ = {
             "hickman_ios13": "iOS 13.3.1 | 0 rows",
             "hickman_ios14": "iOS 14.3 | 0 rows",
             "jess_ios15": "iOS 15.0.2 | 1 row",
-            "belkactf6": "iOS 16.3 | 0 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 0 rows",
             "abe_ios16": "iOS 16.5 | 0 rows",
             "felix23_ios16": "iOS 16.5 | 0 rows",
             "fsfull002_ios17": "iOS 17.1 | 0 rows",
@@ -93,4 +93,4 @@ def mobileContainerManager(context):
                 continue
             data_list.append((dtime_obj, group, linecount, rel_path))
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

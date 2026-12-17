@@ -1,3 +1,3 @@
 Upstream: https://github.com/abrignoni/iLEAPP
-Commit: main snapshot as provided (no git metadata), leapp_version 2026.4.5-dev
-Vendored: 2026-10-08 without admin/test (580 MB of test corpora). Local changes are committed in this repo on top of it.
+Commit: 1cac6390b72eff0d6f1a1a26d5dbaa69f42a52e0
+Vendored: 2026-12-04 (previously c2398578, 2026-11-26) without admin/test/cases (test corpora). Upgraded with tools/leapp/rebase.py; local changes are committed in this repo on top of that commit.

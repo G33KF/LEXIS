@@ -1,0 +1,45 @@
+--- a/scripts/artifacts/keychain.py
++++ b/scripts/lexis_artifacts/LEXIS_Keychain.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/keychain.py (ILEAPP upstream 71d0b465) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "keychain_wifi": {
+         "name": "Keychain Wifi Credentials",
+@@ -228,7 +230,10 @@
+                  "Base64 Fields lists identifiers displayed as base64 because the reader returned binary "
+                  "data. A blank list means no identifier needed this conversion. The table omits item data, "
+                  "labels and descriptions. The case data folder can still contain the original source file. "
+-                 "An empty report does not establish that no records exist.",
++                 "An empty report does not establish that no records exist. LEXIS: Label, Description and "
++                 "Data (the attributes labl and desc and the record's v_Data) follow the public columns, so "
++                 "this table does hold item data; each is shown as text when it decodes to UTF-8 without "
++                 "control characters, otherwise base64-encoded.",
+         "paths": (
+             '*/keychain-backup.plist',
+             '*/extra/KeychainDump/backup_keychain_v2.plist',
+@@ -1111,7 +1116,7 @@
+ @artifact_processor
+ def keychain_generic(context):
+     data_headers = (('Created', 'datetime'), ('Modified', 'datetime'), 'Class', 'Service / Server', 'Account',
+-                    'Access Group', 'Base64 Fields', 'Tombstoned')
++                    'Access Group', 'Base64 Fields', 'Tombstoned', 'Label', 'Description', 'Data')  # LEXIS: last three
+     data_list = []
+ 
+     inet_records, genp_records, _, source_path = parse_keychain(context)
+@@ -1123,9 +1128,15 @@
+                 kind,
+                 *_record_identifiers(record, service),
+                 record.get("tomb", 0) in ("1", b"1", 1, True),
++                *(_text_or_base64(record.get(key, "")) for key in ("labl", "desc", "v_Data")),
+             ))
+ 
+     return data_headers, data_list, source_path
++
++
++def _text_or_base64(value):
++    value = _decode_value(value)
++    return base64.b64encode(value).decode() if isinstance(value, bytes) else value
+ 
+ 
+ 

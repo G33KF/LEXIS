@@ -1,0 +1,56 @@
+--- a/scripts/artifacts/chromeAccounts.py
++++ b/scripts/lexis_artifacts/LEXIS_chromeAccounts.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/chromeAccounts.py (ALEAPP upstream eed4c44a) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "chromeAccounts": {
+         "name": "Chrome Accounts",
+@@ -97,8 +99,14 @@
+                   'on 18 corpus images (24 rows). Compared with known data on three emulator captures from '
+                   'one Android 15 emulator with Chrome 124.0.6367.219 and a test Google account: signed in '
+                   'with sync on, after a reading list entry was opened, and after sign-out with Also clear '
+-                  'your Chrome data unchecked.'),
+-        "paths": ('*/app_chrome/*/Preferences', '*/app_chrome/*/Accounts/Avatar Images/*'),
++                  'your Chrome data unchecked.'
++                  ' LEXIS: Preferences of Samsung Internet (app_sbrowser/<profile>), Android System WebView '
++                  '(app_webview/<profile>) and Opera (app_opera, where Preferences is directly in the app_opera '
++                  'folder and Profile is blank) are read too, the same way, with their Accounts/Avatar Images.'),
++        "paths": ('*/app_chrome/*/Preferences', '*/app_chrome/*/Accounts/Avatar Images/*',
++                  '*/app_sbrowser/*/Preferences', '*/app_sbrowser/*/Accounts/Avatar Images/*',
++                  '*/app_webview/*/Preferences', '*/app_webview/*/Accounts/Avatar Images/*',
++                  '*/app_opera/Preferences', '*/app_opera/Accounts/Avatar Images/*'),
+         "output_types": "standard",
+         "artifact_icon": "user-check",
+         "sample_data": {
+@@ -175,16 +183,18 @@
+ # A profile's Preferences sits in app_chrome/<profile>, and the app package directory
+ # directly above app_chrome is the only part of the path that names the browser, as in
+ # chromeSyncSessions.
+-_PREFS = re.compile(r'(?:^|/)([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/app_chrome/([^/]+)/'
++# LEXIS: the second group is the profile folder under the package: app_chrome, app_sbrowser or app_webview and the
++# profile, or app_opera, which has no profile folder.
++_PREFS = re.compile(r'(?:^|/)([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/(app_(?:chrome|sbrowser|webview)/[^/]+|app_opera)/'
+                     r'Preferences$')
+-_AVATAR = re.compile(r'(?:^|/)([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/app_chrome/([^/]+)/'
++_AVATAR = re.compile(r'(?:^|/)([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)/(app_(?:chrome|sbrowser|webview)/[^/]+|app_opera)/'
+                      r'Accounts/Avatar Images/([^/]+)$')
+ 
+ 
+ def _profile_key(relative, package, profile):
+     """The storage-view independent key of one profile folder."""
+-    head = relative[:relative.rindex(f'{package}/app_chrome/{profile}/')]
+-    return canonical_path(f'{head}{package}/app_chrome/{profile}/')[0]
++    head = relative[:relative.rindex(f'{package}/{profile}/')]
++    return canonical_path(f'{head}{package}/{profile}/')[0]
+ 
+ 
+ def _gaia_hash(gaia):
+@@ -260,6 +270,7 @@
+         last_username = services.get('last_username')
+         last_signed_in = services.get('last_signed_in_username') or ''
+         profile_key = _profile_key(relative, package, profile)
++        profile = profile.partition('/')[2]  # LEXIS: the profile folder name; app_opera has none
+         user = android_user(relative)
+         rows = 0
+         listed = set()

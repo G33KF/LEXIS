@@ -1,0 +1,96 @@
+--- a/scripts/artifacts/identityServices.py
++++ b/scripts/lexis_artifacts/LEXIS_IdentityServices.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/identityServices.py (ILEAPP upstream 3f3e735e) with the LEXIS changes.
++# It declares the same artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "idsFirewallHandles": {
+         "name": "IDS Firewall Handles",
+@@ -14,7 +16,9 @@
+                  "stored (for example com.apple.madrid or a com.apple.private.alloy name). Category and Donated "
+                  "are reported as stored, their meanings not established. A handle here records that the "
+                  "device's IDS kept it for that service, not that a call or message took place. Checked on a "
+-                 "public iOS 17.3 full file system image (26 rows); also seen on a private sample.",
++                 "public iOS 17.3 full file system image (26 rows); also seen on a private sample. "
++                 "LEXIS: Source File is the ids-firewall-identityservicesd.db each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/IdentityServices/ids-firewall-identityservicesd.db*',),
+         "sample_data": {
+             "falken_ios26": "iOS 26 | 9 rows",
+@@ -41,7 +45,9 @@
+                  "keys and tokens of a public identity are not reported. Only public identity rows record "
+                  "a service lookup. No row establishes that a message was sent. Checked on dexter_ios18. "
+                  "Other tables outside this report include ZIDSQUERYSDADDRESSABLE, ZIDSQUERYSDDEVICE, "
+-                 "ZIDSQUERYSDSENDERKEYDISTRIBUTION, ZIDSQUERYSDSESSION and ZIDSQUERYSDSTATUS.",
++                 "ZIDSQUERYSDSENDERKEYDISTRIBUTION, ZIDSQUERYSDSESSION and ZIDSQUERYSDSTATUS. "
++                 "LEXIS: Source File is the ids-query.db each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/IdentityServices/ids-query.db*',),
+         "output_types": "standard",
+         "sample_data": {
+@@ -68,7 +74,9 @@
+                  "their meanings not established. The report skips incoming_message and "
+                  "outgoing_messages_to_delete. The message payload is not decoded. A queued row records "
+                  "that the device prepared a delivery to those destinations, not that it reached them. "
+-                 "Checked on a public iOS 17.3 full file system image (127 rows); also seen on a private sample.",
++                 "Checked on a public iOS 17.3 full file system image (127 rows); also seen on a private sample. "
++                 "LEXIS: Source File is the ids.db each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/IdentityServices/ids.db*',),
+         "sample_data": {
+             "falken_ios26": "iOS 26 | 0 rows",
+@@ -137,7 +145,7 @@
+ @artifact_processor
+ def idsFirewallHandles(context):
+     data_headers = (('Last Seen', 'datetime'), ('Last Modified', 'datetime'), 'Handle', 'Service', 'Merge ID',
+-                    'Category (as stored)', 'Donated (as stored)')
++                    'Category (as stored)', 'Donated (as stored)', 'Source File')
+     data_list, sources = [], []
+     for found in _stores(context, 'ids-firewall-identityservicesd.db'):
+         before = len(data_list)
+@@ -145,7 +153,8 @@
+                 SELECT last_seen_date, last_modified_date, handle, service, merge_id, category, is_donated
+                 FROM firewall_record'''):
+             data_list.append((_timestamp(row[0], convert_unix_ts_to_utc),
+-                              _timestamp(row[1], convert_unix_ts_to_utc), *tuple(row)[2:]))
++                              _timestamp(row[1], convert_unix_ts_to_utc), *tuple(row)[2:],
++                              context.get_relative_path(found)))
+         if len(data_list) > before:
+             sources.append(found)
+     return data_headers, data_list, '\n'.join(sources)
+@@ -154,7 +163,7 @@
+ @artifact_processor
+ def idsQueryHandles(context):
+     data_headers = (('Persisted', 'datetime'), 'Record', 'Handle', 'Service', 'To Handle', 'Short Handle',
+-                    'Priority (as stored)')
++                    'Priority (as stored)', 'Source File')
+     queries = (
+         ('Public identity',
+          'SELECT ZPERSISTEDDATE, ZURI, ZSERVICE, NULL, NULL, NULL FROM ZIDSQUERYSDPUBLICIDENTITY'),
+@@ -169,7 +178,7 @@
+         for record, query in queries:
+             for row in get_sqlite_db_records(found, query):
+                 data_list.append((_timestamp(row[0], convert_cocoa_core_data_ts_to_utc), record,
+-                                  *('' if v is None else v for v in tuple(row)[1:])))
++                                  *('' if v is None else v for v in tuple(row)[1:]), context.get_relative_path(found)))
+         if len(data_list) > before:
+             sources.append(found)
+     return data_headers, data_list, '\n'.join(sources)
+@@ -179,7 +188,7 @@
+ def idsOutgoingQueue(context):
+     data_headers = (('Created', 'datetime'), ('Enqueued', 'datetime'), ('Expires', 'datetime'), 'Message GUID',
+                     'Account', 'Local Destination Device', 'Queue', 'Destinations', 'Sent (as stored)',
+-                    'Command (as stored)')
++                    'Command (as stored)', 'Source File')
+     data_list, sources = [], []
+     for found in _stores(context, 'ids.db'):
+         before = len(data_list)
+@@ -189,7 +198,7 @@
+                 FROM outgoing_message'''):
+             data_list.append((*(_timestamp(v, convert_cocoa_core_data_ts_to_utc) for v in row[:3]),
+                               row[3], row[4], row[5], row[6],
+-                              _destinations(row[7]), row[8], row[9]))
++                              _destinations(row[7]), row[8], row[9], context.get_relative_path(found)))
+         if len(data_list) > before:
+             sources.append(found)
+     return data_headers, data_list, '\n'.join(sources)

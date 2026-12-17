@@ -9,7 +9,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-05",
         "last_update_date": "2026-09-26",
         "requirements": "none",
-        "category": "Twitter",
+        "category": "Social Media",
         "notes": "Read from cache/precache and cache/video_cache, each an ExoPlayer SimpleCache: "
                  "cached_content_index.exi maps an integer id to the cache key (here the segment URL on "
                  "video.twimg.com) and the span files <id>.<position>.<last touch ms>.v3.exo hold the bytes "
@@ -51,15 +51,15 @@ __artifacts_v2__ = {
         },
     },
     "snapchatStreamedMedia": {
-        "name": "Snapchat - Streamed Media (ExoPlayer)",
+        "name": "Snapchat - Media Cache Index Entries (ExoPlayer)",
         "description": "Entries in the Snapchat app's ExoPlayer cache index (files/streaming): "
                        "the content type and content ids the app recorded in the cache index, the "
                        "resolved URL, and the time the cached bytes were last touched.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-09-05",
-        "last_update_date": "2026-09-26",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Snapchat",
+        "category": "Messaging",
         "notes": "Read from files/streaming/cached_content_index.exi (androidx media3 1.11.0 "
                  "CachedContentIndex.LegacyStorage, version 2; an index marked encrypted is skipped with a log "
                  "line, and none was on the tested images) and the <id>.<position>.<last touch ms>.v3.exo span "
@@ -104,26 +104,30 @@ __artifacts_v2__ = {
                        "row's key prefix names exactly one.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-09-05",
-        "last_update_date": "2026-09-26",
+        "last_update_date": "2026-12-10",
         "requirements": "none",
-        "category": "Instagram",
-        "notes": "This artifact reads no index file for this cache: each span file is named "
-                 "<key>.<position>.<last touch ms>.v2.exo "
-                 "(androidx media3 1.11.0 SimpleCacheSpan CACHE_FILE_PATTERN_V2), so the key is read from the file "
-                 "name. Keys start with two numbers joined by an underscore, sometimes followed by a third "
-                 "underscore-joined token (15 of the 330 groups on the tested images); Media ID and Second ID are "
-                 "those two numbers as stored. On pixel7a_a14 one Media ID equalled a medias.id in the app's "
-                 "flash_media database and one Second ID a user_feed_items.id, which is the extent of the "
-                 "cross-check. Rows are grouped on that pair (330 groups on the 7 tested images holding the "
-                 "cache). First and Last Touched are the earliest and latest last-touch timestamps of the group's "
-                 "span files, which ExoPlayer rewrites when it reads a span again only if the app's cache evictor "
-                 "asks for that (SimpleCache.touchSpan); Bytes Cached is the size of the span "
-                 "files. Media is the video file ExoPlayer - Rejoined Cached Media joined for this key prefix, shown "
-                 "only when exactly one video file in the same cache folder matches. The row's "
-                 "sound, when the app cached it separately, is its own file in that artifact. On the tested images "
-                 "ffmpeg 9.0.1 reported that 14 of the joined files shown (WebM) end prematurely. "
-                 "Android User names the user whose folder the cache is in when the table holds rows from more than "
-                 "one user, and is blank when every row comes from one user, as on every tested image.",
+        "category": "Social Media",
+        "notes": ((("This artifact reads no index file for this cache: each span file is named "
+                    "<key>.<position>.<last touch ms>.v2.exo (androidx media3 1.11.1 SimpleCacheSpan "
+                    "CACHE_FILE_PATTERN_V2), so the key is read from the file name. Keys start with two "
+                    "numbers joined by an underscore, sometimes followed by a third underscore-joined token "
+                    "(15 of the 330 groups on the tested images); Media ID and Second ID are those two "
+                    "numbers as stored. On pixel7a_a14 one Media ID equalled a medias.id in the app's "
+                    "flash_media database and one Second ID a user_feed_items.id, which is the extent of "
+                    "the cross-check. Rows are grouped on that pair (330 groups on the 7 tested images "
+                    "holding the cache). First and Last Touched are the earliest and latest last-touch "
+                    "timestamps of the group's span files. In androidx media3 1.11.1 the name is rewritten "
+                    "on a later read only when the evictor asks for it and the cache keeps no file index "
+                    "(SimpleCache.touchSpan); whether the code that wrote this v2 cache does the same is "
+                    "not established. Bytes Cached is the size of the span files. Media is the video file "
+                    "ExoPlayer - Rejoined Cached Media joined for this key prefix, shown only when exactly "
+                    "one video file in the same cache folder matches; a WebM header that holds no frames is "
+                    "not counted. The row's sound, when the app cached it separately, is its own file in "
+                    "that artifact. On the tested images ffmpeg 9.0.1 reported errors on 153 of the 266 "
+                    "joined files shown: 18 WebM files on galaxys10_a10 that end prematurely, and 135 MP4 "
+                    "files on kevin_pocox7_a15. Android User names the user whose folder the cache is in "
+                    "when the table holds rows from more than one user, and is blank when every row comes "
+                    "from one user, as on every tested image."))),
         "paths": ('*/com.instagram.android/cache/ExoPlayerCacheDir/videocache/*',),
         "output_types": "standard",
         "artifact_icon": "film",
@@ -147,7 +151,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-05",
         "last_update_date": "2026-09-26",
         "requirements": "none",
-        "category": "Reddit",
+        "category": "Social Media",
         "notes": "The index is the SQLite storage of ExoPlayer's cache (androidx media3 1.11.0 "
                  "CachedContentIndex.DatabaseStorage, present in google/ExoPlayer "
                  "CachedContentIndex.java at tag r2.10.0 and absent at r2.9.6): the "
@@ -185,7 +189,7 @@ import struct
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly
+from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly, is_sqlite_sidecar
 from scripts.artifacts.storagePathViews import canonical_path, unique_files
 from scripts.artifacts.exoplayerCachedMedia import media_ref, rejoined_records, shown, shows_media
 
@@ -305,7 +309,7 @@ def _collect(context, package, folder_pattern):
             continue
         base = os.path.basename(file_found)
         container = _container_key(context, file_found, package)
-        if base.startswith('exoplayer_internal.db') and not base.endswith(('-wal', '-shm', '-journal')):
+        if base.startswith('exoplayer_internal.db') and not is_sqlite_sidecar(base):
             groups.setdefault((container, 'databases'), {'index': None, 'spans': [], 'dbs': []})['dbs'].append(file_found)
             continue
         folder = _folder_of(context, file_found, package, folder_pattern)

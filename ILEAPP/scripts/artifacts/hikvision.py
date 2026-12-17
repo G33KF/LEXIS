@@ -18,12 +18,15 @@ __artifacts_v2__ = {
         "description": "Rows of the ChannelInfo table of the Hikvision app's database.hik",
         "author": "Evangelos D. (@theAtropos4n6)",
         "creation_date": "2023-03-27",
-        "last_update_date": "2026-06-24",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Hikvision",
-        "notes": "",
+        "category": "Smart Home & Connected Devices",
+        "notes": "nEnable (as stored) is the ChannelInfo.nEnable value reported as stored. What "
+                 "each value means is not established here; earlier versions of this artifact "
+                 "labelled 0 as Disabled and 1 as Enabled without a stated source and left any "
+                 "other value blank.",
         "paths": ('*/Documents/database.hik*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "video"
     },
     "hikvisionInfo": {
@@ -33,10 +36,10 @@ __artifacts_v2__ = {
         "creation_date": "2023-03-27",
         "last_update_date": "2026-06-24",
         "requirements": "none",
-        "category": "Hikvision",
+        "category": "Smart Home & Connected Devices",
         "notes": "",
         "paths": ('*/Documents/database.hik*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "info-circle"
     },
     "hikvisionActivity": {
@@ -49,7 +52,7 @@ __artifacts_v2__ = {
         "creation_date": "2023-03-27",
         "last_update_date": "2026-06-24",
         "requirements": "none",
-        "category": "Hikvision",
+        "category": "Smart Home & Connected Devices",
         "notes": "",
         "paths": ('*/Documents/DCLOG/YSDCLogItem.sqlite*',),
         "output_types": "standard",
@@ -64,12 +67,12 @@ __artifacts_v2__ = {
         "creation_date": "2023-03-27",
         "last_update_date": "2026-08-01",
         "requirements": "none",
-        "category": "Hikvision",
+        "category": "Smart Home & Connected Devices",
         "notes": "A file is reported when its path has the shape Documents/YYYY/MM/DD/<file>, with "
                  "digits in the three folder names. No other test ties the file to the Hikvision "
                  "app.",
         "paths": ('*/Documents/*/*/*/*.jpg', '*/Documents/*/*/*/*.mov', '*/Documents/*/*/*/*.mp4'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "movie",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | com.disney.playdisneyparks, com.zhiliaoapp.musically | 0 rows",
@@ -99,7 +102,7 @@ def _find(context, filename):
 
 @artifact_processor
 def hikvisionChannels(context):
-    data_headers = ('Device ID', 'Channel No.', 'Channel Name', 'Status')
+    data_headers = ('Device ID', 'Channel No.', 'Channel Name', 'nEnable (as stored)')
     data_list = []
     source_path = _find(context, 'database.hik')
     if not source_path:
@@ -110,7 +113,7 @@ def hikvisionChannels(context):
         nDeviceID,
         nChannelNo,
         chChannelName,
-        CASE nEnable WHEN '0' THEN 'Disabled' WHEN '1' THEN 'Enabled' END
+        nEnable
     FROM ChannelInfo
     '''
     try:
@@ -210,4 +213,4 @@ def hikvisionMedia(context):
         data_list.append((rel_path, file_name, media_ref))
         sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

@@ -14,9 +14,13 @@ name: Release
 # .app is codesigned between phase 1 and phase 2, smoke-tested again as signed, then the
 # .dmg is signed, notarised and stapled. A tag refuses to publish an unsigned Mac build;
 # a workflow_dispatch rehearsal without the secrets still builds, unsigned.
-# The Windows executable and installer are not signed: that belongs between the phases
-# too, through packaging/build.py's --sign-tool for Inno Setup, and needs credentials of
-# its own.
+#
+# Windows ships one download, a portable zip holding the program as a single ileapp.exe.
+# No installer: it would be a second file to sign, as well as the folder build inside it.
+# The build legs leave it unsigned. sign-windows signs both with Azure Artifact Signing,
+# check-windows runs each one as signed, and only what passed there goes to the release. A
+# tag refuses to build when signing is not set up; a rehearsal without it leaves the
+# Windows zips unsigned and does not name them as release assets.
 
 on:
   push:
@@ -66,7 +70,8 @@ jobs:
             platform: linux
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Room for Apple's notarisation to answer.
+    timeout-minutes: 90
     # A step's `if` cannot read `secrets`, so whether macOS can be signed is decided here.
     env:
       MACOS_SIGN: ${{ secrets.MACOS_CERT_P12 != '' && 'yes' || '' }}
@@ -80,6 +85,14 @@ jobs:
         shell: bash
         run: |
           echo "::error::MACOS_CERT_P12 is not set; a tagged release must be signed and notarised on macOS"
+          exit 1
+
+      # The same for Windows: the release notes say the executable is signed.
+      - name: Windows, refuse an unsigned release
+        if: runner.os == 'Windows' && github.ref_type == 'tag' && vars.AZURE_SIGNING_ACCOUNT == ''
+        shell: bash
+        run: |
+          echo "::error::AZURE_SIGNING_ACCOUNT is not set; a tagged release must be signed on Windows"
           exit 1
 
       - name: Checkout code
@@ -117,7 +130,7 @@ jobs:
           python -c "import tkinter" || { echo "tkinter unavailable in this Python"; exit 1; }
 
       # The tag names the version the assets will be published under, and
-      # scripts/version_info.py names the version the app reports and writes into every
+      # data/leapp_config.json names the version the app reports and writes into every
       # report. A release where those disagree ships a binary that tells the examiner one
       # thing while the download page says another, so the mismatch stops the build here
       # rather than being found in the report of a case.
@@ -125,11 +138,11 @@ jobs:
         shell: bash
         run: |
           VERSION="$(python -c "import sys; sys.path.insert(0, 'packaging'); import build; print(build.read_version())")"
-          echo "scripts/version_info.py leapp_version = $VERSION"
+          echo "data/leapp_config.json version = $VERSION"
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             echo "tag = $GITHUB_REF_NAME"
             if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
-              echo "::error::tag $GITHUB_REF_NAME does not match leapp_version $VERSION (expected tag v$VERSION)"
+              echo "::error::tag $GITHUB_REF_NAME does not match version $VERSION in data/leapp_config.json (expected tag v$VERSION)"
               exit 1
             fi
           fi
@@ -148,13 +161,16 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then PARSER=bin/unifiedlog_iterator.exe; else PARSER=bin/unifiedlog_iterator; fi
           python admin/scripts/make_unifiedlog_notices.py --verify "$PARSER"
 
-      - name: Phase 1, the ileapp executable
+      # macOS and Linux ship the one-folder build, inside the .app and the AppImage.
+      - name: Phase 1, the ileapp executable (macOS, Linux)
+        if: runner.os != 'Windows'
         shell: bash
         run: python packaging/build.py exe
 
       # The same checks test_builds.yml runs. An asset that fails any of them never
       # reaches the release.
-      - name: Smoke test the build
+      - name: Smoke test the build (macOS, Linux)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -162,6 +178,20 @@ jobs:
           else
             python packaging/build.py smoke
           fi
+
+      # Windows ships the program as a single file, with no _internal folder beside it for a
+      # user to wonder about. It unpacks itself to %TEMP% on every start, so it does not run
+      # where AppLocker or WDAC forbid executing from %TEMP%; the footer sends those users
+      # to the source.
+      - name: Phase 1, the ileapp executable (Windows, a single file)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python packaging/build.py exe --onefile
+
+      - name: Smoke test the build (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python packaging/build.py smoke --onefile
 
       # A throwaway keychain holding only the Developer ID certificate, deleted by the
       # last macOS step whatever happens.
@@ -218,13 +248,6 @@ jobs:
         shell: bash
         run: python packaging/build.py smoke
 
-      - name: Phase 2, the installer (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          choco install innosetup --no-progress -y
-          python packaging/build.py installer
-
       - name: Phase 2, the disk image (macOS) or the AppImage (Linux)
         if: runner.os != 'Windows'
         shell: bash
@@ -255,8 +278,19 @@ jobs:
             echo "::error::notarisation $STATUS"
             exit 1
           fi
-          xcrun stapler staple "$DMG"
-          xcrun stapler validate "$DMG"
+          # Stapling and validating both fetch the ticket from Apple's servers. That connection
+          # sometimes drops after notarisation succeeded, so each gets three tries.
+          for step in staple validate; do
+            for try in 1 2 3; do
+              xcrun stapler "$step" "$DMG" && break
+              if [ "$try" = 3 ]; then
+                echo "::error::stapler $step failed three times"
+                exit 1
+              fi
+              echo "::warning::stapler $step failed on try $try; trying again in 60 seconds"
+              sleep 60
+            done
+          done
           spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 
       - name: macOS, remove the signing keychain and key
@@ -266,10 +300,11 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"
 
-      # Release assets are single files: an installer or disk image per platform, and on
-      # Windows the one-folder build archived as a portable zip. Linux ships the AppImage
-      # alone. The names carry the platform and the architecture, because a reader cannot
-      # tell from "iLEAPP-2026.5.0.dmg" whether it runs on their Mac. They are gathered
+      # Release assets are single files: a disk image on macOS, the AppImage on Linux, and
+      # on Windows a portable zip holding the single-file ileapp.exe, under the name the
+      # docs and the tools that run it use. The names
+      # carry the platform and the architecture, because a reader cannot tell from
+      # "iLEAPP-2026.5.0.dmg" whether it runs on their Mac. They are gathered
       # in release-assets/, not assets/ as in GLEAPP: iLEAPP's assets/ holds the window's
       # images, and a rehearsal published them with the release and listed them in
       # SHA256SUMS.txt.
@@ -281,8 +316,10 @@ jobs:
           STEM="iLEAPP-$VERSION-${{ matrix.platform }}-$ARCH"
           case "$RUNNER_OS" in
             Windows)
-              powershell -NoProfile -Command "Compress-Archive -Path 'dist/iLEAPP/*' -DestinationPath 'release-assets/$STEM-portable.zip'"
-              mv "dist/iLEAPP-Setup-$VERSION.exe" "release-assets/$STEM-setup.exe"
+              # The single executable carries LICENSES/ inside; the zip also carries it
+              # beside the executable, where someone who unzips it can read it, with the
+              # licences the build collected (build/licences/bundled, packaging/licenses.py).
+              powershell -NoProfile -Command "Copy-Item -Recurse 'build/licences/bundled' 'LICENSES/bundled'; Compress-Archive -Path 'dist/ileapp.exe','LICENSES' -DestinationPath 'release-assets/$STEM-portable.zip'"
               ;;
             macOS)
               mv "dist/iLEAPP-$VERSION.dmg" "release-assets/$STEM.dmg"
@@ -293,15 +330,162 @@ jobs:
           esac
           ls -l release-assets/
 
+      # The release takes assets-* only, so an unsigned Windows zip cannot reach it.
       - name: Upload the assets
         uses: actions/upload-artifact@v7
         with:
-          name: assets-${{ matrix.name }}
+          name: ${{ runner.os == 'Windows' && 'unsigned' || 'assets' }}-${{ matrix.name }}
           path: release-assets/*
           if-no-files-found: error
 
-  release:
+  # One job signs for both architectures, because Azure's signing action does not run on
+  # Windows on ARM. It checks out no code and runs nothing that was built: it holds the
+  # sign-in, which Azure gives only to this repository's `signing` environment, and the
+  # environment admits only main and v* tags. The actions are pinned to commits, since a tag
+  # can be moved to other code.
+  sign-windows:
+    name: sign Windows
     needs: build
+    if: vars.AZURE_SIGNING_ACCOUNT != ''
+    runs-on: windows-latest
+    environment: signing
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Collect the unsigned Windows zips
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: zips
+          pattern: unsigned-*
+          merge-multiple: true
+
+      - name: Take the executables out
+        run: |
+          for arch in x64 arm64; do
+            7z e -o"programs/$arch" zips/iLEAPP-*-windows-$arch-portable.zip ileapp.exe
+          done
+
+      - name: Sign in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906  # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # The certificate lasts three days. The timestamp keeps the signature good after that.
+      - name: Sign both executables
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\programs\x64\ileapp.exe
+            ${{ github.workspace }}\programs\arm64\ileapp.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+
+      - name: Put them back in their zips
+        run: |
+          for arch in x64 arm64; do
+            (cd "programs/$arch" && 7z u ../../zips/iLEAPP-*-windows-$arch-portable.zip ileapp.exe)
+          done
+
+      - name: Upload the signed zips
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: signed-windows
+          path: zips/*
+          if-no-files-found: error
+
+  # Signing appends to the executable, and the single file finds its own archive by reading
+  # back from its end, so each is run again as signed, on its own architecture, before it
+  # ships. The whole smoke test ran on it in the build job; here it has to start and load the
+  # same artifacts as it did unsigned.
+  check-windows:
+    name: check signed (${{ matrix.name }})
+    needs: sign-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: windows-11-arm
+            name: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Fetch the zip as built
+        uses: actions/download-artifact@v8
+        with:
+          name: unsigned-${{ matrix.name }}
+          path: check/unsigned
+
+      - name: Fetch the signed zips
+        uses: actions/download-artifact@v8
+        with:
+          name: signed-windows
+          path: check/signed
+
+      - name: Take both executables out
+        run: |
+          ARCH="$(echo "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')"
+          echo "ZIP=$(ls check/signed/iLEAPP-*-windows-$ARCH-portable.zip)" >> "$GITHUB_ENV"
+          for kind in unsigned signed; do
+            7z e -o"check/$kind/program" check/$kind/iLEAPP-*-windows-$ARCH-portable.zip ileapp.exe
+          done
+
+      - name: Check the signature
+        run: |
+          python packaging/build.py verify check/signed/program/ileapp.exe --subject "CN=Alexis Brignoni" | tee verify.txt
+          if grep -q "no timestamp" verify.txt; then
+            echo "::error::the signature has no timestamp, so it ends with the certificate, in three days"
+            exit 1
+          fi
+
+      - name: Run the signed executable
+        run: |
+          for ask in --version --selfcheck; do
+            before="$(check/unsigned/program/ileapp.exe "$ask")"
+            after="$(check/signed/program/ileapp.exe "$ask")"
+            echo "$ask: $after"
+            if [ -z "$after" ] || [ "$before" != "$after" ]; then
+              echo "::error::$ask answered '$before' before signing and '$after' after"
+              exit 1
+            fi
+          done
+          mkdir -p check/in check/out
+          echo placeholder > check/in/placeholder.txt
+          check/signed/program/ileapp.exe -t fs -i check/in -o check/out > run.txt || { cat run.txt; exit 1; }
+          find check/out -name index.html | grep -q . || { echo "::error::no report"; cat run.txt; exit 1; }
+
+      - name: Upload the asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: assets-${{ matrix.name }}
+          path: ${{ env.ZIP }}
+          if-no-files-found: error
+
+  release:
+    needs: [build, check-windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:

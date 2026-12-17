@@ -1,4 +1,41 @@
+# Windows wheels kept in whl_files/, for the Python versions and machines PyPI
+# has no wheel for, so a Windows install needs no compiler. A local wheel is used
+# only when its line comes before the bare requirement of the same name, so these
+# lines stay at the top. The cp311 to cp314 win_amd64 pyliblzfse wheels predate
+# .github/workflows/build_windows_wheels.yml, which built every other wheel here.
+# The markers pin the machine as well as the OS, or pip would try a win_amd64
+# wheel on Windows ARM64.
+whl_files/pyliblzfse-0.4.1-cp311-cp311-win_amd64.whl; python_version == "3.11" and platform_system == "Windows" and platform_machine == "AMD64"
+whl_files/pyliblzfse-0.4.1-cp312-cp312-win_amd64.whl; python_version == "3.12" and platform_system == "Windows" and platform_machine == "AMD64"
+whl_files/pyliblzfse-0.4.1-cp313-cp313-win_amd64.whl; python_version == "3.13" and platform_system == "Windows" and platform_machine == "AMD64"
+whl_files/pyliblzfse-0.4.1-cp314-cp314-win_amd64.whl; python_version == "3.14" and platform_system == "Windows" and platform_machine == "AMD64"
+whl_files/pyliblzfse-0.4.1-cp315-cp315-win_amd64.whl; python_version == "3.15" and platform_system == "Windows" and platform_machine == "AMD64"
+whl_files/pyliblzfse-0.4.1-cp311-cp311-win_arm64.whl; python_version == "3.11" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyliblzfse-0.4.1-cp312-cp312-win_arm64.whl; python_version == "3.12" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyliblzfse-0.4.1-cp313-cp313-win_arm64.whl; python_version == "3.13" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyliblzfse-0.4.1-cp314-cp314-win_arm64.whl; python_version == "3.14" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyliblzfse-0.4.1-cp315-cp315-win_arm64.whl; python_version == "3.15" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/astc_decomp_faster-1.1.5-cp315-cp315-win_amd64.whl; python_version == "3.15" and platform_system == "Windows" and platform_machine == "AMD64"
+whl_files/astc_decomp_faster-1.1.5-cp311-cp311-win_arm64.whl; python_version == "3.11" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/astc_decomp_faster-1.1.5-cp312-cp312-win_arm64.whl; python_version == "3.12" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/astc_decomp_faster-1.1.5-cp313-cp313-win_arm64.whl; python_version == "3.13" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/astc_decomp_faster-1.1.5-cp314-cp314-win_arm64.whl; python_version == "3.14" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/astc_decomp_faster-1.1.5-cp315-cp315-win_arm64.whl; python_version == "3.15" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyahocorasick-2.3.1-cp315-cp315-win_amd64.whl; python_version == "3.15" and platform_system == "Windows" and platform_machine == "AMD64"
+whl_files/pyahocorasick-2.3.1-cp311-cp311-win_arm64.whl; python_version == "3.11" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyahocorasick-2.3.1-cp312-cp312-win_arm64.whl; python_version == "3.12" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyahocorasick-2.3.1-cp313-cp313-win_arm64.whl; python_version == "3.13" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyahocorasick-2.3.1-cp314-cp314-win_arm64.whl; python_version == "3.14" and platform_system == "Windows" and platform_machine == "ARM64"
+whl_files/pyahocorasick-2.3.1-cp315-cp315-win_arm64.whl; python_version == "3.15" and platform_system == "Windows" and platform_machine == "ARM64"
+
 astc_decomp_faster
+# numpy 1.26.4 has no Windows ARM64 wheel, and MSVC 19.51 fails to build it there
+# (internal compiler errors), so Windows ARM64 takes numpy 2 on every version, as
+# 3.13 and later do everywhere.
+numpy==1.26.4; python_version < "3.13" and (platform_system != "Windows" or platform_machine != "ARM64")
+numpy>=2.1; python_version >= "3.13" or (platform_system == "Windows" and platform_machine == "ARM64")
+# Compiled Unified Log prefilter.
+pyahocorasick==2.3.1
 pytypedstream
 bencoding
 biplist
@@ -9,35 +46,33 @@ bs4
 # Unified Log parser binary (CERTIFICATE_VERIFY_FAILED).
 certifi
 ijson
+# The zip seeker reads Deflate64 members (KAPE triage zips) with it. PyPI has no
+# 3.15 wheel yet; without it those members are skipped and logged.
+inflate64>=1.0.4; python_version < "3.15"
 mmh3
 mdplistlib
+# The zip seeker reads a CLBX zip's file times from its metadata.msgpack.
+msgpack==1.2.3
 nska-deserialize>=1.3.1
 nska_deserialize
-numpy==1.26.4; python_version < "3.13"
-numpy>=2.1; python_version >= "3.13"
 packaging>=24.0
 pandas
 pathlib2==2.3.5
 PGPy>=0.6.0  # the newest PGPy wheel is 0.5.4, which breaks on cryptography>=38; only the 0.6.0 sdist works, so keep wheel-preferring installs off 0.5.4
 standard-imghdr; python_version >= "3.13"  # PGPy imports stdlib imghdr, removed in Python 3.13 (PEP 594)
 pillow
-pillow_heif
+# heicreader reads HEIC images; one wheel per platform from its GitHub release.
+heicreader @ https://github.com/abrignoni/heicreader/releases/download/v0.1.0/heicreader-0.1.0-py3-none-macosx_12_0_arm64.whl#sha256=148144accdb2914fd664dab8d38e29a63c50777a2a775e815b1b92087f17389f ; sys_platform == "darwin" and platform_machine == "arm64"
+heicreader @ https://github.com/abrignoni/heicreader/releases/download/v0.1.0/heicreader-0.1.0-py3-none-macosx_12_0_x86_64.whl#sha256=e3333beb7b60724880c66c5bfce28c4b95bf444464e22b4c0b7f60b672bcc93c ; sys_platform == "darwin" and platform_machine == "x86_64"
+heicreader @ https://github.com/abrignoni/heicreader/releases/download/v0.1.0/heicreader-0.1.0-py3-none-win_amd64.whl#sha256=d0925882bd82127303323c1c5295d296b84629e93c7a18ee6ef10d190c4a1c1d ; sys_platform == "win32" and platform_machine == "AMD64"
+heicreader @ https://github.com/abrignoni/heicreader/releases/download/v0.1.0/heicreader-0.1.0-py3-none-win_arm64.whl#sha256=ee3fc5d90f8fa2a16be7c9949059b77dca74fbd72296c7cc25ec694c06cced60 ; sys_platform == "win32" and platform_machine == "ARM64"
+heicreader @ https://github.com/abrignoni/heicreader/releases/download/v0.1.0/heicreader-0.1.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64.whl#sha256=5afc1fe5e148771463f4a402f78e0c9f3fcbe937171342c30ef95ea711554e65 ; sys_platform == "linux" and platform_machine == "x86_64"
+heicreader @ https://github.com/abrignoni/heicreader/releases/download/v0.1.0/heicreader-0.1.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl#sha256=34ebdbf3fe8e7cd6b7e41201277776122191073a40e17246ec286c581bb11350 ; sys_platform == "linux" and platform_machine == "aarch64"
 # protobuf is required by the vendored scripts/blackboxprotobuf. Do NOT add the
 # PyPI 'blackboxprotobuf' back: it pins protobuf==3.10.0, reintroducing patched
 # CVEs. 5.29.6 is the minimum that clears CVE-2022-1941/2025-4565/2026-0994.
 protobuf==5.29.6
-pycryptodome
-# Compiled Unified Log prefilter. Native Windows ARM64 uses the SQLite fallback.
-pyahocorasick==2.3.1; platform_system != "Windows" or platform_machine == "AMD64"
-
-# pyliblzfse for Windows on x64. The markers pin the machine as well as the OS:
-# these wheels are win_amd64, and on Windows-on-ARM pip would otherwise try to
-# install them and fail. ARM builds compile pyliblzfse from the sdist below.
-whl_files/pyliblzfse-0.4.1-cp310-cp310-win_amd64.whl; python_version == "3.10" and platform_system == "Windows" and platform_machine == "AMD64"
-whl_files/pyliblzfse-0.4.1-cp311-cp311-win_amd64.whl; python_version == "3.11" and platform_system == "Windows" and platform_machine == "AMD64"
-whl_files/pyliblzfse-0.4.1-cp312-cp312-win_amd64.whl; python_version == "3.12" and platform_system == "Windows" and platform_machine == "AMD64"
-whl_files/pyliblzfse-0.4.1-cp313-cp313-win_amd64.whl; python_version == "3.13" and platform_system == "Windows" and platform_machine == "AMD64"
-whl_files/pyliblzfse-0.4.1-cp314-cp314-win_amd64.whl; python_version == "3.14" and platform_system == "Windows" and platform_machine == "AMD64"
+pycryptodome>=3.23.0  # AES.MODE_KW (RFC 3394 key unwrap), for encrypted iTunes backups, came in 3.23.0
 
 pyliblzfse
 

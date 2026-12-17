@@ -1,0 +1,381 @@
+--- a/scripts/artifacts/textnow.py
++++ b/scripts/lexis_artifacts/LEXIS_TextNow.py
+@@ -1,4 +1,10 @@
++# LEXIS copy of scripts/artifacts/textnow.py (ALEAPP upstream d3bec722) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ # pylint: disable=W0702
++_LEXIS = (" LEXIS: the columns after the upstream ones are as stored, and Source File names the database the row was "
++          "read from. A NULL date gives an empty time instead of failing the artifact, a store without the groups or "
++          "group_members table is read without the group columns, and a database that cannot be read is written to "
++          "the log.")
+ __artifacts_v2__ = {
+     "get_textnow_call_logs": {
+         "name": "Text Now - Call Logs",
+@@ -30,7 +36,8 @@
+                   "data_mirror, only the copy under the preferred path is read; the other copies "
+                   "are not read or compared. A database goes to the source paths once it gave rows. On pixel3_a11 the "
+                   "database is present under data/data and data/user/0 with identical bytes; one copy is "
+-                  "read and each of the 3 rows is reported once."),
++                  "read and each of the 3 rows is reported once. Contact is contact_value; Direction (as stored) and "
++                  "Message Text (as stored) keep the values the columns above are read from." + _LEXIS),
+         "sample_data": {
+             "pixel3_a11": "Android 11 | 3 rows",
+             "pixel3_a12": "Android 12 | 0 rows",
+@@ -42,7 +49,7 @@
+     "get_textnow_messages": {
+         "name": "Text Now - Messages",
+         "description": "Parses rows of the messages table of the TextNow textnow_data.db whose "
+-                       "message_type is not 100 or 102: the row time, thread ID, From ID and To ID, "
++                       "message_type is not 100 or 102, or is NULL: the row time, thread ID, From ID and To ID, "
+                        "direction, message text, read value, attachment value, message type, message ID "
+                        "and contact name.",
+         "author": "@markmckinnon, @G33KF, Claude",
+@@ -52,7 +59,7 @@
+         "category": "Messaging",
+         "notes": ("Each messages table row with a message_type other than 100 or 102 is reported "
+                   "once, whether or not its contact_value is present in the contacts table. A row "
+-                  "with no message_type would be reported by neither this artifact nor Call Logs; "
++                  "with no message_type is reported here too (NOT IN left it out); "
+                   "pixel3_a11 held none in 28 rows, and pixel3_a12 held no rows. Message Type (as stored) is that value. The meaning of the "
+                   "type values is not sourced, so not every row is established to be a message: on "
+                   "pixel3_a11 the 25 rows held six type values and 3 rows had an empty message text. "
+@@ -83,10 +90,15 @@
+                   "data_mirror, only the copy under the preferred path is read; the other copies "
+                   "are not read or compared. A database goes to the source paths once it gave rows. On pixel3_a11 the "
+                   "database is present under data/data and data/user/0 with identical bytes; one copy is "
+-                  "read and each of the 25 rows is reported once."),
++                  "read and each of the 25 rows is reported once. Contact is contact_value; the conversation view "
++                  "groups the rows by it and names no sender column. Group is the title of the groups row of the "
++                  "message's contact_value, Members the member_contact_value list of its group_members rows." + _LEXIS),
+         "paths": ('*/com.enflick.android.TextNow/databases/textnow_data.db*',),
+         "output_types": "standard",
+         "artifact_icon": "message",
++        "data_views": {"conversation": {"conversationDiscriminatorColumn": "Contact", "textColumn": "Message",
++                                        "directionColumn": "Direction", "directionSentValue": "Outgoing",
++                                        "timeColumn": "Timestamp (date column)"}},
+         "sample_data": {
+             "pixel3_a11": "Android 11 | 25 rows",
+             "pixel3_a12": "Android 12 | 0 rows",
+@@ -110,7 +122,7 @@
+                   "data_mirror, only the copy under the preferred path is read; the other copies "
+                   "are not read or compared. A database goes to the source paths once it gave rows. On pixel3_a11 the "
+                   "database is present under data/data and data/user/0 with identical bytes; one copy is "
+-                  "read and each of the 30 rows is reported once."),
++                  "read and each of the 30 rows is reported once. Name (as stored) is contact_name as stored." + _LEXIS),
+         "paths": ('*/com.enflick.android.TextNow/databases/textnow_data.db*',),
+         "output_types": ['html', 'tsv', 'lava'],
+         "artifact_icon": "user",
+@@ -137,8 +149,10 @@
+                  "the messages, conversations and contacts tables are empty; whether the tables once held rows "
+                  "for these contacts was not measured. A file is a preference file named for that contact and "
+                  "says nothing about when or what was exchanged. On pixel3_a11 each of the 16 files also holds "
+-                 "one string entry with an opaque name and value, which is not reported. On pixel3_a12 the 17 "
+-                 "files hold no other entry.",
++                 "one string entry with an opaque name and value, listed in Other Entries. On pixel3_a12 the 17 "
++                 "files hold no other entry. LEXIS: Other Entries lists every entry of the file other than "
++                 "earliest_message_id_<contact> as name=value, the value as stored (the value attribute, else the "
++                 "element text); Source File names the file.",
+         "paths": ('*/com.enflick.android.TextNow/shared_prefs/convo_*.xml',),
+         "output_types": ['html', 'tsv', 'lava'],
+         "artifact_icon": "file-text",
+@@ -151,50 +165,96 @@
+ 
+ import datetime
+ import os
++import sqlite3
+ import xml.etree.ElementTree as ET
+ 
+ from scripts.artifacts.storagePathViews import unique_files
+-from scripts.ilapfuncs import artifact_processor, logfunc, null_absent_columns, open_sqlite_db_readonly
++from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly
++
++_MESSAGE = ('message_id', 'contact_value', 'contact_type', 'contact_name', 'message_direction', 'message_type',
++            'message_text', 'read', 'date', 'state', 'attach', 'message_source', '_id')
++_DIRECTION = {1: 'Incoming', 2: 'Outgoing'}
++
++
++def _columns(db, table, wanted):
++    """wanted as a SELECT list over table: each name the table has, NULL for one it lacks (an older version)."""
++    have = {row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
++    return ', '.join(f'{table}.{name}' if name in have else 'NULL' for name in wanted)
++
++
++def _utc(value, scale=1):
++    """value // scale as Unix seconds in UTC; '' for NULL (fromtimestamp(int(None)) failed the whole artifact); 0 is 1970-01-01 as in the public module."""
++    try:
++        return datetime.datetime.fromtimestamp(int(value) // scale, datetime.timezone.utc) if value is not None else ''
++    except (TypeError, ValueError, OverflowError, OSError):
++        return ''
++
++
++def _blank(value):
++    return '' if value is None else value
++
++
++def _read(context, query, convert):
++    """(each row of query over each textnow_data.db through convert, with its Source File; the databases that gave
++    rows)."""
++    data_list, source_paths = [], []
++    for file_found in unique_files(context):
++        file_name = str(file_found)
++        if not file_name.endswith('textnow_data.db'):
++            continue
++        db = open_sqlite_db_readonly(file_name)
++        if db is None:
++            continue
++        try:
++            all_rows = db.execute(query(db)).fetchall()
++        except sqlite3.Error as ex:
++            logfunc(f'TextNow: {context.get_relative_path(file_name)}: {type(ex).__name__}: {ex}')
++            continue
++        finally:
++            db.close()
++        if all_rows:
++            source_paths.append(file_name)
++        data_list += [convert(row) + (context.get_relative_path(file_name),) for row in all_rows]
++    return data_list, '\n'.join(source_paths)
++
++
++def _messages_query(where, groups):
++    def query(db):
++        cols = _columns(db, 'messages', _MESSAGE)
++        if not groups:
++            return f'SELECT {cols}, messages.date/1000 + messages.message_text FROM messages WHERE {where}'
++        if not {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")} >= {
++                'groups', 'group_members'}:
++            return f'SELECT {cols}, NULL, NULL, NULL, NULL FROM messages WHERE {where}'
++        return f'''
++            SELECT {cols}, contact_book_w_groups.thread_id, contact_book_w_groups.to_addresses, title.title,
++                   (SELECT group_concat(member_contact_value, ', ') FROM group_members AS m
++                     WHERE m.contact_value = messages.contact_value)
++            FROM   messages
++                   left join (SELECT GM.contact_value,
++                                     Group_concat(GM.member_contact_value) AS to_addresses,
++                                     G.contact_value                       AS thread_id
++                              FROM   group_members AS GM
++                                     join GROUPS AS G
++                                       ON G.contact_value = GM.contact_value
++                              GROUP  BY GM.contact_value) AS contact_book_w_groups
++                     ON messages.contact_value = contact_book_w_groups.contact_value
++                   left join GROUPS AS title ON title.contact_value = messages.contact_value
++            WHERE  {where}
++        '''
++    return query
+ 
+ 
+ @artifact_processor
+ def get_textnow_call_logs(context):
+-    data_list = []
+-    source_paths = []
+-    for file_found in unique_files(context):
+-        file_name = str(file_found)
+-        if file_name.endswith('textnow_data.db'):
+-            db = open_sqlite_db_readonly(file_found)
+-            cursor = db.cursor()
+-            try:
+-                cursor.execute(null_absent_columns(file_name, '''
+-                    SELECT contact_value     AS num,
+-                           case message_direction when 1 then "Incoming" when 2 then "Outgoing" else message_direction end AS direction,
+-                            date/1000 + message_text      AS duration,
+-                            date/1000              AS datetime,
+-                            contact_name
+-                      FROM  messages AS M
+-                     WHERE  message_type IN ( 100, 102 )
+-                '''))
+-                all_rows = cursor.fetchall()
+-            except:
+-                all_rows = []
+-            if all_rows:
+-                source_paths.append(file_name)
+-
+-            for row in all_rows:
+-                phone_number_from = None
+-                phone_number_to = None
+-                if row[1] == "Outgoing":
+-                    phone_number_to = row[0]
+-                elif row[1] == "Incoming":
+-                    phone_number_from = row[0]
+-                starttime = datetime.datetime.fromtimestamp(int(row[3]), datetime.timezone.utc)
+-                endtime = datetime.datetime.fromtimestamp(int(row[2]), datetime.timezone.utc)
+-                data_list.append((starttime, endtime, phone_number_from, phone_number_to, row[1], row[4]))
+-
+-            db.close()
+-
++    def convert(row):
++        message_id, contact, _type, name, direction, kind, text, _read, date, *_rest, row_id, end = row
++        label = _DIRECTION.get(direction, direction)
++        return (_utc(date, 1000), _utc(end),
++                contact if label == 'Incoming' else None, contact if label == 'Outgoing' else None, label, name,
++                _blank(contact), _blank(direction), _blank(kind), _blank(text), _blank(message_id), _blank(row_id))
++
++    data_list, source_path = _read(context, _messages_query('message_type IN ( 100, 102 )', False), convert)
+     data_headers = (
+         ('Time (date column)', 'datetime'),
+         ('End Time (computed from message_text)', 'datetime'),
+@@ -202,70 +262,32 @@
+         'To ID',
+         'Call Direction',
+         'Contact Name',
++        'Contact',
++        'Direction (as stored)',
++        'Message Type (as stored)',
++        'Message Text (as stored)',
++        'Message ID',
++        'Row ID',
++        'Source File',
+     )
+-    return data_headers, data_list, '\n'.join(source_paths)
++    return data_headers, data_list, source_path
+ 
+ 
+ @artifact_processor
+ def get_textnow_messages(context):
+-    data_list = []
+-    source_paths = []
+-    for file_found in unique_files(context):
+-        file_name = str(file_found)
+-        if file_name.endswith('textnow_data.db'):
+-            db = open_sqlite_db_readonly(file_found)
+-            cursor = db.cursor()
+-            try:
+-                cursor.execute(null_absent_columns(file_name, '''
+-                    SELECT CASE
+-                             WHEN messages.message_direction == 2 THEN NULL
+-                             WHEN contact_book_w_groups.to_addresses IS NULL THEN
+-                             messages.contact_value
+-                           END from_address,
+-                           CASE
+-                             WHEN messages.message_direction == 1 THEN NULL
+-                             WHEN contact_book_w_groups.to_addresses IS NULL THEN
+-                             messages.contact_value
+-                             ELSE contact_book_w_groups.to_addresses
+-                           END to_address,
+-                           CASE messages.message_direction
+-                             WHEN 1 THEN "Incoming"
+-                             WHEN 2 THEN "Outgoing"
+-                             ELSE messages.message_direction
+-                           END message_direction,
+-                           messages.message_text,
+-                           messages.READ,
+-                           messages.DATE/1000,
+-                           messages.attach,
+-                           thread_id,
+-                           messages.contact_name,
+-                           messages.message_type,
+-                           messages.message_id
+-                    FROM   messages
+-                           left join (SELECT GM.contact_value,
+-                                             Group_concat(GM.member_contact_value) AS to_addresses,
+-                                             G.contact_value                       AS thread_id
+-                                      FROM   group_members AS GM
+-                                             join GROUPS AS G
+-                                               ON G.contact_value = GM.contact_value
+-                                      GROUP  BY GM.contact_value) AS contact_book_w_groups
+-                             ON messages.contact_value = contact_book_w_groups.contact_value
+-                    WHERE  message_type NOT IN ( 102, 100 )
+-                '''))
+-                all_rows = cursor.fetchall()
+-            except:
+-                all_rows = []
+-            if all_rows:
+-                source_paths.append(file_name)
+-
+-            for row in all_rows:
+-                sendtime = datetime.datetime.fromtimestamp(int(row[5]), datetime.timezone.utc)
+-
+-                data_list.append((sendtime, row[7], row[0], row[1], row[2], row[3], row[4], row[6], row[9],
+-                                  row[10], row[8]))
+-
+-            db.close()
+-
++    def convert(row):
++        (message_id, contact, contact_type, name, direction, kind, text, read, date, state, attach, source, row_id,
++         thread_id, to_addresses, title, members) = row
++        from_address = None if direction == 2 or to_addresses is not None else contact
++        to_address = None if direction == 1 else (contact if to_addresses is None else to_addresses)
++        return (_utc(date, 1000), thread_id, from_address, to_address,
++                _DIRECTION.get(direction, direction), text, read, attach, kind, message_id, name,
++                _blank(contact), _blank(direction), _blank(state), _blank(title), _blank(members),
++                _blank(contact_type), _blank(source), _blank(row_id))
++
++    # message_type IS NULL: NOT IN is never true on NULL, which left those rows out
++    data_list, source_path = _read(
++        context, _messages_query('message_type IS NULL OR message_type NOT IN ( 102, 100 )', True), convert)
+     data_headers = (
+         ('Timestamp (date column)', 'datetime'),
+         'Thread ID',
+@@ -278,41 +300,31 @@
+         'Message Type (as stored)',
+         'Message ID',
+         'Contact Name',
++        'Contact',
++        'Direction (as stored)',
++        'State (as stored)',
++        'Group',
++        'Members',
++        'Contact Type (as stored)',
++        'Source (as stored)',
++        'Row ID',
++        'Source File',
+     )
+-    return data_headers, data_list, '\n'.join(source_paths)
++    return data_headers, data_list, source_path
+ 
+ 
+ @artifact_processor
+ def get_textnow_contacts(context):
+-    data_list = []
+-    source_paths = []
+-    for file_found in unique_files(context):
+-        file_name = str(file_found)
+-        if file_name.endswith('textnow_data.db'):
+-            db = open_sqlite_db_readonly(file_found)
+-            cursor = db.cursor()
+-            try:
+-                cursor.execute('''
+-                     SELECT C.contact_value AS number,
+-                            CASE
+-                              WHEN contact_name IS NULL THEN contact_value
+-                              WHEN contact_name == "" THEN contact_value
+-                              ELSE contact_name
+-                            END             name
+-                     FROM   contacts AS C        ''')
+-                all_rows = cursor.fetchall()
+-            except:
+-                all_rows = []
+-            if all_rows:
+-                source_paths.append(file_name)
+-
+-            for row in all_rows:
+-                data_list.append((row[0], row[1]))
+-
+-            db.close()
+-
+-    data_headers = ('Contact Value', 'Name (contact value when none stored)')
+-    return data_headers, data_list, '\n'.join(source_paths)
++    def convert(row):
++        value, name = row[0], row[1]
++        return (value, value if name in (None, '') else name) + tuple(_blank(v) for v in row[1:])
++
++    data_list, source_path = _read(context, lambda db: 'SELECT ' + _columns(
++        db, 'contacts', ('contact_value', 'contact_name', 'contact_type', 'global_id', '_id')) + ' FROM contacts',
++        convert)
++    data_headers = ('Contact Value', 'Name (contact value when none stored)', 'Name (as stored)',
++                    'Contact Type (as stored)', 'Global ID', 'Row ID', 'Source File')
++    return data_headers, data_list, source_path
+ 
+ 
+ @artifact_processor
+@@ -332,7 +344,10 @@
+             continue
+         key = 'earliest_message_id_' + contact
+         earliest = next((entry.get('value') for entry in root if entry.get('name') == key), '')
++        other = '; '.join(f"{entry.get('name') or ''}="
++                          f"{(entry.text or '') if entry.get('value') is None else entry.get('value')}"
++                          for entry in root if entry.get('name') != key)
+         source_paths.append(file_found)
+-        data_list.append((contact, earliest))
+-    data_headers = ('Contact', 'Earliest Message ID (as stored)')
++        data_list.append((contact, earliest, other, context.get_relative_path(file_found)))
++    data_headers = ('Contact', 'Earliest Message ID (as stored)', 'Other Entries', 'Source File')
+     return data_headers, data_list, '\n'.join(source_paths)

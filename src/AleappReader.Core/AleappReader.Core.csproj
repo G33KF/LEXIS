@@ -7,6 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Itinero" Version="1.5.1" />
+    <PackageReference Include="Itinero.IO.Osm" Version="1.5.1" />
     <PackageReference Include="MetadataExtractor" Version="2.8.1" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
     <PackageReference Include="PdfPig" Version="0.1.16" />
@@ -15,6 +17,19 @@
   <ItemGroup>
     <!-- BIP-39 English wordlist, github.com/bitcoin/bips bip-0039/english.txt, sha256 2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda -->
     <EmbeddedResource Include="Resources/bip39-english.txt" LogicalName="bip39-english.txt" />
+    <!-- countries for offline map downloads, from Natural Earth admin-0 countries 50m v5.1.1 (public domain) by tools/maps/countries.py; sha256 of the geojson in tools/maps/countries.py's commit message -->
+    <EmbeddedResource Include="Resources/countries.json" LogicalName="countries.json" />
+    <!-- Italian postcodes (CAP) for addresses, from GeoNames IT.zip of 2026-11-02 (CC BY 4.0) by tools/maps/cap.py; sha256 of the zip in tools/maps/cap.py's commit message -->
+    <EmbeddedResource Include="Resources/cap_it.json" LogicalName="cap_it.json" />
+    <!-- saved queries of the SQLite reader; see SqliteQueryLibrary -->
+    <EmbeddedResource Include="Resources/sqlite_queries.json" LogicalName="sqlite_queries.json" />
+    <!-- the category each artifact had before ALEAPP/iLEAPP 2026-11 grouped them; by tools/leapp/legacy_categories.py -->
+    <EmbeddedResource Include="Resources/legacy_categories.json" LogicalName="legacy_categories.json" />
+    <!-- public key of LEXIS-Licenze, written by `LexisLicenze public <tree>`; absent: no LE licence verifies (LeLicence) -->
+    <EmbeddedResource Include="Resources/le-public.pem" LogicalName="le-public.pem" Condition="Exists('Resources/le-public.pem')" />
+    <!-- Reserved C# modules, sealed (docs/le-only.txt): LeAssemblies opens them with an LE licence. -->
+    <!-- interface languages, keyed by the English text; see Loc (in the main assembly, not satellite ones) -->
+    <EmbeddedResource Include="Resources/Lang/ui.*.json" LogicalName="lang/%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
 
   <ItemGroup>

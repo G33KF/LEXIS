@@ -1,0 +1,559 @@
+--- a/scripts/artifacts/weChat.py
++++ b/scripts/lexis_artifacts/LEXIS_WeChat.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/weChat.py (ILEAPP upstream c3124adc) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "weChatMessages": {
+         "name": "WeChat - Messages",
+@@ -38,7 +40,39 @@
+                  "and picture formats, which are not converted. Chat Table is the message table the row was "
+                  "read from. Chat Type is Group when Chat Partner ends with @chatroom, the suffix the group ids "
+                  "of a private sample carried, Private for another resolved id, and empty when the table is not "
+-                 "resolved. The zstd, search index and attachment readings were seen on a private sample.",
++                 "resolved. The zstd, search index and attachment readings were seen on a private sample. "
++                 "LEXIS (synthetic tests only, tier 3): Recovered, Record Status, Recovered Via, Chat In Active "
++                 "Database and Edit History are empty on live rows. A Chat_ record carved as in WeChat - Recovered "
++                 "Messages whose MesLocalID the table no longer holds, or whose row id was lost, and that matches no "
++                 "live row by CreateTime and non-zero MesSvrID, is appended with Record Status Deleted, Recovered Via "
++                 "carving, Chat In Active Database Yes where Chat Partner is resolved (its Chat_ table is in the "
++                 "active database; empty when no Friend row names the table) and Recovered naming the database, the "
++                 "table and the reliability. A carved record is left out when its own Chat_ table could not be read "
++                 "(Not compared in WeChat - Recovered Messages). A search index document whose contact has a "
++                 "Chat_ table holding no row with its MesLocalID is appended the same way, with Message Source "
++                 "'search index' and blank direction and type; Recovered Via is carving for it too, although the "
++                 "index is read as it is. Index documents are left out when any Chat_ table of the account could "
++                 "not be read. A carved record with the same CreateTime and the same MesSvrID (not 0 or NULL) as a "
++                 "live row and another Message is an earlier version of that row: it is not a row here but a line "
++                 "of the row's Edit History, 'Earlier Message (<page version or free space>, reliability <high, "
++                 "medium or low>): <text>', in storage order (log frames before the last checkpoint, main file, "
++                 "current log frames, free space), which is not a chronology; a text of several lines is joined "
++                 "into one with spaces. When a deleted message left several texts under one MesLocalID, "
++                 "CreateTime and non-zero MesSvrID, the one whose latest copy in an older page version comes last "
++                 "in that storage order (free space only when no text has such a copy) is the appended row and "
++                 "the others are its Edit History; this picks the text last held in a page, not a proven "
++                 "chronology. Records of freed pages, whose chat is unknown, are only in "
++                 "WeChat - Recovered Messages. The conversation view shows Des 0 as sent: in the group chats of one "
++                 "iPhone none of the 13 text rows with Des 0 began with a sender id and a colon, while 272 of the "
++                 "275 with Des 1 did; the column itself stays as stored. "
++                 "LEXIS: Source File is the database the row was read from (fts_message.db for a row read from the "
++                 "search index). On the two devices tested a row whose type is not text held the client's own payload "
++                 "for that type, reported as stored (decoded as above when it is a zstd frame). Des held 0 and 1 and the text messages held type 1; on "
++                 "one of them 21 of 131 rows had no matching Friend row. zstd dictionaries 3 and 5 have been seen on "
++                 "rows of many types (text, images, voice, links, locations and transfers among them), so locations "
++                 "and transfers sent in chats may be missing where no index document gives their text. Verified on "
++                 "one iPhone (counts only, tier 1): 902 of 2,857 rows carry a file (type 3: 516, 34: 352, 43: 20, "
++                 "49: 14); the .aud files begin with #!SILK and some .pic files with wxgf.",
+         "paths": ('*/Documents/*/DB/message_*.sqlite*',
+                   '*/Documents/*/DB/MM.sqlite*',
+                   '*/Documents/*/DB/WCDB_Contact.sqlite*',
+@@ -51,6 +85,17 @@
+         "artifact_icon": "message-circle",
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | 0 rows"
++        },
++        "data_views": {
++            "conversation": {
++                "conversationDiscriminatorColumn": "Chat Table",
++                "conversationLabelColumn": "Chat Partner Name",
++                "textColumn": "Message",
++                "directionColumn": "Direction (as stored)",
++                "directionSentValue": 0,
++                "timeColumn": "CreateTime",
++                "mediaColumn": "Attachment File"
++            }
+         }
+     },
+     "weChatMediaFiles": {
+@@ -72,7 +117,11 @@
+                  "database of the account has that table, "
+                  "and 'Not compared' when a message database or a Chat_ table of the account could not be read. "
+                  "A file without a row may belong to a deleted message; that is not established. The type of "
+-                 "each file is read from its content, not from its suffix. Seen on a private sample.",
++                 "each file is read from its content, not from its suffix. Seen on a private sample. "
++                 "LEXIS: Message Row is 'Deleted' when the row is one WeChat - Messages recovered by carving or "
++                 "from the search index (Record Status Deleted there). Source File is the file's own path. Verified "
++                 "on one iPhone (counts only, tier 1): 983 files, 973 with a live row and 10 Audio files with no row "
++                 "of that MesLocalID.",
+         "paths": ('*/Documents/*/DB/message_*.sqlite*',
+                   '*/Documents/*/DB/MM.sqlite*',
+                   '*/Documents/*/DB/WCDB_Contact.sqlite*',
+@@ -111,6 +160,59 @@
+         "output_types": ['html', 'tsv', 'lava'],
+         "artifact_icon": "users"
+     },
++    "weChatRecoveredMessages": {
++        "name": "WeChat - Recovered Messages",
++        "description": "WeChat (Weixin) iOS messages no longer returned by the message tables, read from older page versions, free space and the client's search index",
++        "author": "@AlexisBrignoni, @G33KF, Claude",
++        "creation_date": "2026-10-09",
++        "last_update_date": "2026-12-10",
++        "requirements": "none",
++        "category": "Messaging",
++        "notes": "Nothing is written to the databases. Four places are read. (1) Every older "
++                 "version of the leaf pages of the Chat_ tables in MM.sqlite and message_N.sqlite: "
++                 "the main file's copy of a page the write-ahead log has replaced, and every frame "
++                 "of the log, including frames from before the last checkpoint. A cell is 'earlier "
++                 "version of a live row' (Record Status Earlier version) when a live row of its table "
++                 "has the same CreateTime and the same MesSvrID, not 0 or NULL, and another Message; "
++                 "it is also a line of that row's Edit History in WeChat - Messages. A cell whose "
++                 "MesLocalID is still live but which is not such a version is 'older record under a "
++                 "live row id, not established as an edit or a deletion', with Record Status empty. A "
++                 "cell whose MesLocalID is no longer in its table is 'row no longer in table' (Record "
++                 "Status Deleted), unless its CreateTime and non-zero MesSvrID match one live row (then "
++                 "an earlier version of it, or left out when the Message is equal) or several (then the "
++                 "older-record label above, Record Status empty). When such deleted cells hold several "
++                 "texts under one MesLocalID, CreateTime and non-zero MesSvrID, the one chosen as in "
++                 "WeChat - Messages stays Deleted and the others are 'earlier version of a deleted "
++                 "row' (Record Status Earlier version). Versions that differ from the live row only in other columns "
++                 "(Status, MesSvrID) are not reported. (2) The free space of those pages (the "
++                 "unallocated gap and the freeblock chain), where a record is recognised by the "
++                 "table's column count and declared types; one whose row id was overwritten is "
++                 "'deleted cell, row id lost' (Deleted) unless it matches a live row as above. Cells "
++                 "that parse but hold no CreateTime, Type or Message are dropped. (3) "
++                 "fts/fts_message.db, the client's message search index: a document whose contact and "
++                 "MesLocalID match no row of any Chat_ table is 'search index entry, row no longer in "
++                 "table' (Deleted), with the indexed text, its CreateTime and the contact; the index "
++                 "holds no direction, type or server id, so those cells are blank. (4) The freed pages "
++                 "of those databases (the freelist): a record there fits every Chat_ table, so its "
++                 "chat is unknown: 'freelist page, chat unknown' (Deleted), Chat Partner blank and "
++                 "Local ID the cell's row id; one with the CreateTime and non-zero MesSvrID of a live "
++                 "row is left out. When a Chat_ table cannot be read, the records it could hold have "
++                 "Record Status 'Not compared'. Recovered Via is 'carving' on every row, the index "
++                 "included. Recovered From names the page version or the index. A recovered body that "
++                 "is a zstd frame needing a dictionary stays a placeholder, as in WeChat - Messages. "
++                 "Reading the page versions, free space and index was validated on a private iOS extraction; Record "
++                 "Status, the earlier-version rule and the freelist records rest on synthetic tests only "
++                 "(tier 3). A recovered row records that the client once stored the "
++                 "record; it does not establish when or why it was removed, or that the account "
++                 "read it. Direction, Type, Chat Partner and Chat Partner Name are read as in "
++                 "WeChat - Messages; Local ID and Server ID are MesLocalID and MesSvrID as stored.",
++        "paths": ('*/Documents/*/DB/message_*.sqlite*',
++                  '*/Documents/*/DB/MM.sqlite*',
++                  '*/Documents/*/DB/WCDB_Contact.sqlite*',
++                  '*/Documents/*/fts/fts_message.db*'),
++        "output_types": "standard",
++        "artifact_icon": "message-circle"
++    },
+     "weChatMoments": {
+         "name": "WeChat - Moments",
+         "description": "Moments (timeline) posts cached by the WeChat (Weixin) iOS client",
+@@ -134,7 +236,11 @@
+                  "blank when both are 0 or absent; the assignment of each to latitude or longitude rests on "
+                  "their ranges on a private sample, not on a published source. Place holds the strings of "
+                  "fields 19.1 to 19.5 as stored, joined with a comma. A Buffer that does not parse as a "
+-                 "protobuf gives no row. A cached post is not by itself evidence that the account viewed it.",
++                 "protobuf gives no row. A cached post is not by itself evidence that the account viewed it. "
++                 "LEXIS: Source File is the wc database the post was read from. On the private iOS sample Author "
++                 "equalled the row's FromUser column on every row, Created was the only field in the Unix range on "
++                 "every row, rows with a video attachment held Content Type 15 and rows with photos 1, and "
++                 "MyWC_Message01 and MyWC_Stranger_Message were empty, so no likes or comments were there to read.",
+         "paths": ('*/Documents/*/wc/wc*.db*',),
+         "output_types": "all",
+         "artifact_icon": "image",
+@@ -145,13 +251,19 @@
+ }
+ 
+ import collections
++import functools
+ import hashlib
+ import os
+ import re
+ 
+ from scripts.blackboxprotobuf.lib.types.varint import decode_uvarint
+-from scripts.ilapfuncs import (artifact_processor, check_in_media, get_sqlite_db_records, convert_unix_ts_to_utc)
++from scripts.ilapfuncs import (artifact_processor, check_in_media, get_sqlite_db_records, convert_unix_ts_to_utc,
++                              logfunc)
+ from scripts import blackboxprotobuf
++from scripts.lexis_artifacts.lexis_common import HERE, load
++from scripts.lexis_artifacts.sqlite_carver import carve
++
++carving = load(HERE / 'lexis_carving.py', 'lexis_carving_helper_wechat_ios')
+ 
+ try:
+     from compression import zstd  # Python 3.14 and later
+@@ -270,6 +382,152 @@
+     return docs
+ 
+ 
++def _index_docs(fts_path):
++    """Every document of the client's message search index as ((MD5(userName), MesLocalID), (text, CreateTime,
++    userName)), by CreateTime: the index can hold more than one under the same contact and MesLocalID."""
++    docs = set()
++    tables = set(_tables(fts_path)) if fts_path else set()
++    if 'fts_username_id' not in tables:
++        return []
++    users = {row[0]: row[1] for row in
++             get_sqlite_db_records(fts_path, 'SELECT usernameid, UsrName FROM fts_username_id')}
++    for n in range(4):
++        if f'fts5_message_table_{n}_content' not in tables:
++            continue
++        for text, created, local_id, user_id in get_sqlite_db_records(
++                fts_path, f'SELECT c0, c1, c2, c5 FROM fts5_message_table_{n}_content'):
++            user = users.get(user_id)
++            if isinstance(user, str) and user and local_id is not None:
++                docs.add(((hashlib.md5(user.encode('utf-8')).hexdigest(), local_id), (text or '', created, user)))
++    return sorted(docs, key=lambda d: (d[1][1] or 0, d))
++
++
++# A MesSvrID that names no server message: such a row is never matched as an earlier version.
++_NO_SERVER_ID = (None, 0, '0', '')
++_UNMATCHED = 'older record under a live row id, not established as an edit or a deletion'
++
++
++def _query(db_path, query):
++    """The rows of a query, or None when the database or the table could not be read."""
++    rows = get_sqlite_db_records(db_path, query)
++    return None if isinstance(rows, list) else list(rows)
++
++
++def _kind(record, values, live, idents, unread):
++    """(Recovered As, Record Status, MesLocalID of the live row it is an earlier version of), or None
++    for a copy of a live message. Earlier version: the live row has the same CreateTime and the same
++    non-zero MesSvrID and another Message."""
++    table, local_id = record['table'], record['rowid']
++    tables = record['candidates'] if table is None else [table]
++    if unread is None or unread & set(tables):
++        return 'not compared, the active table could not be read', 'Not compared', None
++    server_id = values.get('MesSvrID')
++    matches = [] if server_id in _NO_SERVER_ID else [
++        (t, i) for t in tables for i in idents.get((t, values.get('CreateTime'), server_id), ())]
++    if table is None:
++        return None if matches else ('freelist page, chat unknown', 'Deleted', None)
++    key = (table, local_id)
++    if key in live:
++        if live[key][2] == values['Message']:
++            return None  # an older version that differs only in status or server id
++        return ('earlier version of a live row', 'Earlier version', local_id) if key in matches else (_UNMATCHED, '', None)
++    if len(matches) == 1:
++        if live[matches[0]][2] == values['Message']:
++            return None
++        return 'earlier version of a live row', 'Earlier version', matches[0][1]
++    if matches:
++        return _UNMATCHED, '', None
++    return ('row no longer in table' if local_id is not None else 'deleted cell, row id lost'), 'Deleted', None
++
++
++_Classified = collections.namedtuple('_Classified', 'tables unread live records')
++
++
++@functools.lru_cache(maxsize=None)
++def _classified(db_path):
++    """A message database read against its carved Chat_ records: tables (the Chat_ tables read), unread
++    (those that could not be read; None when the database could not), live {(table, MesLocalID):
++    (CreateTime, MesSvrID, Message)} and records [dict: table, local_id, values, record, state, status, of, last]."""
++    out = _Classified(set(), set(), {}, [])
++    names = _query(db_path, "SELECT name FROM sqlite_master WHERE type='table'")
++    if names is None:
++        return out._replace(unread=None)
++    idents, columns = collections.defaultdict(list), {}
++    for table in (n[0] for n in names if CHAT_TABLE.match(n[0])):
++        rows = _query(db_path, f'SELECT MesLocalID, CreateTime, MesSvrID, Message FROM "{table}"')
++        if rows is None:
++            out.unread.add(table)
++            continue
++        out.tables.add(table)
++        for local_id, created, server_id, message in rows:
++            out.live[(table, local_id)] = (created, server_id, message)
++            if server_id not in _NO_SERVER_ID:
++                idents[(table, created, server_id)].append(local_id)
++    try:
++        carved = carve(db_path, CHAT_TABLE.match, unattributed=True)
++    except Exception as ex:  # pylint: disable=broad-exception-caught
++        logfunc(f'LEXIS WeChat: {os.path.basename(db_path)} could not be carved ({ex})')
++        carved = []
++    seen = {}
++    for record in carved:
++        values = record['values']
++        if record['table'] is None:
++            # a freed page: its records fit every Chat_ table, so the chat is unknown
++            if not all(map(CHAT_TABLE.match, record['candidates'])):
++                continue
++            first = record['candidates'][0]
++            if first not in columns:
++                columns[first] = [r[1] for r in _query(db_path, f'PRAGMA table_info("{first}")') or ()]
++            values = dict(zip(columns[first], values))
++        # Cells that parse under the schema but carry no time, type or body are not messages.
++        if None in (values.get('CreateTime'), values.get('Type'), values.get('Message')):
++            continue
++        kind = _kind(record, values, out.live, idents, out.unread)
++        if kind is None:
++            continue
++        key = (record['table'], record['rowid'], values['CreateTime'], values['Message'])
++        # latest copy of this text: a copy in an older page version before any free-space copy
++        last = (record['kind'] == 'older page version', carving.position(record))
++        if key in seen:
++            seen[key]['last'] = max(seen[key]['last'], last)
++            continue
++        seen[key] = {'table': record['table'], 'local_id': record['rowid'], 'values': values, 'record': record,
++                     'state': kind[0], 'status': kind[1], 'of': kind[2], 'last': last}
++        out.records.append(seen[key])
++    # Several texts of one deleted message (same MesLocalID, CreateTime and non-zero MesSvrID): the one whose
++    # latest page-version copy comes last in storage order (free space only when none) stays Deleted; the others
++    # are its earlier versions, so an edit is not counted as a message.
++    groups = collections.defaultdict(list)
++    for version in out.records:
++        v = version['values']
++        if version['status'] == 'Deleted' and version['local_id'] is not None and \
++                v.get('MesSvrID') not in _NO_SERVER_ID:
++            groups[(version['table'], version['local_id'], v['CreateTime'], v['MesSvrID'])].append(version)
++    for group in groups.values():
++        for version in sorted(group, key=lambda g: g['last'])[:-1]:
++            version.update(state='earlier version of a deleted row', status='Earlier version', of=version['local_id'])
++    return out
++
++
++def _edit_history(versions):
++    """Edit History of a live row: one line per earlier Message, in storage order, never as a chronology."""
++    lines = []
++    for version in sorted(versions, key=lambda v: carving.position(v['record'])):
++        record = version['record']
++        where = f"{record['origin']} page {record['page']}"
++        where = ('free space, ' + where if record['kind'] == 'free space' else where) + (
++            ' (truncated)' if record['truncated'] else '')
++        text = ' '.join(str(_body(version['values']['Message'])).splitlines())
++        lines.append(f"Earlier Message ({where}, reliability {carving.tier(record)}): {text}")
++    return '\n'.join(lines)
++
++
++def _messages(entry):
++    """Per message database of an account: (path, its classification), and whether every Chat_ table was read."""
++    dbs = [(db_path, _classified(db_path)) for db_path in sorted(entry.get('messages') or [])]
++    return dbs, all(found.unread == set() for _, found in dbs)
++
++
+ # A file WeChat keeps for a message: Documents/<account>/<folder>/<MD5 of the Chat_ table>/<MesLocalID>.<suffix>.
+ _MEDIA = re.compile(r'(?P<account>.*/Documents/[0-9a-f]{32})/(?P<folder>Img|Audio|Video|OpenData)/'
+                     r'(?P<chat>[0-9a-f]{32})/(?P<id>\d+)(\.[^/]*)?$')
+@@ -296,7 +554,7 @@
+ 
+ 
+ # One WeChat - Messages row: key (account directory, chat MD5, MesLocalID) and the stored values.
+-_Row = collections.namedtuple('_Row', 'key created des type message source user nickname stores')
++_Row = collections.namedtuple('_Row', 'key created des type message source user nickname stores recovery')
+ 
+ 
+ def _message_rows(context):
+@@ -310,8 +568,13 @@
+         friends = _friends_by_md5(entry.get('contact'))
+         index = _search_index(entry.get('fts'))
+         compared, tables, from_index = True, set(), 0
+-        for db_path in sorted(message_dbs):
++        (dbs, whole), known, recovered = _messages(entry), set(), set()
++        for db_path, carved in dbs:
+             count = 0
++            versions = collections.defaultdict(list)
++            for version in carved.records:
++                if version['status'] == 'Earlier version':
++                    versions[(version['table'], version['of'])].append(version)
+             names = get_sqlite_db_records(db_path, "SELECT name FROM sqlite_master WHERE type='table'")
+             if isinstance(names, list):
+                 compared = False
+@@ -338,10 +601,49 @@
+                         row[1] if row[1] is not None else '',
+                         row[2] if row[2] is not None else '',
+                         message, source, user, nickname,
+-                        (db_path, entry['contact']) if user else (db_path,)))
++                        (db_path, entry['contact']) if user else (db_path,),
++                        ('', '', '', '', _edit_history(versions.get((table, row[4]), ())))))
+                     count += 1
++            # Deleted rows of a Chat_ table the active database still has: their chat is known.
++            for version in carved.records:
++                v, table, local_id = version['values'], version['table'], version['local_id']
++                key = (table, local_id, v['CreateTime'], v['Message'])
++                if version['status'] != 'Deleted' or table is None or key in recovered:
++                    continue
++                recovered.add(key)
++                user, nickname = friends.get(table[5:], ('', ''))
++                message, source = _body(v['Message']), 'message table'
++                doc = index.get((table[5:], local_id, v['CreateTime']))
++                if isinstance(message, str) and message.startswith(UNDECODED) and doc:
++                    message, source = doc, 'search index'
++                    from_index += 1
++                level = carving.tier(version['record'])
++                rows.append(_Row(
++                    (account, table[5:], local_id),
++                    convert_unix_ts_to_utc(v['CreateTime']),
++                    v.get('Des') if v.get('Des') is not None else '',
++                    v['Type'], message, source, user, nickname,
++                    (db_path, entry['contact']) if user else (db_path,),
++                    (carving.note(level, db_path, ((table, level),)), 'Deleted', 'carving', 'Yes' if user else '',
++                     _edit_history(versions.get((table, local_id), ()))),
++                ))
++                count += 1
+             if count:
+                 source_paths.append(db_path)
++            known |= {(t[5:], i) for t, i in carved.live}
++            known |= {(r['table'][5:], r['local_id']) for r in carved.records if r['table']}
++        # Search index documents of a Chat_ table that holds no row with their MesLocalID.
++        for (md5, local_id), (text, created, user) in _index_docs(entry.get('fts')) if whole else ():
++            if (md5, local_id) in known or f'Chat_{md5}' not in tables:
++                continue
++            rows.append(_Row(
++                (account, md5, local_id),
++                convert_unix_ts_to_utc(created) if created else '', '', '', text, 'search index', user,
++                friends.get(md5, ('', ''))[1], (entry['fts'], entry['contact']) if md5 in friends else (entry['fts'],),
++                (f'Deleted: no row with MesLocalID {local_id} in table Chat_{md5}; text read from the search index '
++                 'fts_message.db', 'Deleted', 'carving', 'Yes', ''),
++            ))
++            from_index += 1
+         if from_index:
+             source_paths.append(entry['fts'])
+         accounts[account] = (compared, tables)
+@@ -362,7 +664,8 @@
+         'Message Source',
+         'Chat Type',
+         'Chat Table',
+-    )
++        'Source File',
++    ) + carving.RECOVERY
+     files = _media_files(context)
+     rows, source_paths, _ = _message_rows(context)
+     data_list = []
+@@ -372,8 +675,8 @@
+             row.created, row.des, row.type, row.message, row.user, row.nickname,
+             (check_in_media(found[0][0], found[0][2]) or '') if found else '',
+             '\n'.join(f[2] for f in found),
+-            row.source, _chat_type(row.user), f'Chat_{row.key[1]}',
+-        ))
++            row.source, _chat_type(row.user), f'Chat_{row.key[1]}', context.get_relative_path(row.stores[0]),
++        ) + row.recovery)
+     return data_headers, data_list, '\n'.join(source_paths)
+ 
+ 
+@@ -391,6 +694,7 @@
+         'Chat Partner Name',
+         'Chat Table',
+         'MesLocalID',
++        'Source File',
+     )
+     files = _media_files(context)
+     rows, _, accounts = _message_rows(context)
+@@ -400,12 +704,13 @@
+     data_list, stores = [], []
+     for (account, md5, local_id), found in sorted(files.items()):
+         matches = by_key.get((account, md5, local_id), [])
++        matches = [r for r in matches if not r.recovery[1]] or matches  # LEXIS: a carved row never hides the public row
+         row = matches[0] if len(matches) == 1 else None
+         compared, tables = accounts.get(account, (False, set()))
+         if len(matches) > 1:
+             state = 'More than one row with this MesLocalID'
+         elif row:
+-            state = 'Row found'
++            state = row.recovery[1] or 'Row found'
+             stores.extend(store for store in row.stores if store not in stores)
+         elif not compared:
+             state = 'Not compared'
+@@ -420,7 +725,7 @@
+                 name, folder, state,
+                 row.des if row else '', row.type if row else '',
+                 row.user if row else '', row.nickname if row else '',
+-                f'Chat_{md5}', local_id,
++                f'Chat_{md5}', local_id, context.get_relative_path(path),
+             ))
+     return data_headers, data_list, '\n'.join([path for found in files.values() for path, _, _ in found] + stores)
+ 
+@@ -454,6 +759,87 @@
+             rows += 1
+         if rows:
+             source_paths.append(contact_path)
++
++    return data_headers, data_list, '\n'.join(source_paths)
++
++
++@artifact_processor
++def weChatRecoveredMessages(context):
++    data_headers = (
++        ('CreateTime', 'datetime'),
++        'Recovered As',
++        'Record Status',
++        'Recovered Via',
++        'Recovered From',
++        'Direction (as stored)',
++        'Type (as stored)',
++        'Message',
++        'Chat Partner',
++        'Chat Partner Name',
++        'Local ID',
++        'Server ID',
++        'Source File',
++    )
++    data_list = []
++    source_paths = []
++
++    for _, entry in sorted(_stores(context).items()):
++        if not entry.get('messages'):
++            continue
++        friends = _friends_by_md5(entry.get('contact'))
++        dbs, compared = _messages(entry)
++        live, recovered = set(), set()
++        for db_path, found in dbs:
++            live |= {(table[5:], local_id) for table, local_id in found.live}
++            rows = 0
++            for version in found.records:
++                v, table, local_id, record = version['values'], version['table'], version['local_id'], version['record']
++                if (table, local_id, v['CreateTime'], v['Message']) in recovered:
++                    continue
++                recovered.add((table, local_id, v['CreateTime'], v['Message']))
++                user, nickname = friends.get(table[5:], ('', '')) if table else ('', '')
++                data_list.append((
++                    convert_unix_ts_to_utc(v['CreateTime']),
++                    version['state'],
++                    version['status'],
++                    'carving',
++                    f"{record['origin']}, page {record['page']}" + (' (truncated)' if record['truncated'] else ''),
++                    v.get('Des') if v.get('Des') is not None else '',
++                    v['Type'],
++                    _body(v['Message']),
++                    user,
++                    nickname,
++                    local_id if local_id is not None else '',
++                    v.get('MesSvrID') if v.get('MesSvrID') is not None else '',
++                    context.get_relative_path(db_path),
++                ))
++                rows += 1
++            if rows:
++                source_paths.append(db_path)
++        live |= {(table[5:], local_id) for table, local_id, _, _ in recovered if table}
++        rows = 0
++        for (md5, local_id), (text, created, user) in _index_docs(entry.get('fts')):
++            if (md5, local_id) in live:
++                continue
++            data_list.append((
++                convert_unix_ts_to_utc(created) if created else '',
++                'search index entry, row no longer in table' if compared
++                else 'search index entry, not compared (a message table could not be read)',
++                'Deleted' if compared else 'Not compared',
++                'carving',
++                'fts_message.db',
++                '',
++                '',
++                text,
++                user,
++                friends.get(md5, ('', ''))[1],
++                local_id,
++                '',
++                context.get_relative_path(entry['fts']),
++            ))
++            rows += 1
++        if rows:
++            source_paths.append(entry['fts'])
+ 
+     return data_headers, data_list, '\n'.join(source_paths)
+ 
+@@ -534,6 +920,7 @@
+         ('Longitude', 'longitude'),
+         'Place (as stored)',
+         'Post ID',
++        'Source File',
+     )
+     data_list = []
+     source_paths = []
+@@ -577,6 +964,7 @@
+                     lon if located else '',
+                     ', '.join(t for t in (_text(_first(place, n)) for n in range(1, 6)) if t),
+                     post_id,
++                    context.get_relative_path(file_found),
+                 ))
+                 rows += 1
+         if rows:

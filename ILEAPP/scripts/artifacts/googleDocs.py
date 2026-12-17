@@ -9,7 +9,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "The localStore and fileStore layouts are not specific to Google Docs: a Google "
                  "Sheets container on the tested images carries the same paths, so a store is "
                  "only reported when the same container also holds the Google Docs preferences "
@@ -66,7 +66,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "The localStore and fileStore layouts are not specific to Google Docs: a Google "
                  "Sheets container on the tested images carries the same paths, so a store is only "
                  "reported when the same container also holds the Google Docs preferences file, and "
@@ -99,7 +99,7 @@ __artifacts_v2__ = {
                  "paper supports is not recorded here.",
         "paths": ('*/Documents/*/localStore/documents/*/*.db*',
                   '*/Library/Preferences/com.google.Docs.plist'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "file-description",
         "sample_data": {
             "magnet_ios16": "iOS 16.1.1 | 3 rows",
@@ -115,7 +115,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "The localStore and fileStore layouts are not specific to Google Docs: a Google "
                  "Sheets container on the tested images carries the same paths, so a store is only "
                  "reported when the same container also holds the Google Docs preferences file, "
@@ -142,7 +142,7 @@ __artifacts_v2__ = {
                   '*/Documents/*/fileStore/documents/*/documents/*/image/*',
                   '*/Documents/*/fileStore/documents/*/documents/*/drawing/*',
                   '*/Library/Preferences/com.google.Docs.plist'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "photo",
         "sample_data": {
             "magnet_ios16": "iOS 16.1.1 | 0 rows, no stored document media in the container",
@@ -159,7 +159,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "The localStore and fileStore layouts are not specific to Google Docs: a Google "
                  "Sheets container on the tested images carries the same paths, so a store is only "
                  "reported when the same container also holds the Google Docs preferences file, "
@@ -212,7 +212,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "The localStore and fileStore layouts are not specific to Google Docs: a Google "
                  "Sheets container on the tested images carries the same paths, so a store is only "
                  "reported when the same container also holds the Google Docs preferences file, and "
@@ -259,7 +259,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "One row per account identifier named by a key in the app's preferences property "
                  "list. The Signed In column reads Yes on the row whose identifier equals the "
                  "value of signed_in_user_id. That value is not listed when no account key names "
@@ -274,7 +274,7 @@ __artifacts_v2__ = {
                  "establish that the account was signed in at the time of the extraction.",
         "paths": ('*/Library/Preferences/com.google.Docs.plist',
                   '*/Documents/*/localStore/documents/*/*.db*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "user-circle",
         "sample_data": {
             "magnet_ios16": "iOS 16.1.1 | 2 rows",
@@ -291,7 +291,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "One row per key read from Library/Preferences/com.google.Docs.plist. Date typed "
                  "values are property list dates and are reported in UTC. The three orphan file "
                  "cleanup keys and the crash state tracker boot time are converted as Unix seconds "
@@ -317,7 +317,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Google Docs",
+        "category": "Productivity",
         "notes": "One row per contacts row in Contacts_<number>_<account id>.db under "
                  "Library/Caches/. The file name does not identify the app that wrote the cache, "
                  "so a cache is only reported when the same container also "
@@ -341,7 +341,7 @@ __artifacts_v2__ = {
                  "paper supports is not recorded here.",
         "paths": ('*/Library/Caches/Contacts_*.db*',
                   '*/Library/Preferences/com.google.Docs.plist'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "users",
         "sample_data": {
             "magnet_ios16": "iOS 16.1.1 | 4 rows",

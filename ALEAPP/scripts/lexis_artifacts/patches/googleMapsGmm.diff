@@ -1,0 +1,80 @@
+--- a/scripts/artifacts/googleMapsGmm.py
++++ b/scripts/lexis_artifacts/LEXIS_GoogleMapsGmm.py
+@@ -28,7 +28,13 @@
+                  "range-checked; a waypoint written as a place name gives no position. When the last "
+                  "waypoint is not a pair, To Latitude and To Longitude are the last !2d and !1d values of "
+                  "the URL, which may belong to another waypoint. Type is _key_pri as stored. Whether the "
+-                 "route was followed is not established by this record.",
++                 "route was followed is not established by this record. "
++                 "LEXIS: the public columns keep their order and values; Via, Copies, Row IDs, URL Reading "
++                 "and Source File are added after them. Via lists the waypoints between the first and the "
++                 "last, URL-decoded, joined by \" | \". Copies counts the records of the same Type in the file "
++                 "holding the same URL and Row IDs lists their rowids. URL Reading is string field for a URL "
++                 "read as a string field of its own, else text to the first control byte. Source File is the "
++                 "gmm_storage.db the row came from. Synthetic tests: test_lexis_google_maps_gmm.py.",
+         "paths": ('*/com.google.android.apps.maps/databases/gmm_storage.db*',),
+         "output_types": ['html', 'tsv', 'lava'],
+         "artifact_icon": "map-pin",
+@@ -180,7 +186,8 @@
+ 
+ 
+ def _positions(url):
+-    """(start lat, lon, destination lat, lon) from the waypoints after /dir/."""
++    """(start lat, lon, destination lat, lon, via) from the waypoints after /dir/; LEXIS: via is the waypoints
++    between the first and the last, URL-decoded, joined by ' | '."""
+     path = url.split('/dir/', 1)[1].split('?', 1)[0]
+     segments = list(itertools.takewhile(lambda s: not s.startswith('@') and '=' not in s, path.split('/')))
+     while segments and segments[-1] == '':
+@@ -192,7 +199,8 @@
+         lat = re.findall(r'!2d(-?[\d.]+)', url)
+         if lon and lat:
+             end = (lat[-1], lon[-1])
+-    return (start or ('', '')) + (end or ('', ''))
++    via = ' | '.join(urllib.parse.unquote_plus(s) for s in segments[1:-1] if s)
++    return (start or ('', '')) + (end or ('', '')) + (via,)
+ 
+ 
+ @artifact_processor
+@@ -207,6 +215,7 @@
+         source_paths.append(file_found)
+         source = context.get_relative_path(file_found)
+         inside = 0
++        found = []  # LEXIS: (rowid, keypri, url, reading) of the file, for Copies and Row IDs
+         for rowid, data, keypri in _run(file_found, 'SELECT rowid, _data, _key_pri FROM gmm_storage_table'):
+             if isinstance(data, str):
+                 data = data.encode()
+@@ -219,22 +228,30 @@
+                 if match.start() < end:
+                     continue  # inside the URL read just before
+                 directions = _url_at(data, match.start())
++                reading = 'string field'
+                 if directions is None:
+                     inside += 1
+                     directions = _text_at(data, match.start())
++                    reading = 'text to the first control byte'
+                 end = match.start() + len(directions.encode())
+                 if directions in seen:
+                     continue
+                 seen.add(directions)
+-                fromlat, fromlon, tolat, tolon = _positions(directions)
+-                data_list.append(('https://google.com/maps' + directions, fromlat, fromlon, tolat, tolon,
+-                                  rowid, keypri))
++                found.append((rowid, keypri, directions, reading))
+         if inside:
+             logfunc(f'Google Maps Directions: {inside} /dir/ string(s) in {source} are not a string field of '
+                     'their own; each is reported from /dir/ to the first control byte')
++        copies = {}
++        for rowid, keypri, directions, _reading in found:
++            copies.setdefault((directions, keypri), []).append(rowid)
++        for rowid, keypri, directions, reading in found:
++            fromlat, fromlon, tolat, tolon, via = _positions(directions)
++            ids = copies[(directions, keypri)]
++            data_list.append(('https://google.com/maps' + directions, fromlat, fromlon, tolat, tolon,
++                              rowid, keypri, via, len(ids), ', '.join(str(i) for i in ids), reading, source))
+ 
+     data_headers = ('Directions URL', 'Latitude', 'Longitude', 'To Latitude', 'To Longitude',
+-                    'Row ID', 'Type')
++                    'Row ID', 'Type', 'Via', 'Copies', 'Row IDs', 'URL Reading', 'Source File')
+     return data_headers, data_list, '\n'.join(source_paths)
+ 
+ 

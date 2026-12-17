@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace AleappReader.Core;
 
@@ -8,10 +8,13 @@ public static partial class ValueFormatter
     /// <summary>Display zone for datetime columns. UTC unless the examiner picks another.</summary>
     public static TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
 
-    public static string Format(object? value, ColumnInfo column)
+    public static string Format(object? value, ColumnInfo column) => Format(value, column, Zone);
+
+    /// <summary><see cref="Format(object?, ColumnInfo)"/> with the times in <paramref name="zone"/> (a COE has its own).</summary>
+    public static string Format(object? value, ColumnInfo column, TimeZoneInfo zone)
     {
         if (value is null) return "";
-        if (column.IsDateTime && TryEpoch(value, out var dto)) return FormatTime(dto);
+        if (column.IsDateTime && TryEpoch(value, out var dto)) return FormatTime(dto, zone);
         return value switch
         {
             byte[] b => $"<{b.Length} bytes>",
@@ -23,7 +26,10 @@ public static partial class ValueFormatter
 
     /// <summary>The value as read on screen: <see cref="Format"/>, with percent-encoded text (search terms and URLs, e.g.
     /// "%E4%B8%96%E7%95%8C" for 世界) decoded. Exports and the details' "as stored" line keep the stored form.</summary>
-    public static string Display(object? value, ColumnInfo column) => value is string s && !column.IsDateTime ? Readable(WithoutIcons(s)) : Format(value, column);
+    public static string Display(object? value, ColumnInfo column) => Display(value, column, Zone);
+
+    public static string Display(object? value, ColumnInfo column, TimeZoneInfo zone) =>
+        value is string s && !column.IsDateTime ? Readable(WithoutIcons(s)) : Format(value, column, zone);
 
     /// <summary>The text without the icons a LEAPP adds for its HTML report ("Outgoing &lt;i data-feather="phone-outgoing"…&gt;&lt;/i&gt;"
     /// reads "Outgoing"): the word beside the icon already says what it means.</summary>
@@ -94,9 +100,46 @@ public static partial class ValueFormatter
         return new DateTimeOffset(local, offset).ToUnixTimeSeconds();
     }
 
-    public static string FormatTime(DateTimeOffset utc)
+    /// <summary>How the dates LEXIS shows are written: yyyy-MM-dd (the default) or dd/MM/yyyy. What LEXIS keeps, sorts,
+    /// compares, exports to CSV or JSON and gives a model stays yyyy-MM-dd: only the text on screen and in the HTML
+    /// exports goes through <see cref="Shown(string?)"/>.</summary>
+    public static string DateFormat { get; set; } = "yyyy-MM-dd";
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\d{4}-\d{2}-\d{2}(?=$|[ T])")]
+    private static partial System.Text.RegularExpressions.Regex IsoDate();
+
+    /// <summary>A date or time LEXIS wrote ("2026-06-21 14:05:00 (UTC+02:00)") as the examiner reads it
+    /// ("21/06/2026 14:05:00 (UTC+02:00)"); anything else as it is. Never for text the report holds.</summary>
+    public static string Shown(string? formatted) =>
+        formatted is null ? "" :
+        DateFormat != "yyyy-MM-dd" && IsoDate().Match(formatted) is { Success: true } m &&
+        DateOnly.TryParseExact(m.Value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? d.ToString(DateFormat, CultureInfo.InvariantCulture) + formatted[m.Length..] : formatted;
+
+    /// <summary><see cref="Format"/> as the examiner reads it: a time LEXIS converted in the date format chosen, any
+    /// other value (a date the report holds as text included) as it is.</summary>
+    public static string ShownValue(object? value, ColumnInfo column) =>
+        column.IsDateTime && value is not null && TryEpoch(value, out var dto) ? ShowTime(dto) : Format(value, column);
+
+    /// <summary>A day as the examiner reads it.</summary>
+    public static string Shown(DateOnly day) => day.ToString(DateFormat, CultureInfo.InvariantCulture);
+
+    /// <summary><see cref="FormatTime"/> as the examiner reads it: for text that is only shown, never kept or compared.</summary>
+    public static string ShowTime(DateTimeOffset utc) => Shown(FormatTime(utc));
+
+    /// <summary>A date the examiner typed, as 21/06/2026 or 2026-06-21, with an optional time (HH:mm or HH:mm:ss).</summary>
+    public static bool TryParseTyped(string? s, out DateTime t)
     {
-        var local = TimeZoneInfo.ConvertTime(utc, Zone);
+        string[] days = ["dd/MM/yyyy", "d/M/yyyy", "yyyy-MM-dd"], times = ["", " HH:mm", " H:mm", " HH:mm:ss", " H:mm:ss"];
+        return DateTime.TryParseExact(s?.Trim(), [.. days.SelectMany(d => times.Select(h => d + h))],
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out t);
+    }
+
+    public static string FormatTime(DateTimeOffset utc) => FormatTime(utc, Zone);
+
+    public static string FormatTime(DateTimeOffset utc, TimeZoneInfo zone)
+    {
+        var local = TimeZoneInfo.ConvertTime(utc, zone);
         var off = local.Offset;
         var sign = off < TimeSpan.Zero ? "-" : "+";
         return local.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) +
@@ -113,13 +156,13 @@ public static partial class ValueFormatter
     public static string? DateReading(object? value)
     {
         if (Zone == TimeZoneInfo.Utc) return null;
-        if (value is DateTime { Kind: DateTimeKind.Utc } d) return "in the display zone: " + FormatTime(new DateTimeOffset(d));
+        if (value is DateTime { Kind: DateTimeKind.Utc } d) return "in the display zone: " + ShowTime(new DateTimeOffset(d));
         if (value is not string s || s.Length > 40 || IsoLike().Match(s.Trim()) is not { Success: true } m) return null;
         var t = s.Trim();
         var zoned = m.Groups["zone"].Success;
         if (zoned) t = System.Text.RegularExpressions.Regex.Replace(t, @"\s*(UTC|GMT)$", "Z");
         if (!DateTimeOffset.TryParse(t, CultureInfo.InvariantCulture, zoned ? DateTimeStyles.None : DateTimeStyles.AssumeUniversal, out var dto)) return null;
-        return (zoned ? "in the display zone: " : "no time zone in the text; read as UTC: ") + FormatTime(dto);
+        return (zoned ? "in the display zone: " : "no time zone in the text; read as UTC: ") + ShowTime(dto);
     }
 
     static readonly (string Name, DateTime Epoch, double TicksPerUnit)[] Epochs =
@@ -150,7 +193,7 @@ public static partial class ValueFormatter
         {
             var ticks = epoch.Ticks + n * ticksPerUnit;
             if (ticks < new DateTime(2005, 1, 1).Ticks || ticks > new DateTime(2040, 1, 1).Ticks) continue;
-            lines.Add($"{name}: {FormatTime(new DateTimeOffset((long)ticks, TimeSpan.Zero))}");
+            lines.Add($"{name}: {ShowTime(new DateTimeOffset((long)ticks, TimeSpan.Zero))}");
         }
         return lines.Count == 0 ? null : "As a timestamp, this number reads as:\n" + string.Join("\n", lines);
     }

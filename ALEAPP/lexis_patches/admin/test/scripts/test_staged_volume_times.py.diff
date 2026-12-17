@@ -1,0 +1,21 @@
+diff --git a/base/admin/test/scripts/test_staged_volume_times.py b/local/admin/test/scripts/test_staged_volume_times.py
+index 8ed1ecb..9ed040e 100644
+--- a/base/admin/test/scripts/test_staged_volume_times.py
++++ b/local/admin/test/scripts/test_staged_volume_times.py
+@@ -273,10 +273,14 @@ class OptInVolumeTests(unittest.TestCase):
+             db.close()
+         return columns, rows
+ 
+-    def test_off_keeps_the_columns(self):
++    def test_off_records_the_same_times_without_a_digest(self):
+         columns, rows = self.runs[False]
+-        self.assertEqual(columns, ['id', 'file_path', 'sha256', 'kind'])
++        on_columns, on_rows = self.runs[True]
++        self.assertEqual(columns, on_columns)
+         self.assertTrue(rows)
++        self.assertEqual({row['sha256'] for row in rows}, {None})
++        self.assertEqual(*([{key: value for key, value in row.items() if key not in ('id', 'sha256')}
++                            for row in run] for run in (rows, on_rows)))
+ 
+     def test_on_records_all_four_times(self):
+         columns, rows = self.runs[True]

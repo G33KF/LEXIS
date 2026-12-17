@@ -6,10 +6,10 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-22",
         "last_update_date": "2026-07-31",
         "requirements": "none",
-        "category": "Health",
+        "category": "Health & Fitness",
         "notes": "Reference: Apple Support, 'Set up and view your Medical ID', https://support.apple.com/guide/iphone/set-up-and-view-your-medical-id-iph08022b192/ios",
         "paths": ('*/mobile/Library/MedicalID/MedicalIDData.archive',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "heart",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 16 rows",

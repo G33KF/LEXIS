@@ -8,7 +8,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Shazam",
+        "category": "Music, Video & News",
         "notes": "timestamp is Unix milliseconds. Read as seconds every value in the one device "
                  "tested falls outside the range a date can represent, and read as milliseconds "
                  "every value falls inside the period the rest of the device supports, so the "
@@ -58,7 +58,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Shazam",
+        "category": "Music, Video & News",
         "notes": "This table holds the track rows that tag rows in Shazam Recognitions point to "
                  "through track_key. Whether the app can hold a track row with no recognition is "
                  "not established. Artists are joined through the apple_artist_track table on the "
@@ -83,12 +83,12 @@ __artifacts_v2__ = {
         "name": "Shazam HTTP Cache",
         "description": "Entries of the app's HTTP response cache, each holding the URL the app "
                        "requested, the times the request was sent and the response received, and "
-                       "the track the URL refers to where the library database records it",
+                       "the library track or artist whose identifier equals a number in the URL",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-19",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Shazam",
+        "category": "Music, Video & News",
         "notes": "Each entry dates a fetch the app made, which is why the entries are reported "
                  "individually rather than summarised. The cache is a DiskLruCache holding a "
                  "metadata file and a body file per entry. The metadata file records the URL on "
@@ -97,7 +97,10 @@ __artifacts_v2__ = {
                  "cache rather than inferred. Where a URL contains a track key or an artist "
                  "identifier the library database also holds, the track title, or the artist name "
                  "for an artist identifier, is filled in from that database. The match is on the "
-                 "first run of digits in the URL equal to a track key or artist id; on the device "
+                 "first run of digits in the URL equal to a track key or artist id, wherever in the "
+                 "URL that run sits; the URL layout is not read, so an unrelated number that equals "
+                 "a key or id would be labelled the same way and the URL column is the value to "
+                 "check the label against. On the device "
                  "tested 196 of 417 URLs carried a known track key and 153 carried a known artist "
                  "identifier, and a URL matching neither is reported with those columns empty. The "
                  "two times are read from response headers the cache itself writes and which name "
@@ -119,7 +122,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Shazam",
+        "category": "Music, Video & News",
         "notes": "The stored request is JSON carrying an HTTP method and a URL, and the URL "
                  "carries app and device identifying values, which is why the row is reported "
                  "rather than summarised. The table has no timestamp column, so when a request "
@@ -127,7 +130,7 @@ __artifacts_v2__ = {
                  "a row once its retry count reaches ten, so a queue that failed repeatedly "
                  "leaves nothing behind. On the device tested the table held one row.",
         "paths": ('*/com.shazam.android/databases/guaranteed_requests.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "clock",
     },
     "shazam_app_state": {
@@ -139,7 +142,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Shazam",
+        "category": "Music, Video & News",
         "notes": "Every entry in the file is reported with its stored type and value. The file is "
                  "small and holds the install identifier, the last recognition and last "
                  "foreground times and the app's record of which permissions were refused, so it "
@@ -168,7 +171,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Shazam",
+        "category": "Music, Video & News",
         "notes": "These stores hold content the app fetched, not anything the user produced, and "
                  "their individual items are not enumerated here because a single cached image, "
                  "video fragment or announcement carries no fact an examiner can act on. The "
@@ -587,7 +590,7 @@ def shazam_http_cache(context):
     data_headers = (
         ('Request Sent', 'datetime'),
         ('Response Received', 'datetime'),
-        'Track or Artist Named In URL',
+        'Library Track or Artist Matching a URL Number',
         'URL',
         'Track Key',
         'Content Type',

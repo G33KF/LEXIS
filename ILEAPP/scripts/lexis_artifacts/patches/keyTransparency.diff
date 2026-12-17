@@ -1,0 +1,68 @@
+--- a/scripts/artifacts/keyTransparency.py
++++ b/scripts/lexis_artifacts/LEXIS_KeyTransparency.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/keyTransparency.py (ILEAPP upstream 3f3e735e) with the LEXIS changes.
++# It declares the same artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "keyTransparencyVerifications": {
+         "name": "Key Transparency Verifications",
+@@ -19,7 +21,9 @@
+                  "causes a ZKTREQUEST row is not established; a row does not show that a message or call "
+                  "followed. Loggable data, account keys and query blobs are not reported. Checked on a "
+                  "public iOS 17.3 full file system image (156 requests, 11 verifications); also seen on a "
+-                 "private sample.",
++                 "private sample. "
++                 "LEXIS: Source File is the TransparencyModel.sqlite each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/Library/Application Support/com.apple.transparencyd/TransparencyModel.sqlite*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | TransparencyModel.sqlite | 167 rows",
+@@ -42,7 +46,9 @@
+                  "Ever Opted In and Ever Completed Verification are ZOPTEDIN, ZEVEROPTEDIN and "
+                  "ZEVERCOMPLETEDVERIFICATION as stored (0 or 1 on the extractions checked). ZSEENDATE is "
+                  "not reported (1 of 14 rows holds a value on iphone11_ios17). Checked on a "
+-                 "public iOS 17.3 full file system image (14 rows); also seen on a private sample.",
++                 "public iOS 17.3 full file system image (14 rows); also seen on a private sample. "
++                 "LEXIS: Source File is the TransparencyModel.sqlite each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/Library/Application Support/com.apple.transparencyd/TransparencyModel.sqlite*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | TransparencyModel.sqlite | 14 rows",
+@@ -128,7 +134,7 @@
+ def keyTransparencyVerifications(context):
+     data_headers = (('Request', 'datetime'), ('Response', 'datetime'), ('IDS Response', 'datetime'), 'Handle',
+                     'Record', 'Application (as stored)', 'Verification Result (as stored)', 'Type (as stored)',
+-                    'Error Code (as stored)', 'Failure')
++                    'Error Code (as stored)', 'Failure', 'Source File')
+     data_list, sources = [], []
+     for found, tables in _stores(context, ('ZKTREQUEST', 'ZIDSKTVERIFICATION')):
+         sources.append(found)
+@@ -137,24 +143,24 @@
+                     SELECT ZREQUESTTIME, ZRESPONSETIME, ZIDSRESPONSETIME, ZURI, ZAPPLICATION, ZVERIFICATIONRESULT,
+                            ZTYPE, ZRESPONSEERRORCODE FROM ZKTREQUEST'''):
+                 data_list.append((_cocoa(row[0]), _cocoa(row[1]), _cocoa(row[2]), row[3], 'Key lookup', row[4],
+-                                  row[5], row[6], row[7], ''))
++                                  row[5], row[6], row[7], '', context.get_relative_path(found)))
+         if 'ZIDSKTVERIFICATION' in tables:
+             for row in _rows(found, '''
+                     SELECT ZCREATIONTIME, ZIDSRESPONSETIME, ZURI, ZAPPLICATION, ZVERIFICATIONRESULT, ZTYPE, ZFAILURE
+                     FROM ZIDSKTVERIFICATION'''):
+                 data_list.append((_cocoa(row[0]), '', _cocoa(row[1]), row[2], 'IDS verification', row[3], row[4],
+-                                  row[5], '', _ns_error(row[6])))
++                                  row[5], '', _ns_error(row[6]), context.get_relative_path(found)))
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 
+ @artifact_processor
+ def keyTransparencyPeers(context):
+     data_headers = ('Handle', 'Application (as stored)', 'Opted In (as stored)', 'Ever Opted In (as stored)',
+-                    'Ever Completed Verification (as stored)')
++                    'Ever Completed Verification (as stored)', 'Source File')
+     data_list, sources = [], []
+     for found, _tables in _stores(context, ('ZPEERSTATE',)):
+         sources.append(found)
+         for row in _rows(found, '''
+                 SELECT ZURI, ZAPPLICATION, ZOPTEDIN, ZEVEROPTEDIN, ZEVERCOMPLETEDVERIFICATION FROM ZPEERSTATE'''):
+-            data_list.append(tuple(row))
++            data_list.append((*tuple(row), context.get_relative_path(found)))
+     return data_headers, data_list, '\n'.join(sources)

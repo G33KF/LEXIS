@@ -1,0 +1,50 @@
+--- a/scripts/artifacts/nsurlsessiondTasks.py
++++ b/scripts/lexis_artifacts/LEXIS_NsurlsessiondTasks.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/nsurlsessiondTasks.py (ILEAPP upstream 3f3e735e) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "nsurlsessiondTasks": {
+         "name": "Background URL Session Tasks",
+@@ -43,7 +45,9 @@
+                  "(absent on iphone11_ios17). The write-ahead log is read with the database: "
+                  "without it, hill_iphone15pro_ios26 holds 60 of the 62 rows, iphone11_ios17 holds "
+                  "24 rows where 23 remain with it, and wilkerson_iphone16_ios26 holds 62 rows with "
+-                 "and without it, with some values different.",
++                 "and without it, with some values different. LEXIS: Current Request URL is the first "
++                 "URL archived in current_request, joined to its base when one is recorded, empty when there "
++                 "is none.",
+         "paths": ('*/mobile/Library/com.apple.nsurlsessiond/tasks.sqlite*',),
+         "output_types": "standard",
+         "artifact_icon": "download",
+@@ -64,6 +68,7 @@
+ 
+ from scripts.ilapfuncs import (artifact_processor, does_table_exist_in_db, get_sqlite_db_records,
+                                is_sqlite_sidecar, logfunc, null_absent_columns)
++from scripts.lexis_artifacts.lexis_ios import nska_url
+ 
+ _EPOCH_2001 = datetime(2001, 1, 1, tzinfo=timezone.utc)
+ _ARCHIVE_ERRORS = (nd.DeserializeError, plistlib.InvalidFileException, ValueError, TypeError,
+@@ -136,7 +141,7 @@
+                    count_of_bytes_received, count_of_bytes_sent,
+                    count_of_bytes_expected_to_receive, count_of_bytes_expected_to_send,
+                    has_started, discretionary, file_url, download_file_url, session_id,
+-                   identifier, error
++                   identifier, error, current_request
+             FROM session_tasks
+             ORDER BY creation_time, identifier
+         ''')
+@@ -145,11 +150,11 @@
+                              + tuple(_value(value) for value in row[3:12])
+                              + (_url(row[12], False), _url(row[13], False))
+                              + tuple(_value(value) for value in row[14:16])
+-                             + _error(row[16]))
++                             + _error(row[16]) + (nska_url(row[17]),))
+     data_headers = (
+         ('Creation Time', 'datetime'), 'Bundle ID', 'Request URL', 'Task Kind (as stored)',
+         'State (as stored)', 'Task Description', 'Bytes Received', 'Bytes Sent',
+         'Bytes Expected To Receive', 'Bytes Expected To Send', 'Has Started (as stored)',
+         'Discretionary (as stored)', 'File URL', 'Download File URL', 'Session ID', 'Identifier',
+-        'Error Domain', 'Error Code', 'Error Description')
++        'Error Domain', 'Error Code', 'Error Description', 'Current Request URL')
+     return data_headers, data_list, '\n'.join(sources)

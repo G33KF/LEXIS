@@ -11,7 +11,7 @@ public partial class PortableCaseWindow : Window
         Closing += (_, e) =>
         {
             if (DataContext is not ViewModels.PortableCaseViewModel { Running: true } vm) return;
-            if (MessageBox.Show(this, "The portable case is still being written. Cancel it and close?", Title, MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+            if (MessageBox.Show(this, Core.Loc.T("The portable case is still being written. Cancel it and close?"), Title, MessageBoxButton.YesNo) == MessageBoxResult.Yes)
                 vm.CancelCommand.Execute(null);
             else e.Cancel = true;
         };

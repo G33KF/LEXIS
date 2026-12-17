@@ -1,0 +1,113 @@
+--- a/scripts/artifacts/venmo.py
++++ b/scripts/lexis_artifacts/LEXIS_Venmo.py
+@@ -222,11 +222,12 @@
+     data_list, sources = [], []
+     for file_found, user in user_files(context, name):
+         relative = context.get_relative_path(file_found)
+-        statement = null_absent_columns(file_found, query)
+         db = open_sqlite_db_readonly(file_found)
+         if db is None:
+             continue
+         try:
++            # LEXIS: query may be a function of the open database, for a store that lacks a table
++            statement = null_absent_columns(file_found, query(db) if callable(query) else query)
+             rows = db.execute(statement).fetchall()
+         except sqlite3.Error as ex:
+             logfunc(f'Venmo: {relative} not read: {type(ex).__name__}')
+@@ -237,8 +238,8 @@
+             sources.append(file_found)
+         for row in rows:
+             row = tuple(convert(row))
+-            data_list.append(row[:at] + (user,) + row[at:])
+-    return data_headers, data_list, '\n'.join(sources)
++            data_list.append(row[:at] + (user,) + row[at:] + (relative,))  # LEXIS: Source File
++    return data_headers + ('Source File',), data_list, '\n'.join(sources)
+ 
+ 
+ def _person(doc):
+@@ -253,6 +254,13 @@
+            (SELECT count(*) FROM comments c WHERE c.comment_story_owner = s.story_id)
+     FROM marvin_stories s
+ """
++
++
++def _stories(db):
++    """LEXIS: _STORIES, with no comment count where the store has no comments table (an older version)."""
++    if 'comments' in _tables(db):
++        return _STORIES
++    return _STORIES.replace('(SELECT count(*) FROM comments c WHERE c.comment_story_owner = s.story_id)', 'NULL')
+ 
+ 
+ def _payment(row):
+@@ -267,7 +275,8 @@
+             *_person(doc.get('actor')), _blank(target.get('type')), *_person(target.get('user')),
+             _blank(note) or _blank(doc.get('note')), _blank(audience), len(liked) if valid else '', names,
+             _blank(comments) if story_id is not None else '',
+-            _blank(story_type), _blank(doc.get('id')) or _blank(external), _blank(story_id))
++            _blank(story_type), _blank(doc.get('id')) or _blank(external), _blank(story_id),
++            _iso(doc.get('date_created')))  # LEXIS: Payment Created
+ 
+ 
+ @artifact_processor
+@@ -275,8 +284,9 @@
+     data_headers = (('Story Created', 'datetime'), ('Story Updated', 'datetime'),
+                     ('Payment Completed', 'datetime'), 'Android User', 'Action', 'Status', 'Amount', 'Actor',
+                     'Actor Username', 'Actor ID', 'Target Type', 'Target', 'Target Username', 'Target ID', 'Note',
+-                    'Audience', 'Likes', 'Liked By', 'Comments', 'Story Type', 'Payment ID', 'Story ID')
+-    return _table(context, 'venmo.sqlite', data_headers, _STORIES, _payment)
++                    'Audience', 'Likes', 'Liked By', 'Comments', 'Story Type', 'Payment ID', 'Story ID',
++                    ('Payment Created', 'datetime'))
++    return _table(context, 'venmo.sqlite', data_headers, _stories, _payment)
+ 
+ 
+ _COMMENTS = """
+@@ -284,6 +294,14 @@
+            c.comment_user_blob, c.comment_message, c.comment_mentions, c.comment_id
+     FROM comments c LEFT JOIN marvin_stories s ON s.story_id = c.comment_story_owner
+ """
++
++
++def _comments(db):
++    """LEXIS: _COMMENTS, with no payment note where the store has no marvin_stories table (an older version)."""
++    if 'marvin_stories' in _tables(db):
++        return _COMMENTS
++    return (_COMMENTS.replace('s.story_note, s.story_blob', 'NULL, NULL')
++            .replace(' LEFT JOIN marvin_stories s ON s.story_id = c.comment_story_owner', ''))
+ 
+ 
+ def _comment(row):
+@@ -298,12 +316,13 @@
+ def venmo_comments(context):
+     data_headers = (('Created', 'datetime'), 'Android User', 'Story ID', 'Payment Note', 'Author', 'Author Username',
+                     'Author ID', 'Comment', 'Mentions (as stored)', 'Comment ID')
+-    return _table(context, 'venmo.sqlite', data_headers, _COMMENTS, _comment)
++    return _table(context, 'venmo.sqlite', data_headers, _comments, _comment)
+ 
+ 
+ _PEOPLE = """
+     SELECT fullname, firstname, lastname, username, external_id, registration_status, friend_status,
+-           is_top_friend, blocked, idenity_type, is_returned_from_search, picture_url
++           is_top_friend, blocked, idenity_type, is_returned_from_search, picture_url,
++           user_id, phones_list, emails_list, address_book_id, last_accessed_timestamp
+     FROM table_person
+ """
+ 
+@@ -316,7 +335,8 @@
+ def venmo_people(context):
+     data_headers = ('Android User', 'Full Name', 'First Name', 'Last Name', 'Username', 'External ID',
+                     'Registration Status', 'Friend Status', 'Top Friend (as stored)', 'Blocked (as stored)',
+-                    'Identity Type', 'Returned From Search (as stored)', 'Picture URL')
++                    'Identity Type', 'Returned From Search (as stored)', 'Picture URL', 'User ID',
++                    'Phones (as stored)', 'E-mails (as stored)', 'Address Book ID', 'Last Accessed (as stored)')
+     return _table(context, 'venmo.sqlite', data_headers, _PEOPLE, _plain)
+ 
+ 
+@@ -326,6 +346,6 @@
+ 
+ @artifact_processor
+ def venmo_mparticle_attributes(context):
+-    data_headers = (('Created', 'datetime'), 'Android User', 'Key', 'Value', 'Is List (as stored)')
+-    query = 'SELECT created_time, attribute_key, attribute_value, is_list FROM attributes'
++    data_headers = (('Created', 'datetime'), 'Android User', 'Key', 'Value', 'Is List (as stored)', 'mParticle ID')
++    query = 'SELECT created_time, attribute_key, attribute_value, is_list, mp_id FROM attributes'
+     return _table(context, 'mparticle.db', data_headers, query, _attribute)

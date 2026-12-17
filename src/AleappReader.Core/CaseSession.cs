@@ -25,7 +25,7 @@ public sealed class CaseSession : IDisposable
     public DeferredFiles? Deferred { get; private init; }
 
     Lazy<ExtractionFiles?> _extraction;
-    readonly List<ExtractionFiles> _replaced = []; // views may still read one: disposed with the session
+    readonly List<ExtractionFiles> _opened = []; // every extraction opened, the replaced ones too (views may still read one): disposed with the session
     /// <summary>The extraction the report was made from, listed on first use (slow for big zips: call off the UI thread).</summary>
     public ExtractionFiles? Extraction => _extraction.Value;
 
@@ -44,11 +44,7 @@ public sealed class CaseSession : IDisposable
             File.WriteAllText(_locatedFile, Path.GetFullPath(path));
         }
         LocatedExtraction = path is null ? null : Path.GetFullPath(path);
-        lock (_replaced)
-        {
-            if (_extraction.IsValueCreated && _extraction.Value is { } old) _replaced.Add(old);
-            _extraction = new Lazy<ExtractionFiles?>(() => ExtractionFiles.Open(this));
-        }
+        lock (_opened) _extraction = new Lazy<ExtractionFiles?>(OpenExtraction);
     }
 
     /// <summary>Opens the encrypted backup this case was made from with its password, for this session only: the
@@ -56,9 +52,10 @@ public sealed class CaseSession : IDisposable
     public void UnlockExtraction(string password)
     {
         var x = ExtractionFiles.Open(EvidenceOrigin.InputPath(this), password) ?? throw new IOException("The extraction is not reachable.");
-        lock (_replaced)
+        lock (_opened)
         {
-            if (_extraction.IsValueCreated && _extraction.Value is { } old) _replaced.Add(old);
+            if (_closing.IsCancellationRequested) { x.Dispose(); return; } // closed meanwhile
+            _opened.Add(x);
             _extraction = new Lazy<ExtractionFiles?>(x);
         }
     }
@@ -124,7 +121,9 @@ public sealed class CaseSession : IDisposable
         if (!File.Exists(DbPath)) throw new FileNotFoundException("LAVA database not found beside the manifest.", DbPath);
         ExtractedTempDir = tempDir;
         Tags = zipPath is null ? new TagStore(RootDir) : TagStore.ForPackage(zipPath, RootDir, package?.Root);
-        _extraction = new Lazy<ExtractionFiles?>(() => ExtractionFiles.Open(this));
+        _extraction = new Lazy<ExtractionFiles?>(OpenExtraction);
+        AiDbPath = AiReadTables.PathFor(this);
+        RefreshAiTables();
         var key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(zipPath ?? RootDir).ToLowerInvariant())))[..16];
         var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AleappReader");
@@ -141,12 +140,16 @@ public sealed class CaseSession : IDisposable
     {
         if (File.Exists(path) && path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
+            // listed first: a zip with no report (an extraction opened by mistake) is neither hashed nor unpacked into %TEMP%
+            using (var z = System.IO.Compression.ZipFile.OpenRead(path))
+                if (!z.Entries.Any(e => ManifestNames.Contains(e.Name, StringComparer.OrdinalIgnoreCase)))
+                    throw new FileNotFoundException("No LAVA manifest inside the zip.", path);
             var check = PortableCase.Check(path, ct);
-            var temp = Path.Combine(Path.GetTempPath(), "AleappReader", Guid.NewGuid().ToString("N"));
+            var temp = Path.Combine(TempWork.Root, "AleappReader", Guid.NewGuid().ToString("N"));
             try
             {
                 var deferred = PortableCase.Extract(path, temp, check is null ? null : $"{PortableCase.CaseDir}/{PortableCase.ExtractionDir}/",
-                    check is null ? null : PortableCase.IsMedia);
+                    check is null ? null : PortableCase.IsMedia, check);
                 var manifest = FindManifest(temp) ?? throw new FileNotFoundException("No LAVA manifest inside the zip.", path);
                 return new CaseSession(manifest, temp, path, check) { Deferred = check is null ? null : new DeferredFiles(path, deferred, check.Sums) };
             }
@@ -169,7 +172,34 @@ public sealed class CaseSession : IDisposable
             .OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
 
     /// <summary>Evidence databases are only ever opened read-only.</summary>
-    public SqliteConnection OpenDb() => OpenReadOnly(DbPath);
+    public SqliteConnection OpenDb()
+    {
+        var con = OpenReadOnly(DbPath);
+        if (!File.Exists(AiDbPath)) return con;
+        // the tables LEXIS read with an AI recipe: attached to the read-only connection, so read-only too; named unqualified
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = $"ATTACH DATABASE $p AS {AiReadTables.Schema}";
+        cmd.Parameters.AddWithValue("$p", AiDbPath);
+        try { cmd.ExecuteNonQuery(); }
+        catch (SqliteException) { } // unreadable: the report's own tables still open
+        return con;
+    }
+
+    readonly System.Collections.Concurrent.ConcurrentDictionary<ArtifactInfo, IReadOnlyList<AppPart>> _parts = new();
+
+    /// <summary>The artifact by the app of its rows (<see cref="AppCatalog.PartsByApp"/>), read once.</summary>
+    public IReadOnlyList<AppPart> PartsByApp(ArtifactInfo a) => _parts.GetOrAdd(a, x =>
+    {
+        if (!AppCatalog.SplitsByApp(x)) return [new(x.Category, null, x.RecordCount)];
+        using var con = OpenDb();
+        return AppCatalog.PartsByApp(con, x);
+    });
+
+    /// <summary>The case's own database of the tables read with an AI recipe (<see cref="AiReadTables"/>).</summary>
+    public string AiDbPath { get; }
+
+    /// <summary>Lists the tables read with an AI recipe as artifacts after the report's (on opening, and after a reading).</summary>
+    public void RefreshAiTables() => Manifest.SetLexisTables(AiReadTables.Load(AiDbPath));
 
     public static SqliteConnection OpenReadOnly(string path)
     {
@@ -177,6 +207,12 @@ public sealed class CaseSession : IDisposable
         var con = new SqliteConnection(cs.ToString());
         con.Open();
         con.CreateFunction<string, string?, bool>("regexp", ArtifactQuery.RegexMatch, isDeterministic: true); // "/regex/" filters
+        // a datetime cell as the grid shows it, "yyyy-MM-dd HH:mm:ss" in the display zone, for text searches (SearchQuery.AtomSql);
+        // with another date format chosen, also in that format ("01/05/2024 10:00:00"), the one the examiner reads and types
+        // ponytail: one managed call per datetime cell outside UTC; a per-span offset table if 20M-row searches get slow
+        con.CreateFunction<object?, string?>("shown_time",
+            v => ValueFormatter.TryEpoch(v, out var t) && ValueFormatter.FormatTime(t)[..19] is var iso
+                ? ValueFormatter.DateFormat == "yyyy-MM-dd" ? iso : iso + " " + ValueFormatter.Shown(iso) : null);
         return con;
     }
 
@@ -192,12 +228,65 @@ public sealed class CaseSession : IDisposable
         return marker >= 0 ? ResolveInCase(relative[(marker + 1)..]) : null;
     }
 
+    /// <summary>The device file a picture rendered for display was made from (<see cref="MediaRef.RenderedFrom"/>), under the
+    /// rendering's media id so its checks and AI results stay one image's: the LEAPP's copy in the report's data/ (the module
+    /// read that file), else a read-only copy of the extraction's file; null when neither has it.</summary>
+    public (MediaRef File, bool InReport)? OriginalOf(MediaRef m)
+    {
+        if (m.RenderedFrom is not { } recorded) return null;
+        if (Kept(m) is { } kept) return (kept, true);
+        // ponytail: each original copied out stays in the case's copy folder until the case closes (one HEIC at a time)
+        return Extraction is { } x && x.Locate(recorded) is { } rel && x.CopyOut(rel) is { } c ? (x.ToMedia(rel, c) with { RefId = m.RefId }, false) : null;
+    }
+
+    /// <summary>The LEAPP's copy in the report's data/ of the file a rendering was made from, on disk or in a portable
+    /// case's zip; null when the report has none.</summary>
+    MediaRef? Kept(MediaRef m) =>
+        m.RenderedFrom is { } recorded && ResolveInCase(Path.Combine("data", recorded.Replace('\\', '/').TrimStart('/'))) is { } path
+        && (m with { Name = Path.GetFileName(path), MimeType = null, ExtractionPath = null, FullPath = path, Embedded = false }) is { Exists: true } kept
+            ? kept : null;
+
+    /// <summary><paramref name="use"/> on a read-only stream of the original of a rendering (<see cref="OriginalOf"/>) read
+    /// where it is, nothing copied (the indicators of every picture); default when there is none or it cannot be read.</summary>
+    public T? ReadOriginal<T>(MediaRef m, Func<Stream, T> use)
+    {
+        if (Kept(m) is { } kept)
+            try { using var f = kept.OpenRead(); return use(f); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { return default; }
+        return m.RenderedFrom is { } recorded && Extraction is { } x && x.Locate(recorded) is { } rel ? x.Read(rel, use) : default;
+    }
+
+    /// <summary>The folders of the copies of extraction files this case made (<see cref="ExtractionFiles.CopyOut"/>).</summary>
+    public List<string> CopyDirs()
+    {
+        lock (_opened) return _opened.Select(x => x.CopyDir).ToList();
+    }
+
+    readonly CancellationTokenSource _closing = new();
+    /// <summary>Cancelled when the report closes: the background jobs on it stop (Task 102).</summary>
+    public CancellationToken Closing => _closing.Token;
+
+    /// <summary>The extraction's files; closed at once when the report closed while they were being listed: Dispose
+    /// cancels Closing before it takes the lock, so under the lock either Dispose will close it or Closing is seen.</summary>
+    ExtractionFiles? OpenExtraction()
+    {
+        var x = ExtractionFiles.Open(this);
+        if (x is null) return null;
+        lock (_opened)
+        {
+            if (!_closing.IsCancellationRequested) { _opened.Add(x); return x; }
+        }
+        x.Dispose();
+        return null;
+    }
+
     public void Dispose()
     {
+        _closing.Cancel();
+        JourneyRoads.Forget(this); // cancels the report's build and closes its built road data
         SqliteConnection.ClearAllPools();
-        if (_extraction.IsValueCreated) _extraction.Value?.Dispose();
         Deferred?.Dispose();
-        lock (_replaced) foreach (var x in _replaced) x.Dispose();
+        lock (_opened) foreach (var x in _opened) x.Dispose();
         if (ExtractedTempDir is null) return;
         try { Directory.Delete(ExtractedTempDir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }

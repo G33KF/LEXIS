@@ -4,12 +4,12 @@ __artifacts_v2__ = {
         'description': 'SMS/MMS messages exchanged through the Google Voice application',
         'author': '@AlexisBrignoni',
         'creation_date': '2026-07-25',
-        'last_update_date': '2026-07-25',
+        'last_update_date': '2026-10-31',
         'requirements': 'none',
-        'category': 'Google Voice',
+        'category': 'Messaging',
         'notes': '',
         'paths': ('*/mobile/Containers/Shared/AppGroup/*/threadingStore.sqlite*',),
-        'output_types': 'all',
+        'output_types': 'standard',
         'artifact_icon': 'message',
         'sample_data': {
             'iphone11_ios17': 'iOS 17.3 | Josh Hickman image | 118 rows (60 in, 58 out)',
@@ -34,7 +34,7 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-25',
         'last_update_date': '2026-10-07',
         'requirements': 'none',
-        'category': 'Google Voice',
+        'category': 'Messaging',
         'notes': 'senderPhoneNumber (as stored) is the ThreadItem.senderPhoneNumber column returned by the query; the header does not assign a local or remote participant role. duration (as stored) is ThreadItem.duration without a unit conversion or an asserted unit. Call selection and the existing direction mapping are unchanged. These column names do not establish number ownership or duration units. Original parser contribution: @AlexisBrignoni.',
         'paths': ('*/mobile/Containers/Shared/AppGroup/*/threadingStore.sqlite*',),
         'output_types': 'standard',
@@ -51,7 +51,7 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-25',
         'last_update_date': '2026-07-25',
         'requirements': 'none',
-        'category': 'Google Voice',
+        'category': 'Messaging',
         'notes': '',
         'paths': ('*/mobile/Containers/Shared/AppGroup/*/threadingStore.sqlite*',),
         'output_types': 'standard',
@@ -65,11 +65,11 @@ __artifacts_v2__ = {
         'description': 'Phone numbers stored in the Participant table of the Google Voice '
                        'threading database, with a count and the latest timestamp of the thread '
                        'items that name that number as sender',
-        'author': '@AlexisBrignoni',
+        'author': '@AlexisBrignoni, Codex',
         'creation_date': '2026-07-25',
-        'last_update_date': '2026-07-31',
+        'last_update_date': '2026-10-08',
         'requirements': 'none',
-        'category': 'Google Voice',
+        'category': 'Messaging',
         'notes': '',
         'paths': ('*/mobile/Containers/Shared/AppGroup/*/threadingStore.sqlite*',),
         'output_types': 'standard',
@@ -286,7 +286,7 @@ def googleVoiceContacts(context):
         ))
 
     data_headers = (
-        ('Last Activity', 'datetime'), ('Phone Number', 'phonenumber'), 'Blocked',
-        'Thread Count', 'Item Count')
+        ('Latest Sender-Matched Item Timestamp', 'datetime'), ('Phone Number', 'phonenumber'), 'Blocked',
+        'Thread Count', 'Sender-Matched Item Count')
 
     return data_headers, data_list, source_path

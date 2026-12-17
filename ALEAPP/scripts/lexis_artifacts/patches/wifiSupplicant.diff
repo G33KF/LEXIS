@@ -1,0 +1,224 @@
+--- a/scripts/artifacts/wifiSupplicant.py
++++ b/scripts/lexis_artifacts/LEXIS_WifiSupplicant.py
+@@ -12,8 +12,16 @@
+                  "the relative path. An exact repeat of a path is read once. File Time records the file's "
+                  "modification time in whole UTC seconds or as a reading without a time zone. It does not date "
+                  "a change to an individual setting. Values keep their quotes. Invalid UTF-8 bytes appear as "
+-                 "backslash escapes. The Samsung Android 13 sample uses the userdata folder.",
+-        "paths": ('*/vendor/wifi/wpa/p2p_supplicant.conf',),
++                 "backslash escapes. The Samsung Android 13 sample uses the userdata folder. "
++                 "LEXIS also reads wpa_supplicant.conf beside it, and both files in /data/misc/wifi, where older "
++                 "Android versions kept them (AOSP wpa_supplicant_8; no image here holds that folder), and adds a "
++                 "row for every other global setting (Key and Value split at the first =, a line with no = kept "
++                 "whole in Value with Key empty) and one per blob-base64-<name>={...} block (Key the block name, "
++                 "with (unterminated) and a log line when no } follows; Value its lines joined as stored, not "
++                 "decoded). Network blocks are in Wi-Fi Supplicant - Networks. A byte-identical copy of a file "
++                 "is read once.",
++        "paths": ('*/vendor/wifi/wpa/p2p_supplicant.conf', '*/vendor/wifi/wpa/wpa_supplicant.conf',
++                  '*/misc/wifi/wpa_supplicant.conf', '*/misc/wifi/p2p_supplicant.conf'),
+         "output_types": ["html", "tsv", "lava"],
+         "artifact_icon": "wifi",
+         "sample_data": {
+@@ -24,9 +32,40 @@
+             "samsungs20_a13": "Android 13 | 1 row",
+         },
+     },
++    "lexisWifiSupplicantNetworks": {
++        "name": "Wi-Fi Supplicant - Networks",
++        "description": "Network blocks of wpa_supplicant.conf and p2p_supplicant.conf (saved networks, Wi-Fi "
++                       "Direct persistent groups): SSID, key management, stored key, priority, mode, disabled, BSSID",
++        "author": "@G33KF, Claude",
++        "creation_date": "2026-11-15",
++        "last_update_date": "2026-12-14",
++        "requirements": "none",
++        "category": "Network & Connectivity",
++        "notes": "LEXIS. One row per block of the files Wi-Fi Direct - Device Identity reads (network={...} and "
++                 "any other name={...} block such as cred, named in Block; a blob-base64- block is a row of Wi-Fi "
++                 "Direct - Device Identity instead). AOSP wpa_supplicant_8 at android-12.0.0_r1, "
++                 "wpa_supplicant/config_file.c and config.c: a block ends at a line }, a key and value split at "
++                 "the first =, a quoted psk is a passphrase, 64 hex digits the derived key. SSID (as stored) keeps "
++                 "the quotes or hex of the file; SSID (decoded) is the text between the quotes, or the hex bytes "
++                 "read as UTF-8 when they are valid UTF-8, empty otherwise; a P\"...\" value is not decoded. Mode "
++                 "and Disabled keep the number with the label of wpa_supplicant.conf (mode 0 infrastructure, 1 "
++                 "IBSS, 2 AP; disabled 0 usable, 1 disabled) and of config_file.c (disabled 2 sets "
++                 "p2p_persistent_group); another number is kept as stored. Every other key of the block is in "
++                 "Other Keys (as stored), a JSON object. A block not closed before the end of the file is "
++                 "reported with (unterminated) in Block and a log line. File Time (modified, UTC) is the time the "
++                 "input records for the file, only the last write of the file. On the public Android 12 image "
++                 "(Pixel 3) neither file held a block: 0 rows (synthetic test only).",
++        "paths": ('*/vendor/wifi/wpa/p2p_supplicant.conf', '*/vendor/wifi/wpa/wpa_supplicant.conf',
++                  '*/misc/wifi/wpa_supplicant.conf', '*/misc/wifi/p2p_supplicant.conf'),
++        "output_types": "standard",
++        "artifact_icon": "wifi",
++        "sample_data": {"public_android_12": "Android 12 | 0 rows"},
++    },
+ }
+ 
+ import datetime
++import io
++import json
+ import re
+ 
+ from scripts.artifacts.storagePathViews import unique_files
+@@ -71,16 +110,18 @@
+         return ''
+ 
+ 
+-_VENDOR_PATH = ('vendor', 'wifi', 'wpa', 'p2p_supplicant.conf')
++_NAMES = ('p2p_supplicant.conf', 'wpa_supplicant.conf')  # LEXIS: wpa_supplicant.conf too
++_FOLDERS = (('vendor', 'wifi', 'wpa'), ('misc', 'wifi'))  # LEXIS: /data/misc/wifi of older versions too
+ _DEVICE = re.compile(rb'(device_name|p2p_device_persistent_mac_addr)=("[^"]*"|[^#]*)(?:\s*#.*)?')
+ 
+ 
+ def _device_file(relative):
+     """Accept the data partition or its contents at the extraction root."""
+     parts = str(relative).replace('\\', '/').strip('/').casefold().split('/')
+-    if tuple(parts[-4:]) != _VENDOR_PATH:
++    folder = next((f for f in _FOLDERS if tuple(parts[-1 - len(f):-1]) == f), None)
++    if parts[-1] not in _NAMES or folder is None:
+         return False
+-    folders = parts[:-4]
++    folders = parts[:-1 - len(folder)]
+     if not folders:
+         return True
+     if folders[-1] not in ('data', 'userdata'):
+@@ -108,24 +149,128 @@
+             yield key.decode('ascii'), value.rstrip().decode('utf-8', 'backslashreplace'), number
+ 
+ 
++_BLOCK = re.compile(r'^(?P<name>[A-Za-z0-9_-]+)=\{$')
++_MODE = {'0': 'infrastructure', '1': 'IBSS', '2': 'AP'}
++_DISABLED = {'0': 'usable', '1': 'disabled', '2': 'P2P persistent group'}
++_MAIN = ('ssid', 'key_mgmt', 'psk', 'priority', 'mode', 'disabled', 'bssid')
++_BLOB = 'blob-base64-'
++
++
++def parse(text):
++    """LEXIS: (globals [(line, key, value)], blocks [(line, name, closed, {key: value})]). A blob-base64-<name>={...}
++    block is a global row: its lines joined as stored (config_file.c, wpa_config_read_blob), not split at '='."""
++    settings, blocks, block = [], [], None
++
++    def close(closed):
++        number, name, body = block
++        if isinstance(body, list):
++            settings.append((number, name if closed else f'{name} (unterminated)', ''.join(body)))
++        else:
++            blocks.append((number, name, closed, body))
++
++    for number, raw in enumerate(text.split('\n'), 1):  # the line numbers of _device_settings
++        line = raw.strip()
++        if not line or line.startswith('#'):
++            continue
++        if block is not None:
++            if line == '}':
++                close(True)
++                block = None
++            elif isinstance(block[2], list):
++                block[2].append(line)
++            else:
++                key, sep, value = line.partition('=')
++                block[2][key.strip()] = value.strip() if sep else ''
++            continue
++        match = _BLOCK.match(line)
++        if match:
++            name = match.group('name')
++            block = (number, name, [] if name.startswith(_BLOB) else {})
++            continue
++        key, sep, value = line.partition('=')
++        settings.append((number, key if sep else '', value if sep else line))
++    if block is not None:
++        close(False)
++    return settings, blocks
++
++
++def decode_ssid(value):
++    if len(value) >= 2 and value[0] == value[-1] == '"':
++        return value[1:-1]
++    if value and len(value) % 2 == 0 and re.fullmatch(r'[0-9A-Fa-f]+', value):
++        try:
++            return bytes.fromhex(value).decode('utf-8')
++        except UnicodeDecodeError:
++            return ''
++    return ''
++
++
++def _named(value, names):
++    return f'{value} ({names[value]})' if value in names else value
++
++
++def _supplicant_files(context, label):
++    """LEXIS: (path, relative path, bytes) of each supplicant file, a byte-identical copy read once."""
++    seen = set()
++    for file_found in unique_files(context):
++        path = str(file_found)
++        relative = context.get_relative_path(path)
++        if not _device_file(relative):
++            continue
++        try:
++            with open(path, 'rb') as handle:
++                data = handle.read()
++        except OSError as ex:
++            logfunc(f'{label}: {relative} not read: {type(ex).__name__}')
++            continue
++        key = (str(relative).replace('\\', '/').rsplit('/', 1)[-1], data)
++        if key not in seen:
++            seen.add(key)
++            yield path, relative, data
++
++
+ @artifact_processor
+ def wifiSupplicantConfig(context):
+     data_headers = (('File Time (modified, UTC)', 'datetime'), 'File Time (modified, no zone, as recorded)',
+                     'Configuration File', 'Key', 'Value', 'Line')
+     data_list, sources = [], []
+-    for file_found in unique_files(context):
+-        path = str(file_found)
+-        relative = context.get_relative_path(path)
+-        if not _device_file(relative):
+-            continue
+-        try:
+-            with open(path, 'rb') as handle:
+-                rows = list(_device_settings(handle))
+-        except OSError as ex:
+-            logfunc(f'Wi-Fi Direct - Device Identity: {relative} not read: {type(ex).__name__}')
+-            continue
++    for path, relative, data in _supplicant_files(context, 'Wi-Fi Direct - Device Identity'):
++        rows = list(_device_settings(io.BytesIO(data)))
++        # LEXIS: every other global setting and blob block, in line order with the public rows
++        public = {number for _key, _value, number in rows}
++        settings = parse(data.decode('utf-8', 'backslashreplace'))[0]
++        for number, key, _value in settings:
++            if key.endswith(' (unterminated)'):
++                logfunc(f'Wi-Fi Direct - Device Identity: {relative}: blob at line {number} not closed before '
++                        'the end of the file')
++        rows = sorted(rows + [(key, value, number) for number, key, value in settings if number not in public],
++                      key=lambda row: row[2])
+         sources.append(path)
+         recorded, reading = _file_times(context.get_seeker(), path)
+         for key, value, number in rows:
+             data_list.append((_sec_to_utc(recorded), reading, relative, key, value, number))
+     return data_headers, data_list, '\n'.join(sources)
++
++
++@artifact_processor
++def lexisWifiSupplicantNetworks(context):  # pylint: disable=invalid-name
++    label = 'Wi-Fi Supplicant - Networks'
++    rows, sources = [], []
++    for path, relative, data in _supplicant_files(context, label):
++        sources.append(path)
++        when = _sec_to_utc(_file_times(context.get_seeker(), path)[0])
++        blocks = parse(data.decode('utf-8', 'backslashreplace'))[1]
++        logfunc(f'{label}: {relative}: {len(blocks)} blocks')
++        for number, name, closed, keys in blocks:
++            if not closed:
++                logfunc(f'{label}: {relative}: block {name} at line {number} not closed before the end of the file')
++            ssid = keys.get('ssid', '')
++            extra = {k: v for k, v in keys.items() if k not in _MAIN}
++            rows.append((when, relative, name if closed else f'{name} (unterminated)', ssid, decode_ssid(ssid),
++                         keys.get('key_mgmt', ''), keys.get('psk', ''), keys.get('priority', ''),
++                         _named(keys.get('mode', ''), _MODE), _named(keys.get('disabled', ''), _DISABLED),
++                         keys.get('bssid', ''), json.dumps(extra, ensure_ascii=False) if extra else '', number))
++    headers = (('File Time (modified, UTC)', 'datetime'), 'File', 'Block', 'SSID (as stored)', 'SSID (decoded)',
++               'Key Management', 'Key (as stored)', 'Priority', 'Mode', 'Disabled', 'BSSID',
++               'Other Keys (as stored)', 'Line')
++    return headers, rows, '\n'.join(sources)

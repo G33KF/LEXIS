@@ -44,6 +44,21 @@ def wants_window(args, platform=sys.platform, environ=None):
     return not args and can_open_a_window(platform, environ)
 
 
+def give_output_somewhere_to_go():
+    """Point stdout and stderr at the null device when Windows gave the program none.
+
+    Opened from Explorer, the build has no console (windows_manifest() in
+    packaging/build.py), and Python then sets both to None. scripts/ilapfuncs.py takes
+    sys.stdout.write as it is imported, so the window would not open. stdin stays None:
+    the null device calls itself a terminal on Windows, and the code that asks for a
+    password in the terminal already checks for None.
+    """
+    for name in ('stdout', 'stderr'):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, 'w', encoding='utf-8',  # pylint: disable=consider-using-with
+                                    errors='backslashreplace'))
+
+
 def utf8_streams(streams=None):
     """Writes the output as UTF-8, whatever the console's code page.
 
@@ -51,13 +66,16 @@ def utf8_streams(streams=None):
     reading the log) Python writes in the locale's code page, cp1252 on most Windows
     machines, and a single path or name outside it raised UnicodeEncodeError in the log
     and ended the run. Anything still not encodable is written escaped, never fatal.
+    It ignores PYTHONUNBUFFERED too, so each line is passed on as it is written: a tool
+    reading the log through a pipe otherwise got nothing until 8 KB had piled up.
     """
     for stream in (sys.stdout, sys.stderr) if streams is None else streams:
         if stream is not None and hasattr(stream, 'reconfigure'):
-            stream.reconfigure(encoding='utf-8', errors='backslashreplace')
+            stream.reconfigure(encoding='utf-8', errors='backslashreplace', line_buffering=True)
 
 
 def main():
+    give_output_somewhere_to_go()
     utf8_streams()
     sys.argv[1:] = user_arguments(sys.argv[1:])
     if wants_window(sys.argv[1:]):
@@ -70,8 +88,8 @@ def main():
 
 
 if __name__ == '__main__':
-    # Nothing in ALEAPP starts a process through multiprocessing today. If something
-    # does, a frozen child re-runs this executable, and without this it would open a
-    # second window or parse the parent's arguments again.
+    # The Android Memory artifacts scan a RAM dump in several processes. In a build each
+    # child re-runs this executable, and without this it would open a second window or
+    # parse the parent's arguments again.
     multiprocessing.freeze_support()
     sys.exit(main())

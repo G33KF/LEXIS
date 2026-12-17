@@ -1,0 +1,316 @@
+--- a/scripts/artifacts/instagram.py
++++ b/scripts/lexis_artifacts/instagram.py
+@@ -1,3 +1,6 @@
++# LEXIS copy of scripts/artifacts/instagram.py (ALEAPP upstream 15c887f5) with the LEXIS changes to Direct Messages.
++# Not a plugin: LEXIS_Carved loads it (lexis_common.load_base) and publishes instagramDirectMessages,
++# instagramDirectCalls and instagramDirectThreads with carving; the other Instagram artifacts run from the public module.
+ __artifacts_v2__ = {
+     "instagramDirectMessages": {
+         "name": "Instagram - Direct Messages",
+@@ -36,7 +39,29 @@
+                  "(com.instagram.threadsapp) holds the same messages, threads and session tables and is read the same "
+                  "way; App names the package each row comes from. On pixel3_a11 and pixel3_a12 the Threads "
+                  "store held all the Instagram message IDs and thread IDs. On pixel3_a12 it held ten additional "
+-                 "message IDs. A message held by both stores is reported once per app.",
++                 "message IDs. A message held by both stores is reported once per app."
++                 "\nLEXIS: Message is the table's text column; where it is empty, the JSON text field (on the "
++                 "tested images every xma_reel_share row, the story replies, held its text only there), else the "
++                 "JSON action_log.description. Context (as stored) is the JSON auxiliary_text, the line the app "
++                 "shows above a story reply or a share, in the device language. Shared Title, Shared Text, Shared "
++                 "Link and Shared Preview URL are the hscroll_share entries of the JSON (header_title_text and "
++                 "title_text; subtitle_text and caption_body_text; target_url; preview_url), one line per entry. "
++                 "For a voice_media row, Media URL is the first audio_src found under the JSON voice_media: no "
++                 "voice message was in the tested images, so that path is code-present but unexercised (tier 3). "
++                 "URLs are reported as text and are not fetched. Chat Type is the thread's thread_info is_group "
++                 "as stored: Group when true, Private when false, blank when absent (on the tested images every "
++                 "thread stored false)."
++                 "\nLEXIS: Account ID is the messages table's user_id, the account that owns the row in "
++                 "direct.db, one database for every account signed in; it splits the chats per account in LEXIS. "
++                 "On the one real image tested, messages.user_id equalled the session user_id on all 21 rows (one "
++                 "account, tier 1); two accounts in one direct.db are tested on synthetic data only (tier 3). "
++                 "Where the session table gives no single account, Direction compares the sender with the row's "
++                 "Account ID. A database without the column leaves Account ID empty."
++                 "\nLEXIS: Reactions are the JSON reactions entries, one line each: kind, emoji, reacting user id and "
++                 "time (microseconds); on the public Android 12 image 1 Threads row of 38 held one (tier 1 on that row "
++                 "only). Client Item ID and Recipient IDs are the messages table's client_item_id and recipient_ids "
++                 "columns as stored, blank where the table lacks them. These columns replace LEXIS's earlier Threads "
++                 "from Instagram - Direct Messages, whose rows this artifact now holds.",
+         "paths": ('*/com.instagram.android/databases/direct.db*',
+                   '*/com.instagram.threadsapp/databases/direct.db*',
+                   '*/com.instagram.android/shared_prefs/com.instagram.android_preferences.xml',
+@@ -66,6 +91,7 @@
+                 "directionSentValue": "Outgoing",
+                 "timeColumn": "Timestamp",
+                 "senderColumn": "Sender Username",
++                "extraColumns": ["Context (as stored)", "Shared Title", "Shared Text", "Shared Link"],
+             }
+         },
+     },
+@@ -88,7 +114,9 @@
+                  "the app recorded both. The direct.db of Threads from Instagram (com.instagram.threadsapp) holds the "
+                  "same messages, threads and session tables and is read the same way; App names the package each row "
+                  "comes from. Sender Username uses the thread participants first, then the account preferences "
+-                 "of the same app and Android profile.",
++                 "of the same app and Android profile."
++                 "\nLEXIS: Account ID is the messages table's user_id, the account that owns the row in direct.db, "
++                 "blank where the table lacks the column.",
+         "paths": ('*/com.instagram.android/databases/direct.db*',
+                   '*/com.instagram.threadsapp/databases/direct.db*',
+                   '*/com.instagram.android/shared_prefs/com.instagram.android_preferences.xml',
+@@ -128,7 +156,16 @@
+                  "the table's own column, stored as epoch microseconds. Thread Title is the "
+                  "stored title, reported as stored. The direct.db of Threads from Instagram (com.instagram.threadsapp)"
+                  " holds the same messages, threads and session tables and is read the same way; App names the package"
+-                 " each row comes from.",
++                 " each row comes from."
++                 "\nLEXIS: Is Group (as stored) is thread_info is_group as stored (False on 3 of 3 Threads rows of the "
++                 "public Android 12 image, so a group thread is not exercised). Last Seen is thread_info last_seen_at, "
++                 "one line per user: who (username from the participants, else the id), the item id seen and "
++                 "date_created_ms, which despite its name held 16 digits and equalled last_activity_time for the "
++                 "account on the sampled thread, so it is read as microseconds. Messages In Store counts the messages "
++                 "rows of the thread and account in this file (a count made here, not a total kept by the app). "
++                 "Recipient IDs is the recipient_ids column and Account ID the user_id column of threads, as stored, "
++                 "blank where the table lacks them. These columns replace LEXIS's earlier Threads from Instagram - "
++                 "Direct Threads, whose rows this artifact now holds.",
+         "paths": ('*/com.instagram.android/databases/direct.db*',
+                   '*/com.instagram.threadsapp/databases/direct.db*',),
+         "output_types": "standard",
+@@ -470,6 +507,82 @@
+     return url, _s_to_utc(media.get('taken_at')), owner_name
+ 
+ 
++# LEXIS: the hscroll_share keys of Shared Title, Shared Text, Shared Link and Shared Preview URL
++SHARED = (('header_title_text', 'title_text'), ('subtitle_text', 'caption_body_text'), ('target_url',), ('preview_url',))
++
++
++def _first(value, key):
++    """The first non-empty string under key anywhere in value, depth first."""
++    if isinstance(value, dict):
++        if isinstance(value.get(key), str) and value[key]:
++            return value[key]
++        value = list(value.values())
++    if isinstance(value, list):
++        for item in value:
++            found = _first(item, key)
++            if found:
++                return found
++    return ''
++
++
++def present(source_path, table, wanted):
++    """LEXIS: wanted as a SELECT list, NULL for each column the table lacks (an older store)."""
++    have = {c[1] for c in _rows(source_path, f'PRAGMA table_info({table})')}
++    return ', '.join(c if c in have else 'NULL' for c in wanted)
++
++
++def _text(value):
++    return '' if value is None else str(value)
++
++
++def reactions(message):
++    """LEXIS: one line per stored reaction of a JSON message: kind, emoji, reacting user id, time (microseconds)."""
++    found = message.get('reactions')
++    lines = []
++    for kind, items in (found.items() if isinstance(found, dict) else ()):
++        for item in items if isinstance(items, list) else ():
++            if isinstance(item, dict):
++                when = _us_to_utc(item.get('timestamp'))
++                emoji = _text(item.get('emoji'))
++                lines.append(f"{kind}{' ' + emoji if emoji else ''} by {_text(item.get('sender_id'))}"
++                             f"{' at ' + when.isoformat() if when else ''}")
++    return '\n'.join(lines)
++
++
++def last_seen(info):
++    """LEXIS: one line per user of thread_info last_seen_at: who, the item id seen, date_created_ms read as
++    microseconds."""
++    names = {_participant_id(user): user.get('username') or '' for user in _participants(info)}
++    seen = info.get('last_seen_at')
++    lines = []
++    for pk, state in sorted(seen.items() if isinstance(seen, dict) else ()):
++        state = state if isinstance(state, dict) else {}
++        when = _us_to_utc(state.get('date_created_ms'))
++        lines.append(f"{names.get(pk) or pk}: item {_text(state.get('item_id'))}"
++                     f"{' at ' + when.isoformat() if when else ''}")
++    return '\n'.join(lines)
++
++
++def chat_types(source_path):
++    """LEXIS: per thread_id, Group or Private from thread_info is_group, '' when it is not a boolean."""
++    types = {}
++    for thread_id, info_raw in _rows(source_path, 'SELECT thread_id, thread_info FROM threads'):
++        flag = _loads(info_raw).get('is_group')
++        types[str(thread_id)] = {True: 'Group', False: 'Private'}.get(flag, '') if isinstance(flag, bool) else ''
++    return types
++
++
++def extras(message):
++    """LEXIS: (message text from the JSON, context, shared title, text, link, preview, voice URL) of one JSON message."""
++    log = message.get('action_log')
++    text = message.get('text') or (log.get('description') if isinstance(log, dict) else '') or ''
++    shares = [s for s in message.get('hscroll_share') or [] if isinstance(s, dict)]
++    shared = ['\n'.join(' / '.join(s[k] for k in keys if isinstance(s.get(k), str) and s[k]) for s in shares).strip()
++              for keys in SHARED]
++    return (text if isinstance(text, str) else '', message.get('auxiliary_text') or '', *shared,
++            _first(message.get('voice_media'), 'audio_src'))
++
++
+ @artifact_processor
+ def instagramDirectMessages(context):
+     data_list = []
+@@ -481,37 +594,51 @@
+         container = _container(context, source_path)
+         own_id = _session_user_id(source_path)
+         titles, users = _thread_maps(source_path)
+-        rows = _rows(source_path, '''
+-            SELECT timestamp, thread_id, message_type, text, message
++        types = chat_types(source_path)
++        lexis = present(source_path, 'messages', ('user_id', 'client_item_id', 'recipient_ids'))
++        rows = _rows(source_path, f'''
++            SELECT timestamp, thread_id, message_type, text, message, {lexis}
+             FROM messages WHERE message_type != 'video_call_event'
+             ORDER BY timestamp
+         ''')
+         if rows:
+             sources.append(source_path)
+-        for timestamp, thread_id, message_type, text, message_raw in rows:
++        for timestamp, thread_id, message_type, text, message_raw, account, client_id, recipients in rows:
+             message = _loads(message_raw)
+             sender_id = str(message.get('user_id') or '')
++            account = '' if account is None else str(account)
+             direction = ''
+-            if own_id and sender_id:
+-                direction = 'Outgoing' if sender_id == own_id else 'Incoming'
++            if (own_id or account) and sender_id:
++                direction = 'Outgoing' if sender_id == (own_id or account) else 'Incoming'
+             thread_id = str(thread_id)
+             media_url, media_taken_at, media_owner = _media_fields(message)
++            json_text, context_text, title, shared_text, link, preview, voice = extras(message)
+             data_list.append((
+                 _us_to_utc(timestamp),
+                 media_taken_at,
+                 direction,
+                 _sender_name(users.get(thread_id, {}), account_usernames, container, sender_id, sources),
+                 titles.get(thread_id, ''),
+-                text or '',
++                text or json_text,
+                 app,
+                 message_type,
+                 message.get('content_type', ''),
+-                media_url,
++                media_url or voice,
+                 media_owner,
+                 sender_id,
+                 thread_id,
+                 str(message.get('item_id') or ''),
+                 f'{app}/{thread_id}',
++                types.get(thread_id, ''),
++                context_text,
++                title,
++                shared_text,
++                link,
++                preview,
++                account,
++                reactions(message),
++                _text(client_id),
++                _text(recipients),
+             ))
+ 
+     data_headers = (
+@@ -530,6 +657,16 @@
+         'Thread ID',
+         'Item ID',
+         'Conversation Key',
++        'Chat Type',
++        'Context (as stored)',
++        'Shared Title',
++        'Shared Text',
++        'Shared Link',
++        'Shared Preview URL',
++        'Account ID',
++        'Reactions',
++        'Client Item ID',
++        'Recipient IDs',
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 
+@@ -545,14 +682,15 @@
+         container = _container(context, source_path)
+         own_id = _session_user_id(source_path)
+         titles, users = _thread_maps(source_path)
+-        rows = _rows(source_path, '''
+-            SELECT timestamp, thread_id, message
++        owner = present(source_path, 'messages', ('user_id',))
++        rows = _rows(source_path, f'''
++            SELECT timestamp, thread_id, message, {owner}
+             FROM messages WHERE message_type = 'video_call_event'
+             ORDER BY timestamp
+         ''')
+         if rows:
+             sources.append(source_path)
+-        for timestamp, thread_id, message_raw in rows:
++        for timestamp, thread_id, message_raw, account in rows:
+             message = _loads(message_raw)
+             event = message.get('video_call_event')
+             event = event if isinstance(event, dict) else {}
+@@ -573,6 +711,7 @@
+                 event.get('vc_id', ''),
+                 sender_id,
+                 thread_id,
++                _text(account),
+             ))
+ 
+     data_headers = (
+@@ -587,6 +726,7 @@
+         'Call ID',
+         'Sender ID',
+         'Thread ID',
++        'Account ID',
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 
+@@ -598,13 +738,17 @@
+ 
+     for source_path in _direct_dbs(context):
+         app = _app(context, source_path)
+-        rows = _rows(source_path, '''
+-            SELECT last_activity_time, thread_id, thread_info FROM threads
++        lexis = present(source_path, 'threads', ('recipient_ids', 'user_id'))
++        rows = _rows(source_path, f'''
++            SELECT last_activity_time, thread_id, thread_info, {lexis} FROM threads
+             ORDER BY last_activity_time
+         ''')
++        counts = {(str(thread), _text(owner)): count for thread, owner, count in _rows(
++            source_path, f"SELECT thread_id, {present(source_path, 'messages', ('user_id',))}, count(*) "
++                         "FROM messages GROUP BY 1, 2")}
+         if rows:
+             sources.append(source_path)
+-        for last_activity, thread_id, info_raw in rows:
++        for last_activity, thread_id, info_raw, recipients, account in rows:
+             info = _loads(info_raw)
+             participants = []
+             inviter = info.get('inviter')
+@@ -632,6 +776,11 @@
+                 inviter.get('username', ''),
+                 str(thread_id),
+                 str(info.get('thread_v2_id') or ''),
++                _text(info.get('is_group')),
++                last_seen(info),
++                counts.get((str(thread_id), _text(account)), 0),
++                _text(recipients),
++                _text(account),
+             ))
+ 
+     data_headers = (
+@@ -642,6 +791,11 @@
+         'Inviter Username',
+         'Thread ID',
+         'Thread V2 ID',
++        'Is Group (as stored)',
++        'Last Seen',
++        'Messages In Store',
++        'Recipient IDs',
++        'Account ID',
+     )
+     return data_headers, data_list, '\n'.join(sources)
+ 

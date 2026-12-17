@@ -1,0 +1,42 @@
+--- a/scripts/artifacts/globalPreferences.py
++++ b/scripts/lexis_artifacts/LEXIS_GlobalPreferences.py
+@@ -1,8 +1,10 @@
++# LEXIS copy of scripts/artifacts/globalPreferences.py (ILEAPP upstream c3124adc) with the LEXIS changes. It declares the
++# same artifact key, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "globalPreferences": {
+         "name": "Global Preferences",
+         "description": "Top-level keys of the mobile user's .GlobalPreferences.plist, with each value's plist type and value",
+-        "author": "@G33KF, Claude",
++        "author": "@G33KF, Claude, @Gear-I",
+         "creation_date": "2026-11-27",
+         "last_update_date": "2026-12-11",
+         "requirements": "none",
+@@ -17,7 +19,8 @@
+                  "no Apple source consulted here documents it, and a missing key is not evidence that "
+                  "Lockdown Mode was off. LDMGlobalEnabled was not present on the tested image, so its "
+                  "handling was not exercised. The Managed Preferences copy is not read. A file that cannot be read as a plist, is empty or is not a dictionary gives no row and is logged. Run on a public iOS 17.3 full "
+-                 "file system image (13 keys).",
++                 "file system image (13 keys). LEXIS: Source File is the plist each row was read from, so the "
++                 "rows of more than one copy stay apart.",
+         "paths": ('*/mobile/Library/Preferences/.GlobalPreferences.plist',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | .GlobalPreferences.plist | 13 rows"
+@@ -70,7 +73,7 @@
+ 
+ @artifact_processor
+ def globalPreferences(context):
+-    data_headers = ('Key', 'Type', 'Value')
++    data_headers = ('Key', 'Type', 'Value', 'Source File')  # LEXIS: Source File
+     data_list, sources = [], []
+     for file_found in context.get_files_found():
+         file_found = str(file_found)
+@@ -79,6 +82,7 @@
+             logfunc(f'Global Preferences: {context.get_relative_path(file_found)} not read: '
+                     'empty or not a dictionary')
+             continue
+-        data_list.extend((key, _type(plist[key]), _text(plist[key])) for key in sorted(plist))
++        source = context.get_relative_path(file_found)
++        data_list.extend((key, _type(plist[key]), _text(plist[key]), source) for key in sorted(plist))
+         sources.append(file_found)
+     return data_headers, data_list, '\n'.join(sources)

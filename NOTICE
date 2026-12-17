@@ -1,9 +1,53 @@
 LEXIS - LEAPP Reader
-Copyright (c) 2026 gk-forensics, MIT licence (see LICENSE).
+Copyright (c) 2026 gk-forensics. LEXIS Licence (see LICENSE): free to use
+as provided, for any analysis, professional work included, and to
+redistribute unchanged, free of charge; using its code to build other software, or taking
+its functions and code into other products or reselling them, needs the
+written permission of gk-forensics (info@gk-forensics.com). The LEXIS
+modules (every file in ALEAPP/scripts/lexis_artifacts and
+ILEAPP/scripts/lexis_artifacts, extensions in patches/ included, except the
+unchanged copies of public modules in base/, and every file whose first
+line, or second after a "#!" line, is the notice "# LEXIS module (c)
+gk-forensics") are under the same licence, also where they extend, load or
+reproduce parts of an ALEAPP or iLEAPP module, and so are the LEXIS changes
+to ALEAPP and iLEAPP files (lexis_patches).
 
-The ALEAPP/ and ILEAPP/ folders are vendored copies of ALEAPP and iLEAPP by
-Alexis Brignoni and contributors, under their own MIT licences (see the
-LICENSE file in each folder), with the additions described in README.md.
+The ALEAPP/ and ILEAPP/ folders, except the LEXIS code and modules above,
+are vendored copies of ALEAPP and iLEAPP by Alexis Brignoni and
+contributors, under the licence decided in their official repositories
+(today MIT; see the LICENSE file in each folder) or the licences in their
+LICENSES/ folders; the parts of their files that LEXIS modules reproduce
+keep that licence and its notice. The code proposed to those projects
+(ALEAPP_Proposals, ILEAPP_Proposals) is offered to them under their MIT
+licences.
+
+Portions of LEXIS were contributed by Alessio Ferrara (github.com/Medvjed80/LEXIS)
+under the MIT licence: the support for advanced logical iOS zips
+(src/AleappReader.Core/UfedLogical.cs), the analysis state export and import
+(src/AleappReader.Core/AnalysisState.cs,
+src/AleappReader.App/ViewModels/MainViewModel.AnalysisState.cs,
+src/AleappReader.App/Views/AnalysisStateWindow.cs) and the other parts marked
+in the code "From Alessio Ferrara's fork". Their copyright stays with him:
+
+Copyright (c) 2026 Alessio Ferrara
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 The SILK audio decoder (silk.dll, used to play WeChat voice messages) is built
 from the SILK SDK sources as published in github.com/kn007/silk-v3-decoder at
@@ -92,6 +136,11 @@ redistributable code, so Tesseract runs where that runtime is not installed.
   which is in the public domain (https://sqlite.org/copyright.html).
 - PdfPig 0.1.16 (https://github.com/UglyToad/PdfPig), Apache License 2.0.
 - MetadataExtractor 2.8.1, Copyright Drew Noakes and contributors, Apache License 2.0.
+- Itinero 1.5.1 and Itinero.IO.Osm 1.5.1 (https://github.com/itinero/routing), Copyright Ben Abelshausen,
+  Apache License 2.0; Itinero.dll carries the MoonSharp Lua interpreter (MIT) for its vehicle profiles.
+- OsmSharp 6.2.0 (https://github.com/OsmSharp/core) and Reminiscence 1.3.0 (https://github.com/itinero/reminiscence),
+  Copyright Ben Abelshausen, MIT.
+- protobuf-net 2.3.7, Copyright Marc Gravell, Apache License 2.0.
 - XmpCore 6.1.10.1, the .NET port of the Adobe XMP Toolkit, Copyright Adobe Systems
   Incorporated and Drew Noakes, BSD 3-clause licence.
 - CommunityToolkit.Mvvm 8.4.2, Copyright (c) .NET Foundation and Contributors, MIT.
@@ -101,4 +150,299 @@ redistributable code, so Tesseract runs where that runtime is not installed.
 ALEAPP and iLEAPP run inside LEXIS on an embedded CPython runtime (Python Software
 Foundation License) packaged with PyInstaller (GPL-2.0 with the bootloader exception,
 which allows its use in programs under any licence); the Python packages each LEAPP
-installs keep their own licences.
+installs keep their own licences. Among them inflate64 1.0.4 (https://pypi.org/project/inflate64/,
+source at https://github.com/miurahr/inflate64), which ALEAPP and iLEAPP use to read Deflate64
+zip members, is by Hiroshi Miura and is licensed under the GNU Lesser General
+Public License version 2.1 or later; its licence text travels with it in the bundled licences. It
+is used unchanged, and can be replaced by rebuilding LEXIS from its sources with another version.
+
+Map libraries (src/AleappReader.App/Map, embedded in the exe; see SOURCES.txt there)
+
+Leaflet 1.9.4 (https://leafletjs.com), BSD 2-Clause License:
+
+BSD 2-Clause License
+
+Copyright (c) 2010-2023, Volodymyr Agafonkin
+Copyright (c) 2010-2011, CloudMade
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Leaflet.markercluster 1.5.3 (https://github.com/Leaflet/Leaflet.markercluster), MIT License:
+
+Copyright 2012 David Leaver
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+protomaps-leaflet 5.1.0 (https://github.com/protomaps/protomaps-leaflet), BSD 3-Clause License:
+
+Copyright 2021-2024 Protomaps LLC
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+protomaps-leaflet.js bundles the packages below (as its source map lists them). Their licence texts are
+taken from the newest version within the range protomaps-leaflet 5.1.0 declares for each.
+
+@mapbox/point-geometry 1.1.0, ISC License:
+
+Copyright (c) 2024, Mapbox
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+@mapbox/vector-tile 2.0.5, BSD 3-Clause License:
+
+Copyright (c) 2024, Mapbox
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimer in the documentation
+      and/or other materials provided with the distribution.
+    * Neither the name of Mapbox nor the names of its contributors
+      may be used to endorse or promote products derived from this software
+      without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+@protomaps/basemaps 5.7.2 (https://github.com/protomaps/basemaps), The Protomaps Authors: its package.json
+declares BSD-3-Clause and the package ships no LICENSE file; its terms are those of the BSD 3-Clause
+License, as in the protomaps-leaflet text above with the copyright holder "The Protomaps Authors".
+
+color2k 2.0.4, MIT License:
+
+MIT License
+
+Copyright (c) 2020 Rico Kahler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+pbf 4.0.2, BSD 3-Clause License:
+
+Copyright (c) 2024, Mapbox
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of pbf nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+pmtiles 3.2.1 (https://github.com/protomaps/PMTiles), Brandon Liu: its package.json declares BSD-3-Clause
+and the package ships no LICENSE file; its terms are those of the BSD 3-Clause License, as in the
+protomaps-leaflet text above with the copyright holder "Brandon Liu".
+
+potpack 1.0.2, ISC License:
+
+ISC License
+
+Copyright (c) 2018, Mapbox
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+rbush 3.0.1, MIT License:
+
+MIT License
+
+Copyright (c) 2016 Vladimir Agafonkin
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+quickselect 2.0.0 (through rbush), ISC License:
+
+ISC License
+
+Copyright (c) 2018, Vladimir Agafonkin
+
+Permission to use, copy, modify, and/or distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright notice
+and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+THIS SOFTWARE.
+
+Country boxes for offline map downloads: Natural Earth (naturalearthdata.com), admin-0 countries 1:50m, public domain.
+Offline maps are not part of LEXIS: they are downloaded by the examiner from the Protomaps builds of OpenStreetMap
+data ((c) OpenStreetMap contributors, ODbL; land cover from ESA WorldCover, CC-BY), with go-pmtiles (BSD-3),
+or added from a file the examiner has. The map shows their attribution.
+
+Addresses and places of interest. LEXIS shows the source of every address it gives, and its reports list these
+attributions when they carry one.
+Postcodes (CAP) of Italian comuni: GeoNames postal codes for IT (download.geonames.org/export/zip/IT.zip, 2026-11-02),
+(c) GeoNames (geonames.org), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); converted by tools/maps/cap.py
+and embedded in LEXIS as cap_it.json.
+House numbers and places are not part of LEXIS: the examiner downloads them, when offered, from the Overture Maps
+Foundation releases (tiles.overturemaps.org; (c) Overture Maps Foundation, https://docs.overturemaps.org/attribution/),
+with go-pmtiles (BSD-3). Each source keeps its own licence:
+- places: Meta, Microsoft, BrightQuery, Uberall and the other sources Overture lists under CDLA-Permissive-2.0;
+  Foursquare Open Source Places, Apache-2.0, Copyright 2024 Foursquare Labs, Inc. All rights reserved (transformed to
+  the Overture schema); AllThePlaces, CC0 1.0;
+- addresses in Italy: Archivio Nazionale dei Numeri Civici delle Strade Urbane (ANNCSU, https://www.anncsu.gov.it/),
+  Istat e Agenzia delle Entrate, CC BY 4.0, distributed by OpenAddresses; elsewhere, the datasets each address names.
+Online addresses, only after the examiner consents each time: Nominatim (nominatim.openstreetmap.org, OpenStreetMap
+Foundation), data (c) OpenStreetMap contributors, ODbL 1.0 (https://opendatacommons.org/licenses/odbl/).
+Estimated routes on the map are computed on this computer by Itinero on OpenStreetMap road data (.osm.pbf): the
+Geofabrik extract downloaded with an offline map (download.geofabrik.de, kept as published and checked against its MD5),
+or a file the examiner chooses; LEXIS does not include it. Data (c) OpenStreetMap contributors, ODbL 1.0.
+Online estimated routes, only after the examiner consents each time and only when no road data on the computer holds the
+journey: OSRM (Open Source Routing Machine, BSD-2-Clause) run by FOSSGIS e.V. at routing.openstreetmap.de; data
+(c) OpenStreetMap contributors, ODbL 1.0.
+
+cytoscape 3.30.4 (https://js.cytoscape.org, src/AleappReader.App/Map, embedded in the exe), MIT License:
+
+Copyright (c) 2016-2024, The Cytoscape Consortium.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The BIP-39 English wordlist (src/AleappReader.Core/Resources/bip39-english.txt, used to recognise seed
+phrases) is the list published with BIP-39 in github.com/bitcoin/bips (bip-0039/english.txt).

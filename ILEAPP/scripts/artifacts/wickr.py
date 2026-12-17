@@ -7,9 +7,9 @@ __artifacts_v2__ = {
                        "timestamps, the stored type values and any attached file",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-08-07",
-        "last_update_date": "2026-08-07",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": "Read from ZWICKR_MESSAGE in wickrLocal.sqlite, the Core Data store in the Wickr "
                  "app group container. ZBODY is stored as an encrypted blob and is not decoded, "
                  "so this artifact reports message metadata only and no message content is "
@@ -28,7 +28,8 @@ __artifacts_v2__ = {
                  "app's logs carry two further type values, 4006 and 9000, which do not appear in "
                  "this table at all; see the Wickr - App Log Message Events artifact.\n"
                  "Timestamps are read as Cocoa Core Data epoch. Flag columns show Yes for a "
-                 "non-zero stored value and No otherwise, including where the value is null. Read "
+                 "non-zero stored value, No for a stored zero and are blank where the value is "
+                 "null. Read "
                  "Timestamp, Delivery Timestamp and Read Receipt Status are blank where the app "
                  "version has no such column. Where a conversation has no stored group id or a "
                  "sender has no stored hash, the cell shows Convo or User followed by the record "
@@ -54,9 +55,9 @@ __artifacts_v2__ = {
                        "linked to the secure room record",
         "author": '@AlexisBrignoni, Codex',
         "creation_date": "2026-08-07",
-        "last_update_date": '2026-10-07',
+        "last_update_date": '2026-10-09',
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": 'Read from ZSECEX_CONVO in wickrLocal.sqlite. The Kind column is the Core Data entity '
                  'name looked up from the Z_PRIMARYKEY table in the same file, which maps each Z_ENT '
                  'number to an entity name such as Secex_Convo or Secex_Secure_Room. Entity numbers depend'
@@ -75,8 +76,8 @@ __artifacts_v2__ = {
                  'current query, including repeated join occurrences. The relationship names were not read'
                  ' from the model and no source establishes an administrator role for these linked rows. '
                  'Last Timestamp, Last Sync Timestamp and Message Sync Timestamp are read as Unix seconds.'
-                 ' Flag columns show Yes for a non-zero value and No otherwise, including where the value '
-                 'is null or the column does not exist in that app version. Conversation names and '
+                 ' Flag columns show Yes for a non-zero value, No for a stored zero and are blank where '
+                 'the value is null or the column does not exist in that app version. Conversation names and '
                  'descriptions are stored as encrypted blobs and are not decoded. Original contribution '
                  'credited to Claude.',
         "paths": ('*/wickrLocal.sqlite*',),
@@ -95,16 +96,16 @@ __artifacts_v2__ = {
                        "last activity timestamp",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-08-07",
-        "last_update_date": "2026-08-07",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": "Read from ZSECEX_USER in wickrLocal.sqlite. ZUSERNAME, ZUSERALIAS, ZUSERID and "
                  "ZUSERIMAGE are stored as encrypted blobs and are not decoded; the ZUSERIDHASH "
                  "and ZUSERALIASHASH columns are stored in the clear and are reported as stored. "
                  "The Source column is the stored ZSOURCE string, observed as 'ME' on the Wickr "
                  "Me image and 'PRO' on the AWS Wickr image. Flag columns show Yes for a non-zero "
-                 "stored value and No otherwise, including where the value is null or the column "
-                 "does not exist in that app version. Last Activity Time is read as Unix seconds.",
+                 "stored value, No for a stored zero and are blank where the value is null or the "
+                 "column does not exist in that app version. Last Activity Time is read as Unix seconds.",
         "paths": ('*/wickrLocal.sqlite*',),
         "output_types": "standard",
         "artifact_icon": "user",
@@ -123,7 +124,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-07",
         "last_update_date": "2026-08-07",
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": "Read from ZWICKR_FILE in wickrLocal.sqlite, linked to messages through the Core "
                  "Data join table for the file and message entities. That table is named after "
                  "the entity numbers, so it is Z_13MSG on both images tested, and Z_11MSG in Josh "
@@ -149,9 +150,9 @@ __artifacts_v2__ = {
                        "values",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-08-07",
-        "last_update_date": "2026-08-07",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": "Read from ZSECEX_ACCOUNT in wickrLocal.sqlite. The account user name, keys and "
                  "configuration are stored as encrypted blobs and are not decoded; this artifact "
                  "reports the columns held in the clear, as stored. ZAFENABLE and ZAFSPEED are "
@@ -160,9 +161,9 @@ __artifacts_v2__ = {
                  "names ForensicsManager, AntiForencisOperation and "
                  "ManualForensicsSweepOperation; the correspondence is noted, but what the "
                  "feature does to stored data is not established here. Column availability "
-                 "differs between app versions. Flag columns show Yes for a non-zero stored value "
-                 "and No otherwise, including where the value is null or the column does not "
-                 "exist in that app version, so No is not by itself a stored setting. Network "
+                 "differs between app versions. Flag columns show Yes for a non-zero stored value, "
+                 "No for a stored zero and are blank where the value is null or the column does "
+                 "not exist in that app version. Network "
                  "Timestamp is the first ZTIMESTAMP value in ZWICKR_NETWORK read as Unix seconds; "
                  "what it marks is not established.",
         "paths": ('*/wickrLocal.sqlite*',),
@@ -180,10 +181,10 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-07",
         "last_update_date": '2026-10-07',
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": "Read from ZSECEX_APP in wickrLocal.sqlite. The previously examined model names this entity Secex_App in Z_PRIMARYKEY; Kind continues to use the current file's entity-name lookup or the parser's Z_ENT fallback. Rows are LEFT JOINed to ZSECEX_USER through a.ZUSER = u.Z_PK. ZAPPIDHASH is reported through the existing projection; ZSAPPID, ZPUBS and ZPUBSIG are not decoded. The record name does not establish a physical device or ownership. A matching user key can yield multiple joined rows when it is not unique; unmatched app rows are retained. The recorded sample counts of 49 and 2 are historical metadata, not revalidated by this naming correction. Original contribution credited to Claude.",
         "paths": ('*/wickrLocal.sqlite*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "smartphone",
         "sample_data": {
             "iphone11_ios17": "iOS 17 | AWS Wickr (com.wickr.pro.prod) | 49 rows",
@@ -198,7 +199,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-07",
         "last_update_date": "2026-08-07",
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": "Read from ZRECENT_SEARCH in wickrLocal.sqlite. ZSEARCHQUERY is one of the few "
                  "columns in this database held in the clear rather than as an encrypted blob, so "
                  "the query text is reported as stored. The timestamp is Cocoa Core Data epoch. "
@@ -220,7 +221,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-07",
         "last_update_date": "2026-08-07",
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": "Read from the keychain items in Wickr's access group, which on the tested image "
                  "is the team identifier W8RC3R952A. These are the only Wickr account strings "
                  "recovered in the clear on the tested image: the database stores the user name "
@@ -233,7 +234,7 @@ __artifacts_v2__ = {
                  "this artifact is empty when none is supplied and none is found in the "
                  "extraction.",
         "paths": ('*/wickrLocal.sqlite*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "key",
         "sample_data": {
             "iphone11_ios17": "iOS 17 | AWS Wickr, with the extraction's own keychain | 4 rows",
@@ -246,7 +247,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-07",
         "last_update_date": '2026-10-07',
         "requirements": "none",
-        "category": "Wickr",
+        "category": "Messaging",
         "notes": 'Read from the plaintext application logs the app writes under its Logs directories. The parsed lines are the notification payloads logged as \'Payload: {"messageId"...}\' and the \'Download Message with Type\' lines, both of which carry identifiers in the clear. The events present are bounded by the log files held in the extraction. Log line timestamps are recorded by the app without a zone and are reported as written.\nOn the tested image, where an identifier here also appears in ZWICKR_MESSAGE, the logged time and the database timestamp read as UTC agree to within a second. The number of identifiers compared was not recorded.\nMost of them do not appear there. On the tested image the logs name 69 distinct message identifiers and 48 of those have no row in ZWICKR_MESSAGE, so this artifact reports logged message events that have no row in the message store, together with the conversation, the payload\'s userId value and the logged type for each. Those 48 include the only occurrences of type values 4006 and 9000 anywhere in the data. Why a logged message has no row is not established here. A log that covers a longer period than the store retains, removal of the rows, or a message type the app does not write to the table would each produce this, and the records do not distinguish them. Payload userId is the JSON-decoded field value; it is not compared with ZUSERIDHASH and does not establish a sender or owner. Missing userId yields an empty string; explicit JSON null remains None in native rows. Download Message lines keep an empty value. Per-row log filenames are not retained; successfully read log paths are returned together, including logs that emit no rows. The 69/48 and time-comparison observations above are previously recorded, not revalidated by this header correction. Original contribution credited to Claude.',
         "paths": ('*/Logs/com.wickr*.log', '*/Logs/com.mywickr*.log'),
         "output_types": "standard",
@@ -336,6 +337,14 @@ def _text(value):
     return '' if value is None else value
 
 
+def _flag(value):
+    """A stored flag as Yes or No. A null, or a column the app version does not
+    have, is left blank so it is not read as a stored No."""
+    if value is None:
+        return ''
+    return 'Yes' if value else 'No'
+
+
 def _message_type(value):
     """ZFULLTYPE is otherwise undocumented, so only the one value with support is
     labelled and the rest ship as the stored integer. See the artifact notes."""
@@ -407,10 +416,10 @@ def wickr_messages(context):
                 record[5] or (f'User {record[16]}' if record[16] else ''),
                 _message_type(record[6]),
                 record[7],
-                'Yes' if record[8] else 'No',
-                'Yes' if record[9] else 'No',
-                'Yes' if record[10] else 'No',
-                'Yes' if record[11] else 'No',
+                _flag(record[8]),
+                _flag(record[9]),
+                _flag(record[10]),
+                _flag(record[11]),
                 record[12],
                 _cocoa(record[13]),
                 ', '.join(f for f in files_by_message.get(record[0], []) if f),
@@ -471,13 +480,13 @@ def wickr_conversations(context):
                 record[2],
                 ', '.join(members.get(record[0], [])),
                 ', '.join(masters.get(record[0], [])),
-                'Yes' if record[6] else 'No',
-                'Yes' if record[7] else 'No',
-                'Yes' if record[8] else 'No',
+                _flag(record[6]),
+                _flag(record[7]),
+                _flag(record[8]),
                 _text(record[9]),
                 _text(record[10]),
-                'Yes' if record[11] else 'No',
-                'Yes' if record[12] else 'No',
+                _flag(record[11]),
+                _flag(record[12]),
                 _text(record[13]),
             ))
 
@@ -529,15 +538,15 @@ def wickr_users(context):
                 _text(record[2]),
                 _text(record[3]),
                 _text(record[4]),
-                'Yes' if record[5] else 'No',
-                'Yes' if record[6] else 'No',
-                'Yes' if record[7] else 'No',
-                'Yes' if record[8] else 'No',
-                'Yes' if record[9] else 'No',
-                'Yes' if record[10] else 'No',
-                'Yes' if record[11] else 'No',
-                'Yes' if record[12] else 'No',
-                'Yes' if record[13] else 'No',
+                _flag(record[5]),
+                _flag(record[6]),
+                _flag(record[7]),
+                _flag(record[8]),
+                _flag(record[9]),
+                _flag(record[10]),
+                _flag(record[11]),
+                _flag(record[12]),
+                _flag(record[13]),
                 _text(record[14]),
                 record[15],
             ))
@@ -638,17 +647,17 @@ def wickr_account(context):
                 record[0],
                 record[1],
                 record[2],
-                'Yes' if record[3] else 'No',
-                'Yes' if record[4] else 'No',
-                'Yes' if record[5] else 'No',
-                'Yes' if record[6] else 'No',
-                'Yes' if record[7] else 'No',
-                'Yes' if record[8] else 'No',
-                'Yes' if record[9] else 'No',
-                'Yes' if record[10] else 'No',
-                'Yes' if record[11] else 'No',
-                'Yes' if record[12] else 'No',
-                'Yes' if record[13] else 'No',
+                _flag(record[3]),
+                _flag(record[4]),
+                _flag(record[5]),
+                _flag(record[6]),
+                _flag(record[7]),
+                _flag(record[8]),
+                _flag(record[9]),
+                _flag(record[10]),
+                _flag(record[11]),
+                _flag(record[12]),
+                _flag(record[13]),
                 record[14],
                 record[15],
                 record[16],

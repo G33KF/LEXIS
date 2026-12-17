@@ -1,0 +1,38 @@
+--- a/scripts/artifacts/coreFollowUp.py
++++ b/scripts/lexis_artifacts/LEXIS_CoreFollowUp.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/coreFollowUp.py (ILEAPP upstream d7993962) with the LEXIS changes.
++# It declares the same artifact key, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "coreFollowUps": {
+         "name": "System Follow-Ups",
+@@ -13,7 +15,9 @@
+                  "and Relevant come from "
+                  "notifications.creationDate and relevance_date. Item Expiration comes from "
+                  "items.expiration_date. The dates are Unix seconds shown in UTC. Missing fields are blank. "
+-                 "These records do not establish delivery or a response from the user.",
++                 "These records do not establish delivery or a response from the user. "
++                 "LEXIS: Source File is the items.db each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/CoreFollowUp/items.db*',),
+         "sample_data": {
+             "ctf2020_ios12": "iOS 12.4 | items.db | 1 row",
+@@ -47,7 +51,7 @@
+ def coreFollowUps(context):
+     data_headers = (('Notification Created', 'datetime'), ('Relevant', 'datetime'), ('Item Expiration', 'datetime'),
+                     'Item ID', 'Client', 'Group Identifier', 'Category', 'Target App',
+-                    'Item Title', 'Item Body', 'Notification Title', 'Notification Body')
++                    'Item Title', 'Item Body', 'Notification Title', 'Notification Body', 'Source File')
+     data_list, sources = [], []
+     for found in sorted(sqlite_databases(context.get_files_found())):
+         if os.path.basename(found) != 'items.db':
+@@ -71,7 +75,8 @@
+             FROM items i {join}'''
+         before = len(data_list)
+         for row in get_sqlite_db_records(found, null_absent_columns(found, query)):
+-            data_list.append((_unix(row[0]), _unix(row[1]), _unix(row[2]), *tuple(row)[3:]))
++            data_list.append((_unix(row[0]), _unix(row[1]), _unix(row[2]), *tuple(row)[3:],
++                              context.get_relative_path(found)))
+         if len(data_list) > before:
+             sources.append(found)
+     return data_headers, data_list, '\n'.join(sources)

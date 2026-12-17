@@ -1,0 +1,161 @@
+--- a/scripts/artifacts/syncAccounts.py
++++ b/scripts/lexis_artifacts/LEXIS_SyncStatus.py
+@@ -4,7 +4,7 @@
+         "description": "Per-account sync authorities from /data/system/sync/accounts.xml: one row "
+                        "per authority element, with the account, account type, authority, and the "
+                        "enabled and syncable attributes as stored.",
+-        "author": "@abrignoni",
++        "author": "@abrignoni, @G33KF, Claude",
+         "creation_date": "2026-07-30",
+         "last_update_date": "2026-10-09",
+         "requirements": "none",
+@@ -46,7 +46,15 @@
+                  "stored flag. Authority ID defaults to 0. User, Account, Account Type and Authority come "
+                  "from that ID in the accounts.xml beside status. Missing matches leave those columns blank "
+                  "(3 on samsunga53_a14 and 1 on pixel7a_a14). A sync result does not identify what data "
+-                 "transferred. On galaxys10_a10 the older status.bin and stats.bin are present and unread.",
++                 "transferred. On galaxys10_a10 the older status.bin and stats.bin are present and unread. "
++                 "LEXIS adds, after these columns, the other StatusInfo fields as stored: Today Counters Reset "
++                 "Time (field 13, Unix milliseconds), Initialize (10), Periodic Sync Times (11), Events Kept (the "
++                 "number of field 12 entries), the total counters (14: syncs, failures, cancels, elapsed and the "
++                 "syncs per source), Today (15) and Yesterday (16), the counters SyncStorageEngine keeps for the day "
++                 "starting at Today Counters Reset Time and the day before, the per-source last success (17) and "
++                 "failure (18) times that are not zero, and Other Fields with any field number not read, or a field "
++                 "that did not decode. Elapsed values are as stored. LEXIS reads a byte-identical copy of a status "
++                 "file once.",
+         "paths": ('*/system/sync/status', '*/system/sync/accounts.xml'),
+         "output_types": ["html", "tsv", "lava"],
+         "artifact_icon": "refresh-cw",
+@@ -74,7 +82,8 @@
+                  "source before request extras. Result is the first word and Source follows the first "
+                  "space-delimited Source= token. Event shows the stored text. On pixel3_a12 each authority "
+                  "had at most ten events. This is a recent history. It cannot tell us what data transferred. "
+-                 "The older status.bin and stats.bin on galaxys10_a10 are not read.",
++                 "The older status.bin and stats.bin on galaxys10_a10 are not read. "
++                 "LEXIS reads a byte-identical copy of a status file once.",
+         "paths": ('*/system/sync/status', '*/system/sync/accounts.xml'),
+         "output_types": "standard",
+         "artifact_icon": "activity",
+@@ -208,11 +217,67 @@
+     return SOURCES[value] if 0 <= value < len(SOURCES) else str(value)
+ 
+ 
++def _ints(value):
++    """LEXIS: a repeated integer field, packed (bytes) or not."""
++    if not isinstance(value, bytes):
++        return [_integer(value)]
++    out, pos = [], 0
++    while pos < len(value):
++        item, pos = _varint(value, pos)
++        out.append(item - (1 << 64) if item >= 1 << 63 else item)
++    return out
++
++
++def _stats(data):
++    """LEXIS: {name: value} of a Stats message (fields 1 to 4, then the syncs per source in 5 to 10)."""
++    names = {1: 'elapsed', 2: 'syncs', 3: 'failures', 4: 'cancels'}
++    return {names.get(n) or (SOURCES[n - 5] if 5 <= n <= 10 else f'field {n}'): _integer(v) for n, v in _fields(data)}
++
++
++def _by_source(stats):
++    return '; '.join(f'{name}={stats[name]}' for name in SOURCES if stats.get(name))
++
++
++def _brief(stats):
++    if not stats:
++        return ''
++    head = (f"syncs={stats.get('syncs', 0)}; failures={stats.get('failures', 0)}; "
++            f"cancels={stats.get('cancels', 0)}; elapsed={stats.get('elapsed', 0)}")
++    rest = _by_source(stats)
++    return head + ('; ' + rest if rest else '')
++
++
++def _iso(value):
++    stamp = _ms(value)
++    return stamp.isoformat(timespec='milliseconds') if stamp else str(value)
++
++
++def _per_source(times):
++    return '; '.join(f'{SOURCES[i] if i < len(SOURCES) else i}: {_iso(v)}' for i, v in enumerate(times) if v)
++
++
++def _extra(rec, sub, item):
++    """LEXIS: a StatusInfo field the public columns do not show; one that does not decode goes to Other Fields."""
++    try:
++        if sub in (10, 13):
++            rec[sub] = _integer(item)
++            return
++        if sub in (11, 17, 18):
++            rec[{11: 'periodic', 17: 'ok_src', 18: 'fail_src'}[sub]] += _ints(item)
++            return
++        if sub in (14, 15, 16):
++            rec[sub] = _stats(item)
++            return
++    except ValueError:
++        pass
++    rec['other'].append(f'{sub}={item.hex() if isinstance(item, bytes) else item}')
++
++
+ def _records(data):
+     for number, value in _fields(data):
+         if number != 1:
+             continue
+-        rec = {'id': 0, 'events': []}
++        rec = {'id': 0, 'events': [], 'periodic': [], 'ok_src': [], 'fail_src': [], 'other': []}
+         for sub, item in _fields(value):
+             if sub == 2:
+                 rec['id'] = _integer(item)
+@@ -223,6 +288,8 @@
+             elif sub == 12:
+                 event = dict(_fields(item))
+                 rec['events'].append((_integer(event.get(1, 0)), _text(event.get(2, b''))))
++            else:
++                _extra(rec, sub, item)
+         yield rec
+ 
+ 
+@@ -249,13 +316,18 @@
+ 
+ def _status(context):
+     files = dict.fromkeys(unique_files(context))
++    seen = set()  # LEXIS: a byte-identical copy of a status file is read once
+     for path in files:
+         relative = context.get_relative_path(path).replace('\\', '/')
+         if relative != 'system/sync/status' and not relative.endswith('/system/sync/status'):
+             continue
+         try:
+             with open(path, 'rb') as handle:
+-                records = list(_records(handle.read()))
++                data = handle.read()
++            if data in seen:
++                continue
++            seen.add(data)
++            records = list(_records(data))
+         except OSError as ex:
+             logfunc(f'Sync Status: {relative} not read: {type(ex).__name__}')
+             continue
+@@ -280,13 +352,22 @@
+         for rec in records:
+             user, account, kind, authority = authorities.get(rec['id'], ('', '', '', ''))
+             success, failure = _ms(rec.get(3)), _ms(rec.get(5))
++            total = rec.get(14, {})
+             data_list.append((
+                 success, failure, _ms(rec.get(8)), user, account, kind, authority, rec['id'],
+                 _source(rec.get(4, 0), success), _source(rec.get(6, 0), failure),
+-                rec.get(7, ''), 'true' if rec.get(9) else 'false'))
++                rec.get(7, ''), 'true' if rec.get(9) else 'false',
++                _ms(rec.get(13)), 'true' if rec.get(10) else 'false', '; '.join(_iso(v) for v in rec['periodic']),
++                len(rec['events']), total.get('syncs', 0), total.get('failures', 0), total.get('cancels', 0),
++                total.get('elapsed', 0), _by_source(total), _brief(rec.get(15, {})), _brief(rec.get(16, {})),
++                _per_source(rec['ok_src']), _per_source(rec['fail_src']), '; '.join(rec['other'])))
+     data_headers = (('Last Success Time', 'datetime'), ('Last Failure Time', 'datetime'),
+                     ('Initial Failure Time', 'datetime'), 'User', 'Account', 'Account Type', 'Authority',
+-                    'Authority ID', 'Last Success Source', 'Last Failure Source', 'Last Failure Message', 'Pending')
++                    'Authority ID', 'Last Success Source', 'Last Failure Source', 'Last Failure Message', 'Pending',
++                    ('Today Counters Reset Time', 'datetime'), 'Initialize', 'Periodic Sync Times', 'Events Kept',
++                    'Total Syncs', 'Total Failures', 'Total Cancels', 'Total Elapsed (as stored)',
++                    'Total Syncs by Source', 'Today', 'Yesterday', 'Last Success by Source', 'Last Failure by Source',
++                    'Other Fields (as stored)')
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 

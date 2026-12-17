@@ -18,8 +18,8 @@ public sealed class WhisperSetupWindow : Window
     readonly StackPanel _programs = new(), _models = new();
     readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new(0, 8, 0, 4) };
     readonly ProgressBar _bar = new() { Height = 6, Maximum = 100, Visibility = Visibility.Collapsed };
-    readonly Button _install = new() { Content = "Install", IsDefault = true, Padding = new(12, 4, 12, 4), Margin = new(0, 0, 6, 0), IsEnabled = false };
-    readonly Button _close = new() { Content = "Close", Padding = new(12, 4, 12, 4) };
+    readonly Button _install = new() { Content = Core.Loc.T("Install"), IsDefault = true, Padding = new(12, 4, 12, 4), Margin = new(0, 0, 6, 0), IsEnabled = false };
+    readonly Button _close = new() { Content = Core.Loc.T("Close"), Padding = new(12, 4, 12, 4) };
     readonly List<(RadioButton Box, WhisperSetup.Build? Build)> _programChoices = [];
     readonly List<(CheckBox Box, WhisperSetup.Download M)> _modelChoices = [];
     List<WhisperSetup.Download> _available = [];
@@ -28,21 +28,21 @@ public sealed class WhisperSetupWindow : Window
 
     WhisperSetupWindow(string current)
     {
-        Title = "whisper.cpp setup";
+        Title = Core.Loc.T("whisper.cpp setup");
         Width = 640;
         Height = 760;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         SetResourceReference(BackgroundProperty, "PanelBrush");
         _current = File.Exists(current) ? current : null;
 
-        var browseFolder = new Button { Content = "Choose…", Padding = new(8, 2, 8, 2), Margin = new(6, 0, 0, 0) };
+        var browseFolder = new Button { Content = Core.Loc.T("Choose…"), Padding = new(8, 2, 8, 2), Margin = new(6, 0, 0, 0) };
         browseFolder.Click += (_, _) =>
         {
-            var d = new Microsoft.Win32.OpenFolderDialog { Title = "Folder for whisper.cpp", InitialDirectory = Directory.Exists(_folder.Text) ? _folder.Text : "" };
+            var d = new Microsoft.Win32.OpenFolderDialog { Title = Core.Loc.T("Folder for whisper.cpp"), InitialDirectory = Directory.Exists(_folder.Text) ? _folder.Text : "" };
             if (d.ShowDialog(this) == true) { _folder.Text = d.FolderName; ShowModels(); }
         };
         _folder.LostFocus += (_, _) => ShowModels();
-        var have = new Button { Content = "I already have whisper.cpp (browse)…", Padding = new(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 6, 0, 0) };
+        var have = new Button { Content = Core.Loc.T("I already have whisper.cpp (browse)…"), Padding = new(8, 2, 8, 2), HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 6, 0, 0) };
         have.Click += (_, _) => BrowseProgram();
         _install.Click += async (_, _) => await Install();
         _close.Click += (_, _) => { if (_run is { } r) r.Cancel(); else Close(); };
@@ -53,19 +53,15 @@ public sealed class WhisperSetupWindow : Window
         folderRow.Children.Add(_folder);
 
         var body = new StackPanel();
-        body.Children.Add(new TextBlock { Text = "🎙 whisper.cpp setup", FontSize = 18, FontWeight = FontWeights.SemiBold });
-        body.Children.Add(Muted("whisper.cpp transcribes audio on this computer; nothing leaves it. LEXIS does not include it: the program comes from " +
-                                "the whisper.cpp releases on GitHub (ggml-org/whisper.cpp), the models from Hugging Face (ggerganov/whisper.cpp). " +
-                                "Each file is downloaded only after you confirm, and kept only if its SHA-256 is the one published there; " +
-                                "install.log in the folder lists what was installed and from where."));
-        body.Children.Add(Header("Program"));
+        body.Children.Add(new TextBlock { Text = Core.Loc.T("🎙 whisper.cpp setup"), FontSize = 18, FontWeight = FontWeights.SemiBold });
+        body.Children.Add(OfflineMapsWindow.Muted(Core.Loc.T("whisper.cpp transcribes audio on this computer; nothing leaves it. LEXIS does not include it: the program comes from the whisper.cpp releases on GitHub (ggml-org/whisper.cpp), the models from Hugging Face (ggerganov/whisper.cpp). Each file is downloaded only after you confirm, and kept only if its SHA-256 is the one published there; install.log in the folder lists what was installed and from where.")));
+        body.Children.Add(OfflineMapsWindow.Header(Core.Loc.T("Program")));
         body.Children.Add(_programs);
         body.Children.Add(have);
-        body.Children.Add(Header("Folder (for a program downloaded here)"));
+        body.Children.Add(OfflineMapsWindow.Header(Core.Loc.T("Folder (for a program downloaded here)")));
         body.Children.Add(folderRow);
-        body.Children.Add(Header("Models"));
-        body.Children.Add(Muted("ggml-large-v3-turbo-q5_0.bin is a good balance of accuracy and speed; small and base are faster and less accurate. " +
-                                "Models with .en understand English only."));
+        body.Children.Add(OfflineMapsWindow.Header(Core.Loc.T("Models")));
+        body.Children.Add(OfflineMapsWindow.Muted(Core.Loc.T("ggml-large-v3-turbo-q5_0.bin is a good balance of accuracy and speed; small and base are faster and less accurate. Models with .en understand English only.")));
         body.Children.Add(_models);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 8, 0, 0) };
@@ -85,20 +81,11 @@ public sealed class WhisperSetupWindow : Window
         Closing += (_, e) => e.Cancel = _run is not null;
     }
 
-    static TextBlock Header(string text) => new() { Text = text, FontWeight = FontWeights.SemiBold, Margin = new(0, 12, 0, 2) };
-
-    static TextBlock Muted(string text)
-    {
-        var t = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new(0, 2, 0, 4) };
-        t.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
-        return t;
-    }
-
-    static string Size(long b) => b >= 1L << 30 ? $"{b / 1073741824.0:0.0} GB" : $"{b / 1048576.0:N0} MB";
+    internal static string Size(long b) => b >= 1L << 30 ? $"{b / 1073741824.0:0.0} GB" : $"{b / 1048576.0:N0} MB";
 
     async Task Load()
     {
-        _status.Text = "Reading the whisper.cpp releases (GitHub) and models (Hugging Face)…";
+        _status.Text = Core.Loc.T("Reading the whisper.cpp releases (GitHub) and models (Hugging Face)…");
         try
         {
             var builds = WhisperSetup.Builds(CancellationToken.None);
@@ -107,11 +94,11 @@ public sealed class WhisperSetupWindow : Window
             _available = await models;
             _status.Text = "";
         }
-        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidOperationException or FormatException) // a list whose fields have another type
         {
             ShowPrograms([]);
-            _status.Text = "The lists could not be read: " + e.Message;
-            Manual("reading the list of releases and models", e.Message);
+            _status.Text = Core.Loc.T("The lists could not be read: {0}", e.Message);
+            Manual(Core.Loc.T("reading the list of releases and models"), e.Message);
         }
         ShowModels();
         _install.IsEnabled = true;
@@ -122,10 +109,15 @@ public sealed class WhisperSetupWindow : Window
         _programs.Children.Clear();
         _programChoices.Clear();
         var nvidia = WhisperSetup.HasNvidia;
-        if (_current is not null) Add(null, $"Keep the one I have: {_current}");
+        if (_current is not null) Add(null, Core.Loc.T("Keep the one I have: {0}", _current) + Installed());
+        // Task 155: which build is installed and whether its project published a newer one (updated by downloading it again)
+        string Installed() => WhisperSetup.InstalledBuild(_current) is not { } ib ? ""
+            : " · " + ib.Tag + (builds.FirstOrDefault(b => b.File.Name == ib.Zip) is not { } newest ? ""
+                : newest.Tag == ib.Tag ? " · " + Core.Loc.T("the newest published")
+                : " · " + Core.Loc.T("update available: {0} (download it below)", newest.Tag));
         foreach (var b in builds.Where(b => nvidia || !b.Variant.StartsWith("NVIDIA")))
-            Add(b, $"Download {b.Variant} · {b.File.Name} · {b.Tag} · {Size(b.File.Size)}");
-        if (builds.Count > 0 && !nvidia) _programs.Children.Add(Muted("No NVIDIA graphics card found: the CUDA builds are not offered."));
+            Add(b, Core.Loc.T("Download {0} · {1} · {2} · {3}", b.Variant, b.File.Name, b.Tag, Size(b.File.Size)));
+        if (builds.Count > 0 && !nvidia) _programs.Children.Add(OfflineMapsWindow.Muted(Core.Loc.T("No NVIDIA graphics card found: the CUDA builds are not offered.")));
         var pick = _programChoices.FirstOrDefault(c => c.Build is null).Box
                    ?? _programChoices.FirstOrDefault(c => c.Build?.Variant == (nvidia ? "NVIDIA CUDA 12" : "CPU")).Box
                    ?? _programChoices.FirstOrDefault().Box;
@@ -142,7 +134,7 @@ public sealed class WhisperSetupWindow : Window
 
     void BrowseProgram()
     {
-        var d = new Microsoft.Win32.OpenFileDialog { Title = "whisper.cpp program", Filter = "whisper-cli.exe|whisper-cli.exe|Programs (*.exe)|*.exe" };
+        var d = new Microsoft.Win32.OpenFileDialog { Title = Core.Loc.T("whisper.cpp program"), Filter = "whisper-cli.exe|whisper-cli.exe|" + Core.Loc.T("Programs") + " (*.exe)|*.exe" };
         if (d.ShowDialog(this) != true) return;
         _current = d.FileName;
         ShowPrograms(_programChoices.Select(c => c.Build).OfType<WhisperSetup.Build>().ToList());
@@ -172,11 +164,11 @@ public sealed class WhisperSetupWindow : Window
             var row = new DockPanel { Margin = new(0, 1, 0, 1) };
             if (installed.TryGetValue(m.Name, out var path))
             {
-                var del = new Button { Content = "Delete", Padding = new(8, 0, 8, 0), Margin = new(6, 0, 0, 0), ToolTip = path };
+                var del = new Button { Content = Core.Loc.T("Delete"), Padding = new(8, 0, 8, 0), Margin = new(6, 0, 0, 0), ToolTip = path };
                 del.Click += (_, _) => Delete(path);
                 DockPanel.SetDock(del, Dock.Right);
                 row.Children.Add(del);
-                row.Children.Add(new TextBlock { Text = $"✓ {m.Name} · {Size(m.Size)} · installed", Margin = new(20, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+                row.Children.Add(new TextBlock { Text = Core.Loc.T("✓ {0} · {1} · installed", m.Name, Size(m.Size)), Margin = new(20, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
             }
             else
             {
@@ -192,10 +184,10 @@ public sealed class WhisperSetupWindow : Window
 
     void Delete(string path)
     {
-        if (MessageBox.Show(this, $"Delete the model {Path.GetFileName(path)} ({Size(new FileInfo(path).Length)})?\n\n{path}", Title,
+        if (MessageBox.Show(this, Core.Loc.T("Delete the model {0} ({1})?", Path.GetFileName(path), Size(new FileInfo(path).Length)) + "\n\n" + path, Title,
                             MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         try { File.Delete(path); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MessageBox.Show(this, "Not deleted: " + e.Message, Title); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MessageBox.Show(this, Core.Loc.T("Not deleted: {0}", e.Message), Title); }
         ShowModels();
     }
 
@@ -204,8 +196,8 @@ public sealed class WhisperSetupWindow : Window
         var build = ChosenBuild;
         var wanted = _modelChoices.Where(c => c.Box.IsChecked == true).Select(c => c.M).ToList();
         var folder = _folder.Text.Trim();
-        if (build is null && _current is null) { MessageBox.Show(this, "Choose a program to download, or give the whisper-cli.exe you have.", Title); return; }
-        if (build is not null && !Path.IsPathRooted(folder)) { MessageBox.Show(this, "Give the full path of the folder.", Title); return; }
+        if (build is null && _current is null) { MessageBox.Show(this, Core.Loc.T("Choose a program to download, or give the whisper-cli.exe you have."), Title); return; }
+        if (build is not null && !Path.IsPathRooted(folder)) { MessageBox.Show(this, Core.Loc.T("Give the full path of the folder."), Title); return; }
         if (build is null && wanted.Count == 0)
         {
             _result = (_current!, Installed(_current).Keys.FirstOrDefault());
@@ -216,16 +208,16 @@ public sealed class WhisperSetupWindow : Window
         var exeTarget = Exe()!;
         var sources = (build is null ? [] : new[] { "GitHub (ggml-org/whisper.cpp)" }).Concat(wanted.Count == 0 ? [] : new[] { "Hugging Face (ggerganov/whisper.cpp)" });
         if (MessageBox.Show(this,
-                "Download, check against the published SHA-256 and install:\n\n" +
+                Core.Loc.T("Download, check against the published SHA-256 and install:") + "\n\n" +
                 string.Join("\n", files.Select(f => $"  • {f.Name} · {Size(f.Size)}")) +
-                $"\n\nTotal {Size(files.Sum(f => f.Size))}, from {string.Join(" and ", sources)}.\n" +
-                (build is null ? "" : $"Program: {Path.Combine(folder, "bin")}\n") +
-                (wanted.Count == 0 ? "" : $"Models: {WhisperSetup.ModelFolder(exeTarget)}\n") + "\nContinue?",
+                "\n\n" + Core.Loc.T("Total {0}, from {1}.", Size(files.Sum(f => f.Size)), string.Join(" " + Core.Loc.T("and") + " ", sources)) + "\n" +
+                (build is null ? "" : Core.Loc.T("Program: {0}", Path.Combine(folder, "bin")) + "\n") +
+                (wanted.Count == 0 ? "" : Core.Loc.T("Models: {0}", WhisperSetup.ModelFolder(exeTarget)) + "\n") + "\n" + Core.Loc.T("Continue?"),
                 Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes) != MessageBoxResult.Yes) return;
 
         _run = new CancellationTokenSource();
         _install.IsEnabled = false;
-        _close.Content = "Stop";
+        _close.Content = Core.Loc.T("Stop");
         _bar.Visibility = Visibility.Visible;
         var step = "";
         try
@@ -234,40 +226,40 @@ public sealed class WhisperSetupWindow : Window
             var exe = _current;
             if (build is not null)
             {
-                step = $"downloading {build.File.Name}";
+                step = Core.Loc.T("downloading {0}", build.File.Name);
                 var zip = await Fetch(build.File, folder, step, ct);
-                step = $"unpacking {build.File.Name}";
+                step = Core.Loc.T("unpacking {0}", build.File.Name);
                 _status.Text = step + "…";
                 exe = await Task.Run(() => WhisperSetup.Unpack(zip, folder), ct);
                 WhisperSetup.Log(folder, build.File, exe);
                 File.Delete(zip);
-                step = "the test run of whisper-cli";
-                _status.Text = "Running whisper-cli…";
+                step = Core.Loc.T("the test run of whisper-cli");
+                _status.Text = Core.Loc.T("Running whisper-cli…");
                 await WhisperSetup.Check(exe, null, ct);
             }
             var models = WhisperSetup.ModelFolder(exe!);
             foreach (var m in wanted)
             {
-                step = $"downloading {m.Name}";
+                step = Core.Loc.T("downloading {0}", m.Name);
                 var path = await Fetch(m, models, step, ct);
                 WhisperSetup.Log(Path.GetDirectoryName(models)!, m, path);
             }
             var model = wanted.FirstOrDefault()?.Name ?? Installed(exe).Keys.FirstOrDefault();
             if (model is not null)
             {
-                step = $"the test run of whisper-cli with {model}";
-                _status.Text = $"Testing {model} on one second of silence…";
+                step = Core.Loc.T("the test run of whisper-cli with {0}", model);
+                _status.Text = Core.Loc.T("Testing {0} on one second of silence…", model);
                 await WhisperSetup.Check(exe!, model, ct);
             }
             _result = (exe!, model);
             _run = null;
-            MessageBox.Show(this, $"whisper.cpp is set up: {exe}" + (model is null ? "\n\nNo model yet: download one here." : $"\n\nTranscription uses it with {model}."), Title);
+            MessageBox.Show(this, Core.Loc.T("whisper.cpp is set up: {0}", exe) + (model is null ? "\n\n" + Core.Loc.T("No model yet: download one here.") : "\n\n" + Core.Loc.T("Transcription uses it with {0}.", model)), Title);
             DialogResult = true;
         }
-        catch (OperationCanceledException) { _status.Text = "Stopped."; }
+        catch (OperationCanceledException) { _status.Text = Core.Loc.T("Stopped."); }
         catch (Exception e)
         {
-            _status.Text = $"Stopped at {step}: {e.Message}";
+            _status.Text = Core.Loc.T("Stopped at {0}: {1}", step, e.Message);
             _run = null;
             Manual(step, e.Message);
         }
@@ -275,7 +267,7 @@ public sealed class WhisperSetupWindow : Window
         {
             _run = null;
             _install.IsEnabled = true;
-            _close.Content = "Close";
+            _close.Content = Core.Loc.T("Close");
             _bar.Visibility = Visibility.Collapsed;
             if (IsVisible) ShowModels();
         }
@@ -287,7 +279,7 @@ public sealed class WhisperSetupWindow : Window
         var progress = new Progress<long>(n =>
         {
             _bar.Value = n * 100.0 / Math.Max(1, d.Size);
-            _status.Text = $"{char.ToUpper(step[0])}{step[1..]}: {Size(n)} of {Size(d.Size)}";
+            _status.Text = Core.Loc.T("{0}: {1} of {2}", $"{char.ToUpper(step[0])}{step[1..]}", Size(n), Size(d.Size));
         });
         return WhisperSetup.Fetch(d, folder, progress, ct);
     }
@@ -296,10 +288,9 @@ public sealed class WhisperSetupWindow : Window
     void Manual(string step, string why)
     {
         if (MessageBox.Show(this,
-                $"The automatic setup stopped at {step}:\n{why}\n\n" +
-                "Install it by hand: download a Windows zip of whisper.cpp (whisper-bin-x64.zip) and unpack it, put a ggml model " +
-                "(e.g. ggml-large-v3-turbo-q5_0.bin) in a models folder beside whisper-cli.exe, then choose whisper-cli.exe with " +
-                "\"I already have whisper.cpp\".\n\nOpen the two download pages?",
+                Core.Loc.T("The automatic setup stopped at {0}:", step) + "\n" + why + "\n\n" +
+                Core.Loc.T("Install it by hand: download a Windows zip of whisper.cpp (whisper-bin-x64.zip) and unpack it, put a ggml model (e.g. ggml-large-v3-turbo-q5_0.bin) in a models folder beside whisper-cli.exe, then choose whisper-cli.exe with \"I already have whisper.cpp\".") +
+                "\n\n" + Core.Loc.T("Open the two download pages?"),
                 Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.Yes) != MessageBoxResult.Yes) return;
         foreach (var url in new[] { WhisperCpp.Downloads, WhisperCpp.ModelDownloads })
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

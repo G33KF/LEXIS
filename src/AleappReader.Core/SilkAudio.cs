@@ -115,45 +115,114 @@ public static class SilkAudio
         using (var st = open()) return Convert.ToHexStringLower(SHA256.HashData(st));
     }
 
-    /// <summary>
-    /// A file to play for <paramref name="m"/>: the WAV decoded from it when it is SILK (with the original's SHA-256), else
-    /// its own file. The WAV is
-    /// <c>&lt;SHA-256 of the original&gt;.wav</c>, looked up in <paramref name="folders"/>, else decoded into the first
-    /// and listed in its index.tsv (SHA-256, path in the extraction, size, when, decoder, packets rejected).
-    /// </summary>
-    public static (string File, string? Sha) Playable(MediaRef m, IReadOnlyList<string> folders)
+    /// <summary>Audio that Windows' player does not open and LEXIS's ffmpeg decodes, by its first bytes: Ogg (WhatsApp's
+    /// .opus voice notes), AMR narrow and wide band (#!AMR, #!AMR-WB) and Apple's CAF (iMessage audio messages); else null.</summary>
+    public static string? FfmpegFormat(ReadOnlySpan<byte> head) =>
+        head.StartsWith("OggS"u8) ? "Ogg/Opus" : head.StartsWith("#!AMR"u8) ? "AMR" : head.StartsWith("caff"u8) ? "CAF" : null;
+
+    public static string? FfmpegFormat(Func<Stream> open)
     {
-        if (SilkSha(m.OpenRead) is not { } sha) return (m.LocalFile(), null);
-        var name = sha + ".wav";
-        if (folders.Select(f => Path.Combine(f, name)).FirstOrDefault(File.Exists) is { } found) return (found, sha);
-        var folder = folders[0];
-        var wav = Path.Combine(folder, name);
-        Directory.CreateDirectory(folder);
-        var temp = wav + $".{Environment.ProcessId}.tmp";
-        (long Samples, int Rejected) r;
-        try
+        using var st = open();
+        Span<byte> head = stackalloc byte[8];
+        return FfmpegFormat(head[..st.ReadAtLeast(head, head.Length, throwOnEndOfStream: false)]);
+    }
+
+    public const string OggDecoder = "ffmpeg (bundled with LEXIS)";
+
+    /// <summary>The SHA-256 of a file when it is one of <see cref="FfmpegFormat(ReadOnlySpan{byte})"/>, else null.</summary>
+    static string? FfmpegSha(Func<Stream> open)
+    {
+        if (FfmpegFormat(open) is null) return null;
+        using var st = open();
+        return Convert.ToHexStringLower(SHA256.HashData(st));
+    }
+
+    /// <summary>
+    /// A file to play for <paramref name="m"/>: the WAV decoded from it when it is SILK, or Ogg, AMR or CAF and LEXIS's ffmpeg
+    /// is at hand (with the original's SHA-256 and the decoder), else its own file, named so Windows' player opens it
+    /// (<see cref="MediaRef.PlayableFile"/>). The WAV is <c>&lt;SHA-256 of the original&gt;.wav</c>, looked up in
+    /// <paramref name="folders"/>, else decoded into the first and listed in its index.tsv (SHA-256, path in the
+    /// extraction, size, when, decoder, packets rejected).
+    /// </summary>
+    public static (string File, string? Sha, string? Decoder) Playable(MediaRef m, IReadOnlyList<string> folders)
+    {
+        string? sha = SilkSha(m.OpenRead), ff = null;
+        if (sha is null && m.Kind == "audio" && (ff = WhisperCpp.BundledFfmpeg) is not null) sha = FfmpegSha(m.OpenRead);
+        if (sha is null) return (m.PlayableFile(), null, null);
+        var decoder = ff is null ? Decoder : OggDecoder;
+        var wav = Cached(m, folders, sha + ".wav", decoder, temp =>
         {
+            if (ff is not null)
+            {
+                WhisperCpp.Exec(ff, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", m.LocalFile(), "-f", "wav", temp], folders[0],
+                    "ffmpeg", WhisperCpp.FfmpegLimit, CancellationToken.None).GetAwaiter().GetResult();
+                return 0;
+            }
             using var input = m.OpenRead();
             using var output = new FileStream(temp, FileMode.Create, FileAccess.ReadWrite);
-            r = Decode(input, output);
-        }
+            return Decode(input, output).Rejected;
+        });
+        return (wav, sha, decoder);
+    }
+
+    /// <summary>The file <paramref name="name"/> in one of <paramref name="folders"/>, else made by <paramref name="make"/>
+    /// (into a temporary file, returning the packets it rejected) in the first and listed in its index.tsv.</summary>
+    static string Cached(MediaRef m, IReadOnlyList<string> folders, string name, string decoder, Func<string, int> make)
+    {
+        if (folders.Select(f => Path.Combine(f, name)).FirstOrDefault(File.Exists) is { } found) return found;
+        var folder = folders[0];
+        var file = Path.Combine(folder, name);
+        Directory.CreateDirectory(folder);
+        var temp = file + $".{Environment.ProcessId}.tmp";
+        int rejected;
+        try { rejected = make(temp); }
         catch { File.Delete(temp); throw; }
-        try { File.Move(temp, wav); }
-        catch (IOException) when (File.Exists(wav)) { File.Delete(temp); return (wav, sha); } // decoded meanwhile elsewhere
+        try { File.Move(temp, file); }
+        catch (IOException) when (File.Exists(file)) { File.Delete(temp); return file; } // made meanwhile elsewhere
         var index = Path.Combine(folder, IndexName);
-        var line = string.Join('\t', sha, m.ExtractionPath ?? m.SourcePath ?? m.Name, m.Size, DateTimeOffset.UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'"),
-            Decoder, r.Rejected) + "\n";
+        var line = string.Join('\t', name[..name.IndexOf('.')], m.ExtractionPath ?? m.SourcePath ?? m.Name, m.Size,
+            DateTimeOffset.UtcNow.ToString("yyyy-MM-dd HH:mm:ss 'UTC'"), decoder, rejected) + "\n";
         File.AppendAllText(index, (File.Exists(index) ? "" : IndexHeader + "\n") + line);
-        return (wav, sha);
+        return file;
+    }
+
+    public const string VideoDecoder = "ffmpeg (bundled with LEXIS), MJPEG video and PCM audio in AVI";
+
+    /// <summary>
+    /// A video Windows' player cannot decode (an iPhone's HEVC, often 10-bit HDR) rewritten for viewing, with the original's
+    /// SHA-256: MJPEG and 16-bit PCM in AVI, which the player opens on every Windows, at most 1280 pixels wide and turned
+    /// upright as the phone shows it. Kept as <c>&lt;SHA-256&gt;.avi</c> in the case's folders like <see cref="Playable"/>'s
+    /// WAV. Null without LEXIS's ffmpeg. The colours of an HDR video are not mapped to SDR: they look paler than on the phone.
+    /// </summary>
+    public static (string File, string Sha)? ViewableVideo(MediaRef m, IReadOnlyList<string> folders, CancellationToken ct = default)
+    {
+        if (WhisperCpp.BundledFfmpeg is not { } ff) return null;
+        string sha;
+        using (var st = m.OpenRead()) sha = Convert.ToHexStringLower(SHA256.HashData(st));
+        return (Cached(m, folders, sha + ".avi", VideoDecoder, temp =>
+        {
+            WhisperCpp.Exec(ff, ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", m.LocalFile(), "-map", "0:v:0", "-map", "0:a:0?",
+                "-vf", "scale='min(1280,iw)':-2,format=yuvj420p", "-c:v", "mjpeg", "-q:v", "4", "-c:a", "pcm_s16le", "-f", "avi", temp],
+                folders[0], "ffmpeg", WhisperCpp.FfmpegLimit, ct).GetAwaiter().GetResult();
+            return 0;
+        }), sha);
     }
 
     /// <summary>What speech to text is given for <paramref name="m"/>: the WAV decoded from it when it is SILK (the one
-    /// kept with the case, see <see cref="Playable"/>), named .wav, with the original's SHA-256; else its own bytes and name.</summary>
+    /// kept with the case, see <see cref="Playable"/>), named .wav, with the original's SHA-256; else its own bytes and name.
+    /// An empty file throws InvalidDataException(<see cref="AiClient.EmptyAudio"/>) before anything is sent (from Alessio
+    /// Ferrara's fork, github.com/Medvjed80/LEXIS: one empty audio no longer stops a whole batch).</summary>
     public static (byte[] Audio, string Name, string? SilkSha) ForTranscription(MediaRef m, IReadOnlyList<string> folders)
     {
-        if (SilkSha(m.OpenRead) is null) return (m.ReadAllBytes(), m.Name, null);
-        var (wav, sha) = Playable(m, folders);
-        return (File.ReadAllBytes(wav), Path.ChangeExtension(m.Name, ".wav"), sha);
+        byte[] audio; string name; string? silk = null;
+        if (SilkSha(m.OpenRead) is null) (audio, name) = (m.ReadAllBytes(), m.Name);
+        else
+        {
+            var (wav, sha, _) = Playable(m, folders);
+            (audio, name, silk) = (File.ReadAllBytes(wav), Path.ChangeExtension(m.Name, ".wav"), sha);
+        }
+        if (audio.Length == 0) throw new InvalidDataException(AiClient.EmptyAudio);
+        return (audio, name, silk);
     }
 
     /// <summary>The decoded audio a portable case takes: the WAVs of the case's folders for the originals in

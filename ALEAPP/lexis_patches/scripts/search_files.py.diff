@@ -1,0 +1,148 @@
+diff --git a/base/scripts/search_files.py b/local/scripts/search_files.py
+index b30915b..a7f1dad 100644
+--- a/base/scripts/search_files.py
++++ b/local/scripts/search_files.py
+@@ -137,6 +137,33 @@ class _PathPattern:
+         return self._exact(target) is not None
+ 
+ 
++class _LexisZipFile(ZipFile):  # LEXIS:
++    """A zip whose member names stored as UTF-8 without the UTF-8 flag are read as UTF-8.
++
++    UFED and other acquisition tools write UTF-8 names and leave bit 11 of the flags unset, so
++    zipfile decodes them as cp437 and a name with emoji or Chinese characters reaches the
++    artifacts, the staged copies and the report as mojibake. A name without the flag that
++    re-encodes to cp437 and decodes as UTF-8 is that name; one that does not stays as stored.
++    orig_filename is kept, so the local header still matches when the member is opened.
++    """
++
++    def __init__(self, *args, **kwargs):
++        super().__init__(*args, **kwargs)
++        changed = False
++        for info in self.filelist:
++            if info.flag_bits & 0x800 or info.filename.isascii():
++                continue
++            try:
++                name = info.filename.encode('cp437').decode('utf-8')
++            except UnicodeError:
++                continue
++            info.filename, changed = name, True
++        if changed:
++            self.NameToInfo = {}
++            for info in self.filelist:
++                self.NameToInfo[info.filename] = info
++
++
+ def _required_literal(pattern):
+     """A necessary substring of a normalized fnmatch pattern, or no filter.
+ 
+@@ -326,6 +353,12 @@ def _remove_partial(path):
+     except OSError:
+         pass
+ 
++def _data_folder_path(data_folder, name):
++    """Where an archive member name lands: always inside data_folder (no root, drive or '..')."""
++    parts = [part for part in sanitize_file_path(name).replace('\\', '/').split('/')
++             if part not in ('', '.', '..')]
++    return os.path.join(data_folder, *parts) if parts else data_folder
++
+ def _probe_volume_case_insensitive(folder):
+     """True when this folder's volume folds case.
+ 
+@@ -485,6 +518,10 @@ class FileInfo:
+ # bytes or its target's name, and a folder has none.
+ HASHED_KINDS = frozenset(('file', 'stream', 'directory index', 'deleted', 'free space'))
+ 
++# --hash ALGORITHM: hashlib name -> the label of the staged-files TSV and its digest column.
++# SHA-256 goes in _file_path_list's sha256 column; any other in a column of its own name.
++HASH_ALGORITHMS = {'md5': 'MD5', 'sha1': 'SHA-1', 'sha256': 'SHA-256'}
++
+ 
+ # What peek() reads of a file by default: enough for the header of most formats.
+ PEEK_SIZE = 64 * 1024
+@@ -598,8 +635,7 @@ def staged_times(modified=None, accessed=None, changed=None, created=None, sourc
+ # (REAL, NULL when not recorded), written to the TSV as ISO 8601 UTC text ending in Z
+ # (or the number stored when datetime cannot hold it);
+ # the source, the readings with no zone and the UTC offsets are text, written as
+-# stored. They are written only when staged files are hashed (--hash): without it
+-# _file_path_list keeps its columns.
++# stored. They are written on every run, hashed (--hash) or not.
+ STAGED_TIME_COLUMNS = (
+     ('modified_time', 'REAL', 'Modified'),
+     ('accessed_time', 'REAL', 'Accessed'),
+@@ -612,8 +648,13 @@ STAGED_TIME_COLUMNS = (
+     ('utc_offsets_as_stored', 'TEXT', 'UTC offsets (as stored)'),
+ )
+ STAGED_TIME_SQL_COLUMNS = tuple((name, sql_type) for name, sql_type, _ in STAGED_TIME_COLUMNS)
+-STAGED_FILES_TSV_HEADER = ('Path in evidence\tKind\tSHA-256\t'
+-                           + '\t'.join(header for *_, header in STAGED_TIME_COLUMNS) + '\n')
++def staged_files_tsv_header(label='SHA-256'):
++    """The header of '_TSV Exports/_Staged files <label>.tsv'."""
++    return (f'Path in evidence\tKind\t{label}\t'
++            + '\t'.join(header for *_, header in STAGED_TIME_COLUMNS) + '\n')
++
++
++STAGED_FILES_TSV_HEADER = staged_files_tsv_header()
+ _UNIX_EPOCH = _datetime(1970, 1, 1, tzinfo=_timezone.utc)
+ 
+ 
+@@ -642,7 +683,7 @@ def utc_text(seconds):
+ 
+ 
+ def staged_files_tsv_line(file_info, kind, digest):
+-    """One row of _TSV Exports/_Staged files SHA-256.tsv (STAGED_FILES_TSV_HEADER)."""
++    """One row of '_TSV Exports/_Staged files <label>.tsv' (staged_files_tsv_header)."""
+     times = getattr(file_info, 'times', None) or NO_STAGED_TIMES
+     cells = [file_info.source_path, kind, digest or '',
+              utc_text(times.modified), utc_text(times.accessed), utc_text(times.changed),
+@@ -1232,8 +1273,7 @@ class FileSeekerTar(_IndexedNames, FileSeekerBase):
+         pattern = _PathPattern(filepattern)
+         for position in self._matching_positions(pattern):
+             member = self._search_members[position]
+-            clean_name = sanitize_file_path(member.name)
+-            full_path = os.path.join(self.data_folder, Path(clean_name))
++            full_path = _data_folder_path(self.data_folder, member.name)
+             if member.name not in self.copied or force:
+                 try:
+                     content = self._member_content(member)
+@@ -1278,7 +1318,7 @@ class FileSeekerTar(_IndexedNames, FileSeekerBase):
+     def _stage_other_versions(self, name):
+         """Stage each other version of a name whose entries hold different content."""
+         for index, member in self._other_versions.get(name, ()):
+-            base, ext = os.path.splitext(os.path.join(self.data_folder, Path(sanitize_file_path(name))))
++            base, ext = os.path.splitext(_data_folder_path(self.data_folder, name))
+             dest_path = self._unique_data_path(
+                 f'{base}~tar-entry-{index}{ext}', (name, index),
+                 hash_source=f'{name}~tar-entry-{index}')
+@@ -1664,7 +1704,7 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+ 
+     def __init__(self, zip_file_path, data_folder):
+         FileSeekerBase.__init__(self)
+-        self.zip_file = ZipFile(zip_file_path)
++        self.zip_file = _LexisZipFile(zip_file_path)
+         self.name_list = self.zip_file.namelist()
+         self.data_folder = data_folder
+         self.searched = {}
+@@ -1955,12 +1995,7 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+                 logfunc(f'{_zip_member_skip_reason(ex)}: {member} (entry {index}) ({ex})')
+ 
+     def _intended_extract_path(self, member):
+-        clean_member = sanitize_file_path(member)
+-        parts = [part for part in clean_member.replace('\\', '/').split('/')
+-                 if part not in ('', '.', '..')]
+-        if not parts:
+-            return self.data_folder
+-        return os.path.join(self.data_folder, *parts)
++        return _data_folder_path(self.data_folder, member)
+ 
+     def _extract_member(self, member, dest_path=None, source=None):
+         """Extract one member, sanitizing names ZipFile.extract() cannot write.
+@@ -1991,7 +2026,7 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+             if parent:
+                 os.makedirs(parent, exist_ok=True)
+             with self.zip_file.open(source) as fin, open(dest_path, 'wb') as fout:
+-                fout.write(fin.read())
++                copyfileobj(fin, fout, 1 << 20)
+         return dest_path
+ 
+     def cleanup(self):

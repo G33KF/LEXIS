@@ -1,0 +1,46 @@
+--- a/scripts/artifacts/wellbeing.py
++++ b/scripts/lexis_artifacts/LEXIS_Wellbeing.py
+@@ -91,9 +91,18 @@
+ 
+ 
+ def _ms_to_utc(value):
+-    if value:
+-        return datetime.datetime.fromtimestamp(int(value) / 1000, datetime.timezone.utc)
+-    return ''
++    try:  # LEXIS: a value out of range or not a number gives no date instead of stopping the artifact
++        return datetime.datetime.fromtimestamp(int(value) / 1000, datetime.timezone.utc) if value else ''
++    except (TypeError, ValueError, OverflowError, OSError):
++        return ''
++
++
++def _minutes(value):
++    """LEXIS: limit_millis in minutes to one decimal, blank for 0 or NULL, as stored when not a number."""
++    try:
++        return round(float(value) / 60000, 1) if value else ''
++    except (TypeError, ValueError):
++        return value
+ 
+ 
+ def _app_usage_dbs(context):
+@@ -202,19 +211,19 @@
+                        'WHERE package_id = apps._id ORDER BY reason))')
+         else:
+             reasons = 'NULL'
++        # LEXIS: every package Digital Wellbeing knows, also those with no timer, warning or suspension
+         all_rows = _rows(source_path, f'''
+             SELECT * FROM (
+                 SELECT package_name, is_system, allow_suspend, limit_millis, last_warning_epoch_millis,
+                     {reasons} AS reasons
+                 FROM apps)
+-            WHERE limit_millis OR last_warning_epoch_millis OR reasons IS NOT NULL
+             ORDER BY package_name
+         ''')
+         if all_rows is None:
+             continue
+         for package, system, allow, limit, warned, reasons in all_rows:
+             data_list.append((_ms_to_utc(warned), user, package, system, allow,
+-                              round(limit / 60000, 1) if limit else '', reasons or ''))
++                              _minutes(limit), reasons or ''))
+ 
+     data_headers = (('Last Timer Warning', 'datetime'), 'Android User', 'Package Name', 'System App (as stored)',
+                     'Allow Pause (as stored)', 'App Timer (minutes)', 'Paused (as stored)')

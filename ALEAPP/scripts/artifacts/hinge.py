@@ -8,7 +8,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Hinge",
+        "category": "Dating",
         "notes": "One row per app data directory. The values come from the app's own "
                  "basic_choices table, which holds rows keyed by attribute and apiId with the "
                  "chosen values marked selected. Where an attribute has more than one selected "
@@ -40,7 +40,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Hinge",
+        "category": "Dating",
         "notes": "One row per selected preference. The preference_choices table holds option rows "
                  "and marks some of them selected, so only the selected rows "
                  "are reported; on the tested device that was 22 of 89. Values are reported "
@@ -66,7 +66,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Hinge",
+        "category": "Dating",
         "notes": "One row per cached profile. These are profiles the app held locally, which "
                  "records that the app received them rather than that the account holder "
                  "looked at any particular one. Row Created and Row Updated are Unix "
@@ -95,7 +95,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Hinge",
+        "category": "Dating",
         "notes": "One row per media entry. Owner reads Account Holder for rows of the "
                  "player_media table. For rows of the subject_media table it carries the "
                  "profile's user "
@@ -124,7 +124,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Hinge",
+        "category": "Dating",
         "notes": "One row per answer. Owner reads Account Holder for rows of the player_answers "
                  "table. For rows of the subject_answers table it carries the profile's user id, "
                  "with the first name from the profiles table where one is held. The label is "
@@ -154,7 +154,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Hinge",
+        "category": "Dating",
         "notes": "One row per recorded event. Timestamp is an ISO 8601 value stored with a "
                  "trailing Z, reported as the UTC time it states. Event names are the "
                  "app's own labels, as stored. Subject is the profile identifier the event "
@@ -176,9 +176,9 @@ __artifacts_v2__ = {
                        "the times the app requested and received each one.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-19",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Hinge",
+        "category": "Dating",
         "notes": "One row per cache entry. The cache is a libcore.io.DiskLruCache in which "
                  "each entry is a pair of files, a metadata file holding the response "
                  "headers and a payload file holding the bytes; the bytes are checked in and "
@@ -190,8 +190,9 @@ __artifacts_v2__ = {
                  "which Coil release the app ships was not established. The remaining columns are "
                  "the response headers as stored. Source "
                  "Address is filled only where the entry name is the SHA-256 of an address in "
-                 "subject_media photoUrl, thumbnailUrl or videoUrl, or in player_media photoUrl, "
-                 "which on the tested device "
+                 "the photoUrl, thumbnailUrl or videoUrl column of subject_media or player_media. "
+                 "With subject_media's three columns and player_media photoUrl, that on the "
+                 "tested device "
                  "was 1 of 20 entries; the other 19 were served as WebP and none of those "
                  "addresses hashed to their entry names, so they could not be "
                  "tied to a profile. A sweep "
@@ -221,7 +222,6 @@ from scripts.artifacts.storagePathViews import canonical_path, unique_files
 from scripts.ilapfuncs import (
     artifact_processor,
     check_in_media,
-    get_sqlite_db_path,
     logfunc,
     open_sqlite_db_readonly,
 )
@@ -306,7 +306,7 @@ def _databases(paths):
         if os.path.basename(path) != _DATABASE:
             continue
         try:
-            database = open_sqlite_db_readonly(get_sqlite_db_path(path))
+            database = open_sqlite_db_readonly(path)
         except sqlite3.Error as ex:
             logfunc(f'Hinge: could not open {_DATABASE}: {ex}')
             continue
@@ -456,7 +456,7 @@ def hinge_account(context):
         'Education Attained (as stored)',
         'Source File',
     )
-    return data_headers, data_list, '; '.join(sorted(set(source_files)))
+    return data_headers, data_list, '\n'.join(sorted(set(source_files)))
 
 
 @artifact_processor
@@ -493,7 +493,7 @@ def hinge_account_preferences(context):
         'Sort Order',
         'Source File',
     )
-    return data_headers, data_list, '; '.join(sorted(set(source_files)))
+    return data_headers, data_list, '\n'.join(sorted(set(source_files)))
 
 
 @artifact_processor
@@ -620,7 +620,7 @@ def hinge_profiles(context):
         'User ID',
         'Source File',
     )
-    return data_headers, data_list, '; '.join(sorted(set(source_files)))
+    return data_headers, data_list, '\n'.join(sorted(set(source_files)))
 
 
 @artifact_processor
@@ -694,7 +694,7 @@ def hinge_media(context):
         'Content ID',
         'Source File',
     )
-    return data_headers, data_list, '; '.join(sorted(set(source_files)))
+    return data_headers, data_list, '\n'.join(sorted(set(source_files)))
 
 
 @artifact_processor
@@ -748,7 +748,7 @@ def hinge_answers(context):
         'Question ID',
         'Source File',
     )
-    return data_headers, data_list, '; '.join(sorted(set(source_files)))
+    return data_headers, data_list, '\n'.join(sorted(set(source_files)))
 
 
 @artifact_processor
@@ -803,7 +803,7 @@ def hinge_activity(context):
         'Event ID',
         'Source File',
     )
-    return data_headers, data_list, '; '.join(sorted(set(source_files)))
+    return data_headers, data_list, '\n'.join(sorted(set(source_files)))
 
 
 @artifact_processor
@@ -818,8 +818,10 @@ def hinge_cached_images(context):
         for _, database in _databases(paths):
             for statement in ('SELECT photoUrl FROM subject_media',
                               'SELECT thumbnailUrl FROM subject_media',
+                              'SELECT videoUrl FROM subject_media',
                               'SELECT photoUrl FROM player_media',
-                              'SELECT videoUrl FROM subject_media'):
+                              'SELECT thumbnailUrl FROM player_media',
+                              'SELECT videoUrl FROM player_media'):
                 for (address,) in _rows(database, statement):
                     if address:
                         addresses[hashlib.sha256(address.encode()).hexdigest()] = address
@@ -909,4 +911,4 @@ def hinge_cached_images(context):
         'Cache Entry Name',
         'Source File',
     )
-    return data_headers, data_list, '; '.join(sorted(set(source_files)))
+    return data_headers, data_list, '\n'.join(sorted(set(source_files)))

@@ -35,8 +35,7 @@ public sealed class ContactDirectory
         _chatCategory = chat.Category;
         _media = new MediaResolver(s);
         foreach (var a in s.Manifest.Artifacts
-                     .Where(a => a != chat && a.Conversation is null && a.RecordCount <= MaxRows &&
-                                 (a.Name.Contains("contact", StringComparison.OrdinalIgnoreCase) || a.Category.Contains("contact", StringComparison.OrdinalIgnoreCase)))
+                     .Where(a => a != chat && IsContacts(a) && a.RecordCount <= MaxRows)
                      .OrderBy(a => a.Category == chat.Category ? 0 : 1))
         {
             var cols = ArtifactQuery.ExistingColumns(con, a);
@@ -60,6 +59,10 @@ public sealed class ContactDirectory
         }
     }
 
+    /// <summary>A contact artifact: its name or category says "contact" and it is not a chat.</summary>
+    public static bool IsContacts(ArtifactInfo a) => a.Conversation is null &&
+        (a.Name.Contains("contact", StringComparison.OrdinalIgnoreCase) || a.Category.Contains("contact", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>The exact-match key of an identifier, or null when it is too short to identify anyone.</summary>
     public static string? Key(string value)
     {
@@ -67,7 +70,8 @@ public sealed class ContactDirectory
         return v.Length >= 3 && !(v.All(char.IsAsciiDigit) && v.Length < 7) ? v : null;
     }
 
-    /// <summary>"tel:" + the last nine digits of a phone-shaped value, or null.</summary>
+    /// <summary>"tel:" + the last nine digits of a phone-shaped value, or null: the bucket a number is looked up in (and a
+    /// phone-shape test), never its identity: <see cref="Find"/> compares with <see cref="CrossDevice.PhoneKey"/>.</summary>
     public static string? TelKey(string value)
     {
         if (!PhoneLike.IsMatch(value.Trim())) return null;
@@ -90,9 +94,13 @@ public sealed class ContactDirectory
                                .Select(h => (h.Row, h.Col, h.Value, "exact")));
             if (tel is not null && index.TryGetValue(tel, out var t))
             {
-                var d = Digits(id);
-                hits.AddRange(t.Where(h => Digits(h.Value) is var hd && (hd.EndsWith(d, StringComparison.Ordinal) || d.EndsWith(hd, StringComparison.Ordinal)))
-                               .Select(h => (h.Row, h.Col, h.Value, Digits(h.Value) == d ? "same digits" : "phone digits, prefix ignored")));
+                // with a country code every digit must be equal; without one, only the one international number ending with it
+                var idKey = CrossDevice.PhoneKey(id, true);
+                var keyed = t.Select(h => (h, k: CrossDevice.PhoneKey(h.Value, true))).Where(x => x.k is not null && idKey is not null).ToList();
+                var alias = CrossDevice.PhoneAliases(keyed.Select(x => x.k!).Append(idKey ?? ""));
+                string R(string k) => alias.GetValueOrDefault(k, k);
+                hits.AddRange(keyed.Where(x => R(x.k!) == R(idKey!))
+                               .Select(x => (x.h.Row, x.h.Col, x.h.Value, x.k == idKey ? "same number" : "national number, one international match")));
             }
             if (hits.Count == 0) continue;                              // this source does not hold the identifier
             if (hits.Select(h => h.Row).Distinct().Count() > 1) return null; // ambiguous here: never fall through to another source

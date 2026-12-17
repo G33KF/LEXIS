@@ -10,7 +10,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-28",
         "last_update_date": "2026-08-29",
         "requirements": "blackboxprotobuf",
-        "category": "Google Play Movies & TV",
+        "category": "Music, Video & News",
         "notes": "Source is purchase_store.db. On some of the database copies tested the database "
                  "file itself held no tables at all and every row was in the write ahead log, so "
                  "the path pattern collects the sidecars and they must be carried alongside the "
@@ -65,7 +65,7 @@ __artifacts_v2__ = {
                  "config_proto held content rating systems, Play API endpoints and "
                  "feature flags. This artifact reads only field 1.",
         "paths": ('*/com.google.android.videos/databases/purchase_store.db*',),
-        "output_types": ["standard"],
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "film",
         "sample_data": {
             "anne_a15": "Android 15 | com.google.android.videos | 1 row",

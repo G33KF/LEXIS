@@ -6,31 +6,38 @@ __artifacts_v2__ = {
                        "and the media file.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-06-24",
-        "last_update_date": "2026-10-07",
+        "last_update_date": "2026-12-14",
         "requirements": "none",
-        "category": "Photos",
+        "category": "Photos & Media",
         "notes": "Rows are limited to ZKIND = 0 where the column exists (labelled '0-Photo-0' in "
                  "Scott Koenig's query, "
                  "https://github.com/ScottKjr3347/iOS_Local_PL_Photos.sqlite_Queries/blob/860ea4c4ebf80a827bee5c4b639d848bf1350d7b/iOS15/Previous_Queries/iOS15_LPL_Phsql_Locations.txt#L257-L260) "
                  "and to file names ending in HEIC, HEIF, JPG, JPEG or PNG. Only assets with a "
-                 "matching on-disk image file and readable EXIF are output. The number of assets "
+                 "matching on-disk image file and at least one EXIF tag in the main image IFD are output. "
+                 "The EXIF reader is chosen by the file's content, not its name: a file whose bytes at offsets 4 to 7 are "
+                 "ftyp is read with heicreader, and any other file with Pillow. On iphone11_ios17, 2 files "
+                 "named .HEIC held JPEG content and are read with Pillow. The number of assets "
                  "skipped for each reason is written to the run log, not to the table. Search "
                  "patterns cover files in DCIM and PhotoCloudSharingData whose names end in .HEIC, "
-                 ".HEIF, .JPG, .JPEG or .PNG in any ASCII letter case. This extends only extension "
-                 "discovery; directory and basename matching behavior is unchanged. Original contribution "
-                 "credited to @abrignoni. DB Created is ZDATECREATED and DB Modified is "
+                 ".HEIF, .JPG, .JPEG or .PNG in any ASCII letter case. Original contribution "
+                 "credited to @abrignoni. Bundle Creator reads ZADDITIONALASSETATTRIBUTES.ZCREATORBUNDLEID "
+                 "and Imported by Bundle ID reads ZADDITIONALASSETATTRIBUTES.ZIMPORTEDBYBUNDLEIDENTIFIER; "
+                 "whichever column a library lacks is reported empty (on jess_ios15, Bundle Creator is "
+                 "empty because ZCREATORBUNDLEID is absent, and 1 of 12 rows carries a value in Imported "
+                 "by Bundle ID). DB Created is ZDATECREATED and DB Modified is "
                  "ZMODIFICATIONDATE from the asset table, read as seconds from 2001-01-01 and "
                  "shown in UTC. What event sets each value is not established here; ZADDEDDATE is "
-                 "not read. File DateTime and File DateTimeOriginal are EXIF tags 306 and 36867 "
-                 "from the media file; Cache DateTime is ZEXIFTIMESTAMPSTRING from Photos.sqlite. "
+                 "not read. File DateTime is EXIF tag 306 from the main image IFD and File DateTimeOriginal "
+                 "is tag 36867 from the Exif sub-IFD of the media file; Cache DateTime is ZEXIFTIMESTAMPSTRING from Photos.sqlite. "
                  "All three are strings with no time zone recorded and are reported as stored. "
                  "EXIF offset tags 36880 to 36882 are not read. The comparisons use wall-clock "
                  "readings and do not establish a zone for any given file. DB Modify Lag is the interval "
                  "from DB Created to DB Modified; its cause is not established. DB Modify Drift is "
-                 "Yes when DB Modify Lag is more than 5 minutes. A stored ZLATITUDE or ZLONGITUDE "
-                 "of -180 is shown as blank in DB Latitude and DB Longitude and is treated as no "
-                 "database coordinates when Coordinate Mismatch is computed. Reading -180 as no "
-                 "stored location is this module's own treatment; Scott Koenig's published queries "
+                 "Yes when DB Modify Lag is more than 5 minutes. DB Latitude and DB Longitude are "
+                 "ZLATITUDE and ZLONGITUDE as stored, including a stored -180; what a stored -180 "
+                 "means is not established here. When the stored latitude is outside -90 to 90 the "
+                 "pair cannot be a position, and Coordinate Mismatch treats it as no database "
+                 "coordinates. Scott Koenig's published queries "
                  "print a stored latitude or longitude of -180.0 as the text -180.0 and give it no "
                  "stated meaning (iOS15_LPL_Phsql_Locations.txt lines 148 to 151, "
                  "https://github.com/ScottKjr3347/iOS_Local_PL_Photos.sqlite_Queries/blob/860ea4c4ebf80a827bee5c4b639d848bf1350d7b/iOS15/Previous_Queries/iOS15_LPL_Phsql_Locations.txt#L148-L151). "
@@ -80,22 +87,20 @@ __artifacts_v2__ = {
     }
 }
 
-import io
 import os
 import sqlite3
 from datetime import datetime, timedelta
 
+import heicreader
 from PIL import Image
-from pillow_heif import register_heif_opener
 
-from scripts.ilapfuncs import (artifact_processor, check_in_embedded_media, check_in_media,
+from scripts.ilapfuncs import (artifact_processor, check_in_media,
                                does_column_exist_in_db, does_table_exist_in_db,
                                get_sqlite_db_records, logfunc)
 
-register_heif_opener()
-
-_EXIF_ERRORS = (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError)
-_NO_LOCATION = -180.0
+_EXIF_ERRORS = (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError,
+                heicreader.HeicReaderError)
+_MAX_LATITUDE = 90.0
 _DB_MODIFY_DRIFT_THRESHOLD = timedelta(minutes=5)
 _TIMESTAMP_TOLERANCE = timedelta(seconds=2)
 _MAX_UTC_OFFSET = timedelta(hours=14)
@@ -117,10 +122,6 @@ _EXIF_TAG_NAMES = {
 
 def _is_exif_image_path(path):
     return str(path).upper().endswith(_IMAGE_EXTENSIONS)
-
-
-def _is_heic_path(path):
-    return str(path).upper().endswith(('.HEIC', '.HEIF'))
 
 
 def _resolved_path_matches(resolved_path, zdirectory, zfilename):
@@ -155,21 +156,18 @@ def isclose(a, b, rel_tol=1e-06, abs_tol=0.0):
 
 
 def _normalize_db_coord(value):
-    """Photos.sqlite uses -180 as a no-location sentinel."""
+    """Return the stored coordinate as a float, or None when it is absent or not a number."""
     if value is None or value == '':
         return None
     try:
-        coord = float(value)
+        return float(value)
     except (TypeError, ValueError):
         return None
-    if abs(coord - _NO_LOCATION) < 1e-6:
-        return None
-    return coord
 
 
 def _format_db_coord(value):
-    coord = _normalize_db_coord(value)
-    return '' if coord is None else coord
+    """Report the coordinate as stored; only SQL NULL becomes a blank cell."""
+    return '' if value is None else value
 
 
 def _parse_exif_datetime(value):
@@ -282,7 +280,10 @@ def _file_vs_db_metrics(file_dt_str, db_created_str):
 def _coordinate_mismatch(db_lat, db_lon, file_lat, file_lon):
     norm_db_lat = _normalize_db_coord(db_lat)
     norm_db_lon = _normalize_db_coord(db_lon)
-    has_db = norm_db_lat is not None and norm_db_lon is not None
+    # A latitude outside -90 to 90 cannot be a position, so such a stored
+    # pair (for example -180, -180) is not compared with the file's GPS.
+    has_db = (norm_db_lat is not None and norm_db_lon is not None
+              and abs(norm_db_lat) <= _MAX_LATITUDE)
     has_file = file_lat != '' and file_lon != ''
     if not has_db and not has_file:
         return 'No'
@@ -322,10 +323,29 @@ def _gps_from_ifd(gps_ifd):
         return '', ''
 
 
+def _is_iso_media(path):
+    """True when the file starts with an ISO base media file box of type ftyp."""
+    with open(path, 'rb') as handle:
+        return handle.read(8)[4:8] == b'ftyp'
+
+
 def _read_file_exif(path):
-    """Read EXIF once: timestamps, GPS, and a formatted tag dump."""
-    with Image.open(path) as image:
-        exif = image.getexif()
+    """Read EXIF once: timestamps, GPS, and a formatted tag dump of the main image IFD.
+
+    The reader is chosen by content, not by the file name: a file whose bytes at offsets 4 to 7 are
+    ``ftyp`` (an ISO base media file, which HEIC and HEIF are) has its Exif block read with
+    heicreader, as stored: its Orientation is the value in the file. Any other file is opened
+    with Pillow, so JPEG content under a .HEIC name is still read. DateTimeOriginal lives in
+    the Exif sub-IFD, not the main one.
+    """
+    if _is_iso_media(path):
+        exif = Image.Exif()
+        raw = heicreader.raw_exif(path)
+        if raw:
+            exif.load(raw)
+    else:
+        with Image.open(path) as image:
+            exif = image.getexif()
     if not exif:
         return '', '', '', '', ''
 
@@ -339,6 +359,10 @@ def _read_file_exif(path):
         elif tag_id == 36867:
             file_datetime_original = str(value)
 
+    exif_ifd = exif.get_ifd(0x8769)
+    if not file_datetime_original and 36867 in exif_ifd:
+        file_datetime_original = str(exif_ifd[36867])
+
     file_lat, file_lon = _gps_from_ifd(exif.get_ifd(0x8825))
     return file_datetime, file_datetime_original, file_lat, file_lon, '\n'.join(tag_lines)
 
@@ -351,11 +375,13 @@ def get_asset_table_name(db_path):
     return None
 
 
-def _build_query(asset_table, has_additional, has_exif_cache, has_creator, has_zkind):
+def _build_query(asset_table, has_additional, has_exif_cache, has_creator, has_imported, has_zkind):
     exif_cache = ('ZADDITIONALASSETATTRIBUTES.ZEXIFTIMESTAMPSTRING'
                   if has_exif_cache else "''")
     creator = ('ZADDITIONALASSETATTRIBUTES.ZCREATORBUNDLEID'
                if has_creator else "''")
+    imported = ('ZADDITIONALASSETATTRIBUTES.ZIMPORTEDBYBUNDLEIDENTIFIER'
+                if has_imported else "''")
     join = (f'LEFT JOIN ZADDITIONALASSETATTRIBUTES ON '
             f'{asset_table}.ZADDITIONALATTRIBUTES = ZADDITIONALASSETATTRIBUTES.Z_PK'
             if has_additional else '')
@@ -369,7 +395,8 @@ def _build_query(asset_table, has_additional, has_exif_cache, has_creator, has_z
         {asset_table}.ZLATITUDE,
         {asset_table}.ZLONGITUDE,
         {exif_cache},
-        {creator}
+        {creator},
+        {imported}
     FROM {asset_table}
     {join}
     {photo_filter}
@@ -389,6 +416,7 @@ def photosDbexif(context):
         'Directory',
         'Filename',
         'Bundle Creator',
+        'Imported by Bundle ID',
         'DB Modify Lag',
         'DB Modify Drift',
         'File DateTime (no zone recorded)',
@@ -425,11 +453,14 @@ def photosDbexif(context):
         has_creator = (has_additional
                        and does_column_exist_in_db(file_found, 'ZADDITIONALASSETATTRIBUTES',
                                                    'ZCREATORBUNDLEID'))
+        has_imported = (has_additional
+                        and does_column_exist_in_db(file_found, 'ZADDITIONALASSETATTRIBUTES',
+                                                    'ZIMPORTEDBYBUNDLEIDENTIFIER'))
         has_zkind = does_column_exist_in_db(file_found, asset_table, 'ZKIND')
 
         try:
             rows = get_sqlite_db_records(file_found, _build_query(
-                asset_table, has_additional, has_exif_cache, has_creator, has_zkind))
+                asset_table, has_additional, has_exif_cache, has_creator, has_imported, has_zkind))
         except sqlite3.Error as ex:
             logfunc(f'Error processing Photos.sqlite Analysis: {ex}')
             continue
@@ -439,7 +470,7 @@ def photosDbexif(context):
         skipped_no_exif = 0
         for row in rows:
             (zdatecreated, zmodificationdate, zdirectory, zfilename, zlatitude, zlongitude,
-             cache_datetime, zbundlecreator) = row
+             cache_datetime, zbundlecreator, zimportedbybundleid) = row
 
             if zfilename and not _is_exif_image_path(zfilename):
                 skipped_non_image += 1
@@ -464,19 +495,8 @@ def photosDbexif(context):
                 skipped_no_exif += 1
                 continue
 
-            thumb = ''
-            searchbase = os.path.basename(media_path)
-            if _is_heic_path(media_path):
-                try:
-                    with io.BytesIO() as buf:
-                        Image.open(media_path).save(buf, format='JPEG')
-                        thumb = check_in_embedded_media(
-                            media_path, buf.getvalue(), f'{searchbase}.jpg',
-                            force_type='image/jpeg', force_extension='jpg')
-                except _EXIF_ERRORS as ex:
-                    logfunc(f'Error converting HEIC thumbnail on {media_path}: {ex}')
-            else:
-                thumb = check_in_media(media_path)
+            # check_in_media attaches a HEIC as a JPEG copy the report can show.
+            thumb = check_in_media(media_path) or ''
 
             db_modify_lag, db_modify_drift = _db_modify_metrics(zdatecreated, zmodificationdate)
             primary_file_dt = _primary_file_datetime(file_datetime, file_datetime_original)
@@ -492,6 +512,7 @@ def photosDbexif(context):
                 zdirectory,
                 zfilename,
                 zbundlecreator or '',
+                zimportedbybundleid or '',
                 db_modify_lag,
                 db_modify_drift,
                 file_datetime,
@@ -518,7 +539,7 @@ def photosDbexif(context):
 
         sources.append(context.get_relative_path(file_found))
 
-    order = (0, 1, 8, 9, 10, 2, 3, 4, 5, 6, 7, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+    order = (0, 1, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)
     data_headers = tuple(data_headers[i] for i in order)
     data_list = [tuple(row[i] for i in order) for row in data_list]
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

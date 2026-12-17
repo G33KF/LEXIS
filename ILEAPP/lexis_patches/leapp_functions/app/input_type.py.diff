@@ -1,0 +1,18 @@
+diff --git a/base/leapp_functions/app/input_type.py b/local/leapp_functions/app/input_type.py
+index 589b632..98cf86b 100644
+--- a/base/leapp_functions/app/input_type.py
++++ b/local/leapp_functions/app/input_type.py
+@@ -207,9 +207,10 @@ def unwrap(key, wrapped):
+     return AES.new(key, AES.MODE_KW).unseal(wrapped)
+ 
+ 
+-def log_backup_password(passcode):
+-    """ The line of the log that records the password of an encrypted backup, in clear. """
+-    logfunc(f"Manifest.db was successfully decrypted with passcode {passcode}")
++def log_backup_password(passcode):  # pylint: disable=unused-argument
++    """ The line of the log that records the opening of an encrypted backup.
++    LEXIS: the password is never written to the log or the report. """
++    logfunc("Manifest.db was successfully decrypted with the given password")
+ 
+ 
+ def decrypt_itunes_backup(directory, passcode):

@@ -1,0 +1,303 @@
+--- a/scripts/artifacts/chatgpt2.py
++++ b/scripts/lexis_artifacts/LEXIS_ChatGPT2.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/chatgpt2.py (ALEAPP upstream eed4c44a) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ # pylint: disable=E0606,E1120,E1123,W0611,W0702,W0718
+ __artifacts_v2__ = {
+     "get_chatpgt2": {
+@@ -41,9 +43,27 @@
+                  "app data directory holds the database, read from its path; the databases read are "
+                  "listed in the report's source paths once they gave rows. No public image holds ChatGPT for a second "
+                  "Android user or under both storage views, so those paths are exercised by the unit "
+-                 "test only.",
++                 "test only. "
++                 "LEXIS additions: a message no chunk holds is read from DBMessage.messageNode where that "
++                 "column exists. A message whose JSON does not parse, or whose content is not an object, is "
++                 "kept as a row with its text as stored instead of being skipped, and a chunk that is not "
++                 "valid UTF-8 is decoded with the invalid bytes replaced. Where a message has neither "
++                 "conversation_id nor created_date and its content object has one of them, as earlier app "
++                 "versions stored messages, times, conversation and role are read from that content object. "
++                 "Conversation ID falls back further to DBMessage.conversationId where that column exists. "
++                 "Creation Time and Modified Time accept any ISO 8601 time with Z or an offset; a time "
++                 "without one is left blank and named in the run log, as its zone is not recorded. A "
++                 "conversation of DBConversation with no stored message is listed once with its title and "
++                 "its creation and modification times, so every conversation appears. Attachments shows the "
++                 "files named by the message's attachments (their id or name) or by an image part's "
++                 "asset_pointer, found by exact file name, with or without extension, in the cache/files or "
++                 "files folders of the same app data directory; Attachment Names lists what the message "
++                 "records. The attachment fields and their link to files on disk follow the shape of the "
++                 "app's message JSON as read from the code and have not been checked against an extraction "
++                 "holding attachments.",
+         "paths": ('**/com.openai.chatgpt/databases/*conversations.db*',
+-                  '*/com.openai.chatgpt/files/sessions/*/databases/*_conversations.db*'),
++                  '*/com.openai.chatgpt/files/sessions/*/databases/*_conversations.db*',
++                  '**/com.openai.chatgpt/cache/files/*', '**/com.openai.chatgpt/files/*'),
+         "html_columns": ['Content'],
+         "output_types": "standard",
+         "artifact_icon": "loader",
+@@ -59,6 +79,7 @@
+                 "directionSentValue": "User",
+                 "timeColumn": "Creation Time",
+                 "senderColumn": "Role",
++                "mediaColumn": "Attachments",
+             }
+         },
+     }
+@@ -69,9 +90,9 @@
+ import json
+ from datetime import datetime, timezone
+ from collections import defaultdict
+-from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly
++from scripts.ilapfuncs import artifact_processor, check_in_media, logfunc, open_sqlite_db_readonly
+ from scripts.html_safe import safe_source
+-from scripts.artifacts.storagePathViews import android_user, unique_files
++from scripts.artifacts.storagePathViews import android_user, canonical_path, unique_files
+ 
+ 
+ def as_text(value):
+@@ -83,9 +104,64 @@
+     return str(value)
+ 
+ 
++_PACKAGE = 'com.openai.chatgpt'
++
++
++def _container(context, path):
++    '''The app's data folder the file sits in, the same for every storage view of it.'''
++    key = canonical_path(context.get_relative_path(path))[0].replace('\\', '/')
++    parts = key.split('/')
++    return '/'.join(parts[:parts.index(_PACKAGE) + 1]) if _PACKAGE in parts else key
++
++
++def _utc(value):
++    '''An ISO 8601 time with Z or an offset, as UTC; '' when absent, or without an offset (its zone is not
++    recorded, and reading it as the examiner's own zone would shift it).'''
++    if not value or not isinstance(value, str):
++        return ''
++    try:
++        parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
++    except ValueError:
++        parsed = None
++    if parsed is None or parsed.tzinfo is None:
++        logfunc(f'ChatGPT: time {value!r} is not an ISO 8601 time with an offset; left blank')
++        return ''
++    return parsed.astimezone(timezone.utc)
++
++
++def _attachments(content):
++    '''The attachments a message records, each as the names it may be stored under.'''
++    found = []
++    inner = content.get('content') if isinstance(content.get('content'), dict) else {}
++    for source in (content.get('attachments'), inner.get('attachments'),
++                   (content.get('metadata') or {}).get('attachments') if isinstance(content.get('metadata'), dict) else None):
++        if isinstance(source, list):
++            for att in source:
++                if isinstance(att, dict):
++                    keys = [str(att[k]) for k in ('id', 'file_id', 'name', 'file_name', 'fileName') if att.get(k)]
++                    if keys:
++                        found.append(keys)
++                elif isinstance(att, str) and att:
++                    found.append([att])
++    # pictures in a multimodal message point at their file as file-service://<id>
++    parts = inner.get('parts') if isinstance(inner.get('parts'), list) else content.get('content')
++    for part in parts if isinstance(parts, list) else []:
++        if isinstance(part, dict) and isinstance(part.get('asset_pointer'), str):
++            found.append([part['asset_pointer'].rsplit('/', 1)[-1]])
++    return found
++
++
+ @artifact_processor
+ def get_chatpgt2(context):
+     files_found = unique_files(context)
++    # LEXIS: files of the app's cache/files and files folders, by (app data folder, name) and (app data folder,
++    # name without extension), for the attachments a message names
++    on_disk = {}
++    for found in files_found:
++        found = str(found)
++        if os.path.isfile(found) and '/databases/' not in found.replace('\\', '/'):
++            for key in (os.path.basename(found), os.path.splitext(os.path.basename(found))[0]):
++                on_disk.setdefault((_container(context, found), key), found)
+ 
+     data_list = []
+     # The HTML report shows Content escaped; LAVA and the TSV keep the text unescaped
+@@ -102,17 +178,29 @@
+             account = name[:-len('_conversations.db')] if name.endswith('_conversations.db') else ''
+             user = android_user(relative)
+             db = open_sqlite_db_readonly(file_found)
++            if db is None:
++                continue
+             cursor = db.cursor()
+-
+-            # Fetch conversations
+-            cursor.execute('''
+-            SELECT id, conversation FROM DBConversation
+-            ''')
++            container = _container(context, file_found)
++            tables = {row[0] for row in cursor.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
++
++            # Fetch conversations (LEXIS: a missing table or a record that is NULL or not JSON is no stop)
+             conversations = {}
+-            for row in cursor.fetchall():
+-                conversation_id = row[0]
+-                conversation_data = json.loads(row[1])
+-                conversations[conversation_id] = conversation_data.get('title', 'Unknown Conversation')
++            conversation_records = {}
++            if 'DBConversation' in tables:
++                cursor.execute('''
++                SELECT id, conversation FROM DBConversation
++                ''')
++                for row in cursor.fetchall():
++                    conversation_id = row[0]
++                    try:
++                        conversation_data = json.loads(row[1]) if row[1] else {}
++                    except (json.JSONDecodeError, TypeError):
++                        conversation_data = {}
++                    if not isinstance(conversation_data, dict):
++                        conversation_data = {}
++                    conversation_records[conversation_id] = conversation_data
++                    conversations[conversation_id] = conversation_data.get('title', 'Unknown Conversation')
+ 
+             # Fetch message chunks
+             # Newer schemas key DBMessageChunk on (conversationId, messageId, chunkIndex),
+@@ -121,17 +209,29 @@
+             # schemas key it on (messageId, chunkIndex) and have no conversationId.
+             chunk_columns = {row[1] for row in cursor.execute('PRAGMA table_info(DBMessageChunk)')}
+             conversation_column = 'conversationId' if 'conversationId' in chunk_columns else 'NULL'
+-            cursor.execute(f'''
+-            SELECT {conversation_column}, messageId, chunkIndex, chunk FROM DBMessageChunk
+-            ''')
+-            rows = cursor.fetchall()
++            rows = []
++            if 'DBMessageChunk' in tables:
++                cursor.execute(f'''
++                SELECT {conversation_column}, messageId, chunkIndex, chunk FROM DBMessageChunk
++                ''')
++                rows = cursor.fetchall()
++            # LEXIS: DBMessage.messageNode holds messages no chunk holds, and DBMessage.conversationId the
++            # conversation of a message, where the table has those columns
++            message_columns = ({row[1] for row in cursor.execute('PRAGMA table_info(DBMessage)')}
++                               if 'DBMessage' in tables else set())
++            node_conversation = 'conversationId' if 'conversationId' in message_columns else 'NULL'
++            nodes = (cursor.execute(f'SELECT id, {node_conversation}, messageNode FROM DBMessage').fetchall()
++                     if 'messageNode' in message_columns else [])
++            stored_conversations = {message_id: conversation for message_id, conversation in cursor.execute(
++                'SELECT id, conversationId FROM DBMessage')} if 'conversationId' in message_columns else {}
+             db.close()
+ 
+             message_chunks = defaultdict(list)
+             for chunk_conversation, message_id, chunk_index, chunk_blob in rows:
+                 try:
+                     # Decode BLOB to text (assuming UTF-8 encoding)
+-                    chunk_str = chunk_blob.decode('utf-8')
++                    chunk_str = (chunk_blob.decode('utf-8', errors='replace') if isinstance(chunk_blob, bytes)
++                                 else str(chunk_blob or ''))  # LEXIS: invalid bytes replaced, not dropped
+                     message_chunks[(chunk_conversation, message_id)].append((chunk_index, chunk_str))
+                 except Exception as e:
+                     print(f"Decoding error for message {message_id}, chunk {chunk_index}: {e}")
+@@ -151,30 +251,38 @@
+                     print(f"JSON parse error for message {key[1]}: {e}")
+                     reconstructed_messages[key] = full_json_str  # Or skip/log/etc.
+ 
++            # LEXIS: a message no chunk holds, from DBMessage.messageNode
++            chunked = {message_id for _, message_id in message_chunks}
++            for message_id, conversation, node in nodes:
++                key = (conversation if conversation_column != 'NULL' else None, message_id)
++                if key in reconstructed_messages or (key[0] is None and message_id in chunked) or node is None:
++                    continue
++                try:
++                    reconstructed_messages[key] = json.loads(node)
++                except (json.JSONDecodeError, TypeError):
++                    reconstructed_messages[key] = node if isinstance(node, str) else str(node)
++
+             # Print one result as a check
+             for (chunk_conversation, message_id), message in list(reconstructed_messages.items()):
+-                if not isinstance(message, dict) or not isinstance(message.get('content'), dict):
+-                    logfunc(f'Skipping ChatGPT message {message_id}: unrecognized message structure')
++                # LEXIS: earlier app versions kept times, conversation and role one level down, under 'content'
++                inner = message.get('content') if isinstance(message, dict) else None
++                if (isinstance(inner, dict) and 'conversation_id' not in message and 'created_date' not in message
++                        and ('conversation_id' in inner or 'created_date' in inner)):
++                    message = inner
++                if not isinstance(message, dict):
++                    # LEXIS: kept as a row with its text as stored, not skipped
++                    logfunc(f'ChatGPT message {message_id}: unrecognized message structure; its text is kept as stored')
++                    text = as_text(message)
++                    conversation_id = chunk_conversation or stored_conversations.get(message_id) or ''
++                    conversation_title = conversations.get(conversation_id, 'Unknown Conversation')
++                    data_list.append(('', '', '', conversation_title, text, '', message_id, conversation_id, account,
++                                      user, '', ''))
++                    data_list_html.append(('', '', '', conversation_title, safe_source(text), '', message_id,
++                                           conversation_id, account, user, '', ''))
+                     continue
+-                cdt = ''
+-                mdt = ''
+-                creationdate = message.get('created_date','')
+-                if creationdate:
+-                    try:
+-                        cdt = datetime.strptime(creationdate, "%Y-%m-%dT%H:%M:%S.%fZ")
+-                    except:
+-                        cdt = datetime.strptime(creationdate, "%Y-%m-%dT%H:%M:%SZ")
+-                    cdt = cdt.replace(tzinfo=timezone.utc)
+-                else:
+-                    cdt = creationdate
+-
+-                modificationdate = message.get('modification_date','')
+-                if modificationdate:
+-                    try:
+-                        mdt = datetime.strptime(modificationdate, "%Y-%m-%dT%H:%M:%S.%fZ")
+-                    except:
+-                        mdt = datetime.strptime(modificationdate, "%Y-%m-%dT%H:%M:%SZ")
+-                    mdt = mdt.replace(tzinfo=timezone.utc)
++                # LEXIS: any ISO 8601 time with Z or an offset; one without is left blank and logged
++                cdt = _utc(message.get('created_date', ''))
++                mdt = _utc(message.get('modification_date', ''))
+ 
+                 # The message text is content.content. A message with no text
+                 # field (content holding only parts or a type) keeps the object.
+@@ -189,7 +297,8 @@
+                     references = ''
+ 
+                 # Get conversation title
+-                conversation_id = message.get('conversation_id') or chunk_conversation
++                conversation_id = (message.get('conversation_id') or chunk_conversation
++                                   or stored_conversations.get(message_id))
+                 conversation_title = conversations.get(conversation_id, 'Unknown Conversation')
+ 
+                 role = message.get('role')
+@@ -199,13 +308,32 @@
+                 text = as_text(chunkdata)
+                 references = as_text(references)
+ 
++                # LEXIS: the files the message's attachments name, in the same app data folder
++                names, media = [], []
++                for keys in _attachments(message):
++                    names.append(keys[-1])
++                    ref = next((on_disk[(container, k)] for k in keys if (container, k) in on_disk), None)
++                    media_ref = check_in_media(ref, os.path.basename(ref)) if ref else None
++                    if media_ref:
++                        media.append(media_ref)
++                attachments = media[0] if len(media) == 1 else media or ''
++
+                 data_list.append((cdt, mdt, role, conversation_title, text, references, message_id, conversation_id,
+-                                  account, user))
++                                  account, user, attachments, '\n'.join(names)))
+                 data_list_html.append((cdt, mdt, role, conversation_title, safe_source(text), references, message_id,
+-                                       conversation_id, account, user))
++                                       conversation_id, account, user, attachments, '\n'.join(names)))
++            # LEXIS: a conversation with no stored message is listed once, with its title and times
++            seen = {row[7] for row in data_list[before:]}
++            for conversation_id, record in conversation_records.items():
++                if conversation_id not in seen:
++                    row = (_utc(record.get('creation_date')), _utc(record.get('modification_date')), '',
++                           conversations[conversation_id], '', '', '', conversation_id, account, user, '', '')
++                    data_list.append(row)
++                    data_list_html.append(row)
+             if len(data_list) > before:
+                 sources.append(file_found)
+ 
+-    data_headers = (('Creation Time', 'datetime'), ('Modified Time', 'datetime'), 'Role', 'Conversation Title', 'Content', 'Content References', 'Message ID', 'Conversation ID', 'Account', 'Android User')
++    data_headers = (('Creation Time', 'datetime'), ('Modified Time', 'datetime'), 'Role', 'Conversation Title', 'Content', 'Content References', 'Message ID', 'Conversation ID', 'Account', 'Android User',
++                    ('Attachments', 'media'), 'Attachment Names')
+ 
+     return data_headers, (data_list, data_list_html), '\n'.join(sources)

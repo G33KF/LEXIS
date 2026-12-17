@@ -1,0 +1,553 @@
+diff --git a/base/scripts/search_files.py b/local/scripts/search_files.py
+index 2cd487b..dff0ef4 100644
+--- a/base/scripts/search_files.py
++++ b/local/scripts/search_files.py
+@@ -147,6 +147,33 @@ class _PathPattern:
+         return self._exact(target) is not None
+ 
+ 
++class _LexisZipFile(ZipFile):  # LEXIS:
++    """A zip whose member names stored as UTF-8 without the UTF-8 flag are read as UTF-8.
++
++    UFED and other acquisition tools write UTF-8 names and leave bit 11 of the flags unset, so
++    zipfile decodes them as cp437 and a name with emoji or Chinese characters reaches the
++    artifacts, the staged copies and the report as mojibake. A name without the flag that
++    re-encodes to cp437 and decodes as UTF-8 is that name; one that does not stays as stored.
++    orig_filename is kept, so the local header still matches when the member is opened.
++    """
++
++    def __init__(self, *args, **kwargs):
++        super().__init__(*args, **kwargs)
++        changed = False
++        for info in self.filelist:
++            if info.flag_bits & 0x800 or info.filename.isascii():
++                continue
++            try:
++                name = info.filename.encode('cp437').decode('utf-8')
++            except UnicodeError:
++                continue
++            info.filename, changed = name, True
++        if changed:
++            self.NameToInfo = {}
++            for info in self.filelist:
++                self.NameToInfo[info.filename] = info
++
++
+ def _required_literal(pattern):
+     """A necessary substring of a normalized fnmatch pattern, or no filter.
+ 
+@@ -335,6 +362,13 @@ def _remove_partial(path):
+             os.remove(path)
+     except OSError:
+         pass
++
++def _data_folder_path(data_folder, name):
++    """Where an archive member name lands: always inside data_folder (no root, drive or '..')."""
++    parts = [part for part in sanitize_file_path(name).replace('\\', '/').split('/')
++             if part not in ('', '.', '..')]
++    return os.path.join(data_folder, *parts) if parts else data_folder
++
+ domains = {
+     "AppDomain-": "private/var/mobile/Containers/Data/Application",
+     "AppDomainGroup-": "private/var/mobile/Containers/Shared/AppGroup",
+@@ -462,6 +496,89 @@ def _backup_file_plaintext(decrypted_contents, manifest_size, relative_path):
+     return plaintext
+ 
+ 
++# LEXIS: an acquisition can hold an iOS backup of the Manifest.mbdb generation (iOS 9 and
++# earlier) with every file under its device path instead of its hashed name: the
++# "Backup Service" branch of a UFED Advanced Logical zip. When that backup is encrypted the
++# files of the branch are ciphertext and the artifacts reading them fail ("file is not a
++# database"). The backup's own keybag gives the keys once its password is known, so
++# FileSeekerZip decrypts those members as it stages them. Read on one extraction, an
++# iPhone 3GS on iOS 6.0 (5,042 of 5,042 recorded files found and decrypted); the app
++# containers of iOS 8 and 9, which the manifest names differently, are not placed.
++_BACKUP_BRANCH = 'Backup Service/'
++# Tried after the password the examiner gave: the one acquisition tools set on a device
++# whose owner set none. A wrong password cannot unwrap a class key, RFC 3394 unwrapping
++# checks its own result, so trying it asserts nothing until it opens the keybag.
++_ACQUISITION_TOOL_PASSWORDS = ('1234',)
++# Where the mbdb generation keeps a domain that `domains` places for later systems.
++_MBDB_DOMAIN_ROOTS = {'KeychainDomain': 'var/Keychains'}
++# Real mbdb keybags use 10,000 rounds; a larger count read from the archive would stall the run.
++_MBDB_MAX_ITERATIONS = 10_000_000
++
++
++def _mbdb_keybag_class_keys(keybag, password):
++    """The class keys of a backup keybag of the mbdb generation, unwrapped with the password.
++
++    None when it is not the password, or when the keybag is derived the way iOS 10.2 and
++    later do (DPSL), which no Manifest.mbdb backup is.
++    """
++    if not isinstance(keybag, bytes):
++        return None
++    salt, iterations, wrapped, protection_class, offset = b'', 0, {}, None, 0
++    while offset + 8 <= len(keybag):
++        tag = keybag[offset:offset + 4]
++        length = int.from_bytes(keybag[offset + 4:offset + 8], 'big')
++        value = keybag[offset + 8:offset + 8 + length]
++        offset += 8 + length
++        if tag == b'SALT':
++            salt = value
++        elif tag == b'ITER':
++            iterations = int.from_bytes(value, 'big')
++        elif tag == b'DPSL':
++            return None
++        elif tag == b'CLAS':
++            protection_class = int.from_bytes(value, 'big')
++        elif tag == b'WPKY' and protection_class is not None:
++            wrapped[protection_class] = value
++    if not wrapped or not 0 < iterations <= _MBDB_MAX_ITERATIONS:
++        return None
++    key = hashlib.pbkdf2_hmac('sha1', password.encode('utf-8'), salt, iterations, dklen=32)
++    try:
++        return {number: crypt.aes_key_unwrap(key, value) for number, value in wrapped.items()}
++    except (crypt.InvalidUnwrap, ValueError):
++        return None
++
++
++def _mbdb_encrypted_files(data):
++    """(domain, relative path, protection class, wrapped key, size) of every regular file
++    a Manifest.mbdb records an encryption key for."""
++    offset = 6
++
++    def text():
++        nonlocal offset
++        length = struct.unpack_from('>H', data, offset)[0]
++        offset += 2
++        if length == 0xFFFF:
++            return b''
++        offset += length
++        return data[offset - length:offset]
++
++    while offset < len(data):
++        domain, path, _link_target, _digest, key = text(), text(), text(), text(), text()
++        mode, _, _, _, _, _, _, size, _, properties = struct.unpack_from('>HQIIIIIQBB', data, offset)
++        offset += 40
++        for _ in range(properties * 2):
++            text()
++        if stat.S_ISREG(mode) and len(key) == 44:
++            yield (domain.decode('utf-8', 'replace'), path.decode('utf-8', 'replace'),
++                   int.from_bytes(key[:4], 'little'), key[4:], size)
++
++
++def _device_path(path):
++    """A path as the branch stores it: no leading slash, no private/ in front of var."""
++    path = path.strip('/')
++    return path[len('private/'):] if path.startswith('private/') else path
++
++
+ def _probe_volume_case_insensitive(folder):
+     """True when this folder's volume folds case.
+ 
+@@ -623,6 +740,10 @@ class FileInfo:
+ HASHED_KINDS = frozenset(('file', 'stream', 'directory index', 'deleted', 'free space',
+                           'decrypted file'))
+ 
++# --hash ALGORITHM: hashlib name -> the label of the staged-files TSV and its digest column.
++# SHA-256 goes in _file_path_list's sha256 column; any other in a column of its own name.
++HASH_ALGORITHMS = {'md5': 'MD5', 'sha1': 'SHA-1', 'sha256': 'SHA-256'}
++
+ 
+ # What peek() reads of a file by default: enough for the header of most formats.
+ PEEK_SIZE = 64 * 1024
+@@ -736,8 +857,7 @@ def staged_times(modified=None, accessed=None, changed=None, created=None, sourc
+ # (REAL, NULL when not recorded), written to the TSV as ISO 8601 UTC text ending in Z
+ # (or the number stored when datetime cannot hold it);
+ # the source, the readings with no zone and the UTC offsets are text, written as
+-# stored. They are written only when staged files are hashed (--hash): without it
+-# _file_path_list keeps its columns.
++# stored. They are written on every run, hashed (--hash) or not.
+ STAGED_TIME_COLUMNS = (
+     ('modified_time', 'REAL', 'Modified'),
+     ('accessed_time', 'REAL', 'Accessed'),
+@@ -750,8 +870,13 @@ STAGED_TIME_COLUMNS = (
+     ('utc_offsets_as_stored', 'TEXT', 'UTC offsets (as stored)'),
+ )
+ STAGED_TIME_SQL_COLUMNS = tuple((name, sql_type) for name, sql_type, _ in STAGED_TIME_COLUMNS)
+-STAGED_FILES_TSV_HEADER = ('Path in evidence\tKind\tSHA-256\t'
+-                           + '\t'.join(header for *_, header in STAGED_TIME_COLUMNS) + '\n')
++def staged_files_tsv_header(label='SHA-256'):
++    """The header of '_TSV Exports/_Staged files <label>.tsv'."""
++    return (f'Path in evidence\tKind\t{label}\t'
++            + '\t'.join(header for *_, header in STAGED_TIME_COLUMNS) + '\n')
++
++
++STAGED_FILES_TSV_HEADER = staged_files_tsv_header()
+ _UNIX_EPOCH = _datetime(1970, 1, 1, tzinfo=_timezone.utc)
+ 
+ 
+@@ -780,7 +905,7 @@ def utc_text(seconds):
+ 
+ 
+ def staged_files_tsv_line(file_info, kind, digest):
+-    """One row of _TSV Exports/_Staged files SHA-256.tsv (STAGED_FILES_TSV_HEADER)."""
++    """One row of '_TSV Exports/_Staged files <label>.tsv' (staged_files_tsv_header)."""
+     times = getattr(file_info, 'times', None) or NO_STAGED_TIMES
+     cells = [file_info.source_path, kind, digest or '',
+              utc_text(times.modified), utc_text(times.accessed), utc_text(times.changed),
+@@ -1045,6 +1170,63 @@ def _manifest_times(metadata):
+                         seconds('Birth'), sources=TIME_SOURCE_MANIFEST, zero_is_unset=False)
+ 
+ 
++LEXIS_ZIP_MARKER = '_lexis_zip.txt'  # LEXIS:
++
++
++def _lexis_backup_zip(directory):  # LEXIS:
++    """(ZipFile, member prefix) when the backup folder holds only the root files of a backup kept in a zip.
++
++    LEXIS stages a UFED/UFADE advanced logical zip's Snapshot that way: Manifest.db and the
++    plists beside it are copied out, and each hashed file is read from the zip as it is staged,
++    so the backup is not copied twice. The marker holds the zip's path on its first line and
++    the Snapshot's member prefix on the second. None for any other backup folder.
++    """
++    marker = os.path.join(directory, LEXIS_ZIP_MARKER)
++    if not os.path.isfile(marker):
++        return None
++    # LEXIS stages under _lexis_itunes; a marker in any other backup folder came with the evidence
++    if os.path.basename(os.path.dirname(os.path.abspath(directory))) != '_lexis_itunes':
++        logfunc(f'INFO: {marker} is not in a folder LEXIS staged and is ignored')
++        return None
++    try:
++        with open(marker, encoding='utf-8') as f:
++            zip_path, prefix = f.read().splitlines()[:2]
++        archive = _LexisZipFile(zip_path)
++    except (OSError, ValueError, BadZipFile) as ex:
++        logfunc(f'INFO: {marker} does not name a readable zip and a member prefix ({ex}); it is ignored')
++        return None
++    logfunc(f'INFO: the backup files are read from {prefix} inside {zip_path}')
++    return archive, prefix
++
++
++def _lexis_index_key(name):  # LEXIS:
++    """The path a zip member outside the backup is listed by: iPhoneDump/AFC Service/X (or
++    AFC Service/X) is private/var/mobile/Media/X; Applications, Lockdown Service and anything
++    else stay as stored. Same mapping as UfedLogical.IndexKey in LEXIS. From Alessio Ferrara's
++    fork (github.com/Medvjed80/LEXIS)."""
++    marker = 'afc service/'
++    i = name.lower().find(marker)
++    if i < 0 or (i > 0 and name[i - 1] != '/'):
++        return name
++    head, rest = name[:max(i - 1, 0)], name[i + len(marker):]
++    return name if '/' in head or not rest else 'private/var/mobile/Media/' + rest
++
++
++_LEXIS_SIDECARS = ('-wal', '-shm', '-journal')  # LEXIS: what SQLite opens beside a database
++
++
++def _lexis_unique(key, taken):  # LEXIS:
++    """key, or dir/name~2.ext, ~3... when taken has it: a name stored twice keeps both files."""
++    if key not in taken:
++        return key
++    slash, dot = key.rfind('/'), key.rfind('.')
++    stem, ext = (key[:dot], key[dot:]) if dot > slash + 1 else (key, '')
++    n = 2
++    while f'{stem}~{n}{ext}' in taken:
++        n += 1
++    return f'{stem}~{n}{ext}'
++
++
+ class FileSeekerItunes(FileSeekerBase):
+     """
+     This is a subclass of FileSeekerBase that provides functionality to
+@@ -1112,6 +1294,97 @@ class FileSeekerItunes(FileSeekerBase):
+         self.copied = {}
+         self.file_infos = {}
+         self._init_dest_guard(self.data_folder)
++        self._lexis_zip = _lexis_backup_zip(directory)  # LEXIS:
++        self._lexis_extra = self._lexis_extra_members()  # LEXIS:
++
++    def _lexis_extra_members(self):  # LEXIS:
++        """The members of a UFED/UFADE zip outside its Snapshot (AFC Service media, shared app
++        documents, Lockdown Service files), by the path they are listed at; read from the zip like
++        the hashed files, never copied beforehand. A path the backup itself has keeps the
++        backup's file; a member with a '..' or rooted path is left out and logged. A SQLite
++        -wal, -shm or -journal whose database the backup holds is the live file system's, of
++        another moment: it is listed as name~2.ext so SQLite never applies it to the backup's
++        database (which it leaves unreadable). From Alessio Ferrara's fork
++        (github.com/Medvjed80/LEXIS)."""
++        if self._lexis_zip is None:
++            return {}
++        archive, prefix = self._lexis_zip
++        in_backup = {match_form(k) for k in self._all_files}
++        extra = {}
++        for info in archive.infolist():
++            stored = info.filename.replace('\\', '/')
++            if info.is_dir() or stored.lower().startswith(prefix.lower()):
++                continue
++            name = stored
++            while name.startswith('./'):
++                name = name[2:]
++            name = name.lstrip('/')
++            parts = name.split('/')
++            if not name or stored.startswith('/') or ':' in parts[0] or any(p in ('..', '.') for p in parts):
++                logfunc(f'Not listed (unsafe path in the zip): {stored}')
++                continue
++            key = _lexis_index_key(name)
++            if key in in_backup:
++                continue
++            sidecar = next((s for s in _LEXIS_SIDECARS if key.lower().endswith(s)), None)
++            if sidecar and key[:-len(sidecar)] in in_backup:
++                logfunc(f'Listed apart (its database is the backup copy): {stored}')
++                extra[_lexis_unique(key, {key, *extra})] = info
++                continue
++            extra[_lexis_unique(key, extra)] = info
++        logfunc(f'Files outside the backup (UFED/UFADE zip) - {len(extra)} files')
++        return {os.path.join(*key.split('/')): info for key, info in extra.items()}
++
++    def _lexis_search_extra(self, filepattern, pathlist, return_on_first_hit, force):  # LEXIS:
++        """The members outside the backup that match, staged from the zip with its stored time."""
++        pattern = match_form(filepattern)  # case for case, as _matching_keys matches the backup
++        for relative_path in [k for k in self._lexis_extra if fnmatch.fnmatchcase(match_form(k), pattern)]:
++            info = self._lexis_extra[relative_path]
++            location = f'{self._lexis_zip[0].filename}|{info.header_offset}'  # a name stored twice is two files
++            if location not in self.copied or force:
++                data_path = _data_folder_path(self.data_folder, relative_path)
++                if is_platform_windows():
++                    data_path = data_path.replace('/', '\\')
++                written = None
++                try:
++                    data_path = self._unique_data_path(data_path, location, hash_source=relative_path)
++                    os.makedirs(os.path.dirname(data_path), exist_ok=True)
++                    with self._lexis_zip[0].open(info) as stored, open(data_path, 'wb') as out:
++                        written = data_path
++                        copyfileobj(stored, out)
++                    modified = timex.mktime(info.date_time + (0, 0, -1))  # the zip's local time, as LEXIS reads it
++                    os.utime(data_path, (modified, modified))
++                    self.file_infos[data_path] = FileInfo(relative_path.replace('\\', '/'), 0, modified)
++                    self.copied[location] = data_path
++                except (OSError, OverflowError, ValueError, *_ZIP_MEMBER_ERRORS) as ex:
++                    _remove_partial(written)  # only a file this call began writing
++                    logfunc(f'Could not copy {info.filename} to {data_path} ' + str(ex))
++                    continue
++            else:
++                data_path = self.copied[location]
++            pathlist.append(data_path)
++            if return_on_first_hit:
++                return data_path
++        return None
++
++    def _lexis_member(self, original_location):  # LEXIS:
++        """The zip member holding a backup file LEXIS left in its zip, or None when it is on disk."""
++        if self._lexis_zip is None or os.path.exists(original_location):
++            return None
++        archive, prefix = self._lexis_zip
++        name = prefix + os.path.relpath(original_location, self.directory).replace('\\', '/')
++        try:
++            return archive.getinfo(name)
++        except KeyError as ex:
++            raise FileNotFoundError(f'{name} is not in {archive.filename}') from ex
++
++    def _open_stored(self, original_location):  # LEXIS:
++        member = self._lexis_member(original_location)
++        return open(original_location, 'rb') if member is None else self._lexis_zip[0].open(member)
++
++    def cleanup(self):  # LEXIS:
++        if self._lexis_zip is not None:
++            self._lexis_zip[0].close()
+ 
+     def get_root_path_from_domain(self, domain):
+         """
+@@ -1258,7 +1531,7 @@ class FileSeekerItunes(FileSeekerBase):
+                 creation_date = 0
+                 modification_date = 0
+                 times = None  # the mbdb record's times are not read
+-            data_path = os.path.join(self.data_folder, sanitize_file_path(relative_path))
++            data_path = _data_folder_path(self.data_folder, relative_path)
+             if is_platform_windows():
+                 data_path = data_path.replace('/', '\\')
+             if original_location not in self.copied or force:
+@@ -1283,7 +1556,7 @@ class FileSeekerItunes(FileSeekerBase):
+                                                                       tmp_file_wrapped_key)
+ 
+                         # Open the file and snag the contents
+-                        with open(original_location, "rb") as temp_original_file:
++                        with self._open_stored(original_location) as temp_original_file:  # LEXIS: or its zip
+                             # Decrypt the contents, Apple uses a 0'd out 16-byte IV
+                             cipher = Cipher(
+                                 algorithms.AES(tmp_file_unwrapped_key),
+@@ -1297,6 +1570,9 @@ class FileSeekerItunes(FileSeekerBase):
+                                     decrypted_contents, tmp_file_meta['Size'], relative_path))
+ 
+                     # If not encrypted, just copy the thing
++                    elif self._lexis_member(original_location) is not None:  # LEXIS: a file left in its zip
++                        with self._open_stored(original_location) as stored, open(data_path, 'wb') as out:
++                            copyfileobj(stored, out)
+                     else:
+                         copy2(original_location, data_path)
+ 
+@@ -1316,6 +1592,11 @@ class FileSeekerItunes(FileSeekerBase):
+             if return_on_first_hit:
+                 self.searched[filepattern] = pathlist
+                 return data_path
++        if self._lexis_extra:  # LEXIS: then the UFED/UFADE zip's files outside the backup
++            first = self._lexis_search_extra(filepattern, pathlist, return_on_first_hit, force)
++            if first is not None:
++                self.searched[filepattern] = pathlist
++                return first
+         self.searched[filepattern] = pathlist
+         return pathlist
+ 
+@@ -1663,8 +1944,7 @@ class FileSeekerTar(_IndexedNames, FileSeekerBase):
+         pattern = _PathPattern(filepattern)
+         for position in self._matching_positions(pattern):
+             member = self._search_members[position]
+-            clean_name = sanitize_file_path(member.name)
+-            full_path = os.path.join(self.data_folder, Path(clean_name))
++            full_path = _data_folder_path(self.data_folder, member.name)
+             if member.name not in self.copied or force:
+                 try:
+                     content = self._member_content(member)
+@@ -1709,7 +1989,7 @@ class FileSeekerTar(_IndexedNames, FileSeekerBase):
+     def _stage_other_versions(self, name):
+         """Stage each other version of a name whose entries hold different content."""
+         for index, member in self._other_versions.get(name, ()):
+-            base, ext = os.path.splitext(os.path.join(self.data_folder, Path(sanitize_file_path(name))))
++            base, ext = os.path.splitext(_data_folder_path(self.data_folder, name))
+             dest_path = self._unique_data_path(
+                 f'{base}~tar-entry-{index}{ext}', (name, index),
+                 hash_source=f'{name}~tar-entry-{index}')
+@@ -2093,9 +2373,9 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+     # How many members' unreadable time fields are logged one by one.
+     _TIME_PROBLEMS_LOGGED = 20
+ 
+-    def __init__(self, zip_file_path, data_folder):
++    def __init__(self, zip_file_path, data_folder, backup_password=None):  # LEXIS: backup_password
+         FileSeekerBase.__init__(self)
+-        self.zip_file = ZipFile(zip_file_path)
++        self.zip_file = _LexisZipFile(zip_file_path)
+         self.name_list = self.zip_file.namelist()
+         self.data_folder = data_folder
+         self.searched = {}
+@@ -2115,6 +2395,92 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+         log_windows_volume_roots(roots)
+         self._fold_roots = roots
+         self._time_problems = 0
++        self._backup_keys = self._encrypted_backup_keys(backup_password)  # LEXIS:
++
++    def _encrypted_backup_keys(self, password):  # LEXIS:
++        """member name -> (file key, size) for the files of an encrypted backup branch.
++
++        See _BACKUP_BRANCH. A branch whose keybag no password opens is logged and left as
++        stored, and so is a file whose record cannot be placed in the archive.
++        """
++        keys = {}
++        names = None
++        for manifest in self.name_list:
++            if _BACKUP_BRANCH not in manifest or not manifest.endswith('/Manifest.mbdb'):
++                continue
++            prefix = manifest[:manifest.index(_BACKUP_BRANCH) + len(_BACKUP_BRANCH)]
++            try:
++                plist = get_plist_content(self.zip_file.read(manifest[:-len('mbdb')] + 'plist'))
++                if not plist.get('IsEncrypted'):
++                    continue
++                opened_with = class_keys = None
++                for candidate in ([password] if password else []) + list(_ACQUISITION_TOOL_PASSWORDS):
++                    class_keys = _mbdb_keybag_class_keys(plist.get('BackupKeyBag') or b'', candidate)
++                    if class_keys:
++                        opened_with = ('the password given' if candidate == password else
++                                       f'the password {candidate}, which acquisition tools set on a '
++                                       f'device whose owner set none')
++                        break
++                if not class_keys:
++                    logfunc(f'INFO: {prefix} holds an encrypted backup (Manifest.mbdb) and no password '
++                            f'opened its keybag: its files stay as stored and the artifacts reading '
++                            f'them will fail. Give the backup password to decrypt them.')
++                    continue
++                containers = {bundle: _device_path(os.path.dirname(app.get('Path') or ''))
++                              for bundle, app in (plist.get('Applications') or {}).items()
++                              if isinstance(app, dict)}
++                names = names or set(self.name_list)
++                recorded = found = 0
++                for domain, path, number, wrapped, size in _mbdb_encrypted_files(self.zip_file.read(manifest)):
++                    recorded += 1
++                    root = (containers.get(domain[len('AppDomain-'):]) if domain.startswith('AppDomain-')
++                            else _MBDB_DOMAIN_ROOTS.get(domain) or _device_path(domains.get(domain, '')))
++                    member = f'{prefix}{root}/{path}'
++                    if not root or member not in names or number not in class_keys:
++                        continue
++                    try:
++                        keys[member] = (crypt.aes_key_unwrap(class_keys[number], wrapped), size)
++                        found += 1
++                    except (crypt.InvalidUnwrap, ValueError):
++                        continue
++                logfunc(f'INFO: {prefix} holds an encrypted backup (Manifest.mbdb). Its keybag opened '
++                        f'with {opened_with}. {found} of the {recorded} files it records a key for are '
++                        f'in this archive and are staged decrypted; any other stays as stored.')
++            except (KeyError, IndexError, AttributeError, TypeError, ValueError, OverflowError,
++                    struct.error) + _ZIP_MEMBER_ERRORS as ex:
++                logfunc(f'INFO: {prefix} holds a backup whose manifest could not be read ({ex}); '
++                        f'its files stay as stored.')
++        return keys
++
++    def _decrypt_staged(self, member, path):  # LEXIS:
++        """Replace the staged copy of an encrypted backup's file with its plaintext.
++
++        AES-CBC with a zero IV under the file's own key; the PKCS#7 padding gives the length,
++        and the size in the file's record does when the padding is not valid.
++        """
++        key, size = self._backup_keys[member]
++        decryptor = Cipher(algorithms.AES(key), modes.CBC(bytes(16))).decryptor()
++        clear = path + '.lexis-plain'
++        try:
++            with open(path, 'rb') as stored, open(clear, 'wb+') as out:
++                for block in iter(lambda: stored.read(1 << 20), b''):
++                    out.write(decryptor.update(block))
++                out.write(decryptor.finalize())
++                length = out.tell()
++                out.seek(max(0, length - 16))
++                last = out.read()
++                padding = last[-1] if last else 0
++                if not (1 <= padding <= 16 and last.endswith(bytes([padding]) * padding)):
++                    logfunc(f'No valid padding at the end of {member}, writing the {size} bytes '
++                            f'its Manifest.mbdb record gives')
++                    padding = max(0, length - size)
++                out.truncate(length - padding)
++        except ValueError as ex:
++            _remove_partial(clear)
++            logfunc(f'INFO: {member} could not be decrypted ({ex}); it is staged as stored.')
++            return False
++        os.replace(clear, path)
++        return True
+ 
+     def _match_entries(self):
+         # __MACOSX holds Finder metadata, which search and peek skip
+@@ -2335,11 +2701,14 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+                         dest_path = self._unique_data_path(intended, member)
+                         extracted_path = self._extract_member(
+                             member, dest_path=dest_path, source=source)
++                    # LEXIS: a file of an encrypted backup branch is staged as its plaintext
++                    decrypted = member in self._backup_keys and self._decrypt_staged(member, extracted_path)
+                     f = self.zip_file.getinfo(member) if source is member else source
+                     creation_date, modification_date, staged, times = self._member_times(member, f)
+                     # a zip keeps a symbolic link as a member holding its target's name
+                     kind = ('folder' if member.endswith('/') else
+-                            'link' if stat.S_ISLNK(f.external_attr >> 16) else 'file')
++                            'link' if stat.S_ISLNK(f.external_attr >> 16) else
++                            'decrypted file' if decrypted else 'file')
+                     file_info = FileInfo(member, creation_date, modification_date, kind,
+                                          times=times)
+                     self.file_infos[extracted_path] = file_info
+@@ -2386,12 +2755,7 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+                 logfunc(f'{_zip_member_skip_reason(ex)}: {member} (entry {index}) ({ex})')
+ 
+     def _intended_extract_path(self, member):
+-        clean_member = sanitize_file_path(member)
+-        parts = [part for part in clean_member.replace('\\', '/').split('/')
+-                 if part not in ('', '.', '..')]
+-        if not parts:
+-            return self.data_folder
+-        return os.path.join(self.data_folder, *parts)
++        return _data_folder_path(self.data_folder, member)
+ 
+     def _extract_member(self, member, dest_path=None, source=None):
+         """Extract one member, sanitizing names ZipFile.extract() cannot write.
+@@ -2422,7 +2786,7 @@ class FileSeekerZip(_IndexedNames, FileSeekerBase):
+             if parent:
+                 os.makedirs(parent, exist_ok=True)
+             with self.zip_file.open(source) as fin, open(dest_path, 'wb') as fout:
+-                fout.write(fin.read())
++                copyfileobj(fin, fout, 1 << 20)
+         return dest_path
+ 
+     def cleanup(self):

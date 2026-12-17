@@ -5,36 +5,36 @@ __artifacts_v2__ = {
 ' ZEXTENDEDATTRIBUTES.ZGENERATIVEAITYPE value is greater than 0. What the column and its'
 ' values record is not established here. This field is reported as stored, without assigning'
 ' meanings to its values.'
-' The artifact runs on iOS 18 through 26 only. On earlier iOS versions it returns no rows'
+' The artifact runs on iOS 18 through 27 only. On earlier iOS versions it returns no rows'
 ' without reading the database. The results for this script will contain one row per ZASSET'
 ' table Z_PK value.',
-'author': 'Scott Koenig, @AlexisBrignoni, Codex',
+'author': 'Scott Koenig, @AlexisBrignoni, Codex, Claude',
 'creation_date': '2026-05-28',
-'last_update_date': '2026-10-07',
+'last_update_date': '2026-12-14',
 'version': '2.0',
 'date': '2026-05-26',
 'requirements': 'Acquisition that contains PhotoData-Photos.sqlite',
 'category': 'Photos.sqlite',
-'notes': '',
+'notes': '' 'iOS 27.2 is read with the same query as iOS 26. No iOS 27 data was available that produces rows here, so the iOS 27 output has not been seen.',
 'paths': ('*/PhotoData/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "sparkles",
 'sample_data': {
-'ctf2020_ios12': 'iOS 12.4 | 0 rows',
+'ctf2020_ios12': 'iOS 12.4 | 0 rows (version gate, database not read)',
 'dexter_ios18': 'iOS 18.3.2 | 20 rows',
-'felix_ios17': 'iOS 17.6.1 | 0 rows',
-'fsfull002_ios17': 'iOS 17.1 | 0 rows',
+'felix_ios17': 'iOS 17.6.1 | 0 rows (version gate, database not read)',
+'fsfull002_ios17': 'iOS 17.1 | 0 rows (version gate, database not read)',
 'hc_ios18_7': 'iOS 18.7.8 | 0 rows',
-'iphone11_ios17': 'iOS 17.3 | 0 rows',
+'iphone11_ios17': 'iOS 17.3 | 0 rows (version gate, database not read)',
 'iphone12_ios18': 'iOS 18.7 | 0 rows',
 'iphone14plus_ios18': 'iOS 18.0 | 0 rows',
-'otto_ios17': 'iOS 17.5.1 | 0 rows',
-'abe_ios16': 'iOS 16.5 | 0 rows',
-'felix23_ios16': 'iOS 16.5 | 0 rows',
-'hickman_ios13': 'iOS 13.3.1 | 0 rows',
-'hickman_ios14': 'iOS 14.3 | 0 rows',
-'jess_ios15': 'iOS 15.0.2 | 0 rows',
-'magnet_ios16': 'iOS 16.1.1 | 0 rows',
+'otto_ios17': 'iOS 17.5.1 | 0 rows (version gate, database not read)',
+'abe_ios16': 'iOS 16.5 | 0 rows (version gate, database not read)',
+'felix23_ios16': 'iOS 16.5 | 0 rows (version gate, database not read)',
+'hickman_ios13': 'iOS 13.3.1 | 0 rows (version gate, database not read)',
+'hickman_ios14': 'iOS 14.3 | 0 rows (version gate, database not read)',
+'jess_ios15': 'iOS 15.0.2 | 0 rows (version gate, database not read)',
+'magnet_ios16': 'iOS 16.1.1 | 0 rows (version gate, database not read)',
 }
 },
 'Ph017_2GenAIDetectedSyndPL': {
@@ -43,33 +43,33 @@ __artifacts_v2__ = {
 ' whose ZEXTENDEDATTRIBUTES.ZGENERATIVEAITYPE value is greater than 0. What the column and its'
 ' values record is not established here. This field is reported as stored, without assigning'
 ' meanings to its values.'
-' The artifact runs on iOS 18 through 26 only. On earlier iOS versions it returns no rows'
+' The artifact runs on iOS 18 through 27 only. On earlier iOS versions it returns no rows'
 ' without reading the database. The results for this script will contain one row per ZASSET'
 ' table Z_PK value.',
-'author': 'Scott Koenig, @AlexisBrignoni, Codex',
+'author': 'Scott Koenig, @AlexisBrignoni, Codex, Claude',
 'creation_date': '2026-05-28',
-'last_update_date': '2026-10-07',
+'last_update_date': '2026-12-14',
 'version': '2.0',
 'date': '2026-05-26',
 'requirements': 'Acquisition that contains Syndication Photo Library Photos.sqlite',
 'category': 'Photos.sqlite',
-'notes': '',
+'notes': '' 'iOS 27.2 is read with the same query as iOS 26. No iOS 27 data was available that produces rows here, so the iOS 27 output has not been seen.',
 'paths': ('*/mobile/Library/Photos/Libraries/Syndication.photoslibrary/database/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "sparkles",
 'sample_data': {
 'dexter_ios18': 'iOS 18.3.2 | 2 rows',
-'felix_ios17': 'iOS 17.6.1 | 0 rows',
-'fsfull002_ios17': 'iOS 17.1 | 0 rows',
+'felix_ios17': 'iOS 17.6.1 | 0 rows (version gate, database not read)',
+'fsfull002_ios17': 'iOS 17.1 | 0 rows (version gate, database not read)',
 'hc_ios18_7': 'iOS 18.7.8 | 0 rows',
-'iphone11_ios17': 'iOS 17.3 | 0 rows',
+'iphone11_ios17': 'iOS 17.3 | 0 rows (version gate, database not read)',
 'iphone12_ios18': 'iOS 18.7 | 0 rows',
 'iphone14plus_ios18': 'iOS 18.0 | 0 rows',
-'otto_ios17': 'iOS 17.5.1 | 0 rows',
-'abe_ios16': 'iOS 16.5 | 0 rows',
-'felix23_ios16': 'iOS 16.5 | 0 rows',
-'jess_ios15': 'iOS 15.0.2 | 0 rows',
-'magnet_ios16': 'iOS 16.1.1 | 0 rows',
+'otto_ios17': 'iOS 17.5.1 | 0 rows (version gate, database not read)',
+'abe_ios16': 'iOS 16.5 | 0 rows (version gate, database not read)',
+'felix23_ios16': 'iOS 16.5 | 0 rows (version gate, database not read)',
+'jess_ios15': 'iOS 15.0.2 | 0 rows (version gate, database not read)',
+'magnet_ios16': 'iOS 16.1.1 | 0 rows (version gate, database not read)',
 }	
 },
 'Ph017_3GenAIDetectedGenPlayPsql': {
@@ -78,17 +78,17 @@ __artifacts_v2__ = {
 ' ZEXTENDEDATTRIBUTES.ZGENERATIVEAITYPE value is greater than 0. What the column and its'
 ' values record is not established here. This field is reported as stored, without assigning'
 ' meanings to its values.'
-' The artifact runs on iOS 18 through 26 only. On earlier iOS versions it produces no rows and'
+' The artifact runs on iOS 18 through 27 only. On earlier iOS versions it produces no rows and'
 ' does not read the database. The results for this script will contain one row per ZASSET'
 ' table Z_PK value.',
-'author': 'Scott Koenig, @AlexisBrignoni, Codex',
+'author': 'Scott Koenig, @AlexisBrignoni, Codex, Claude',
 'creation_date': '2026-05-28',
-'last_update_date': '2026-10-07',
+'last_update_date': '2026-12-14',
 'version': '2.0',
 'date': '2026-05-26',
 'requirements': 'Acquisition that contains Library GenPlay Photos.sqlite',
 'category': 'Photos.sqlite',
-'notes': '',
+'notes': '' 'iOS 27.2 is read with the same query as iOS 26. No iOS 27 sample of this library was available, so the iOS 27 path has not been run.',
 'paths': ('*/mobile/Library/Photos/Libraries/Application/com.apple.GenerativePlayground/00000000-0000-0000-0000-000000000001.photoslibrary/database/Photos.sqlite*',),
 "output_types": ["standard", "tsv", "none"],
 "artifact_icon": "sparkles",
@@ -116,10 +116,13 @@ def Ph017_1GenAIDetectedPhDaPsql(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("10.3.4")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for PhotoData-Photos.sqlite iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
         return (), [], source_path
-    if  (version.parse(iosversion) >= version.parse("18")) & (version.parse(iosversion) < version.parse("27")):
+    if (version.parse(iosversion) <= version.parse("10.3.4")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph017.1 reads iOS 18 to 27. This extraction is iOS {iosversion}, so PhotoData-Photos.sqlite was not queried by this artifact.")
+        return (), [], source_path
+    if  (version.parse(iosversion) >= version.parse("18")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found,"Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -254,7 +257,7 @@ def Ph017_1GenAIDetectedPhDaPsql(context):
 
         return data_headers, data_list, source_path
 
-    logfunc("Unsupported version for PhotoData-Photos.sqlite iOS " + iosversion)
+    logfunc(f"Ph017.1 reads iOS 18 to 27. This extraction is iOS {iosversion}, so PhotoData-Photos.sqlite was not queried by this artifact.")
     return (), [], source_path
 
 @artifact_processor
@@ -271,10 +274,13 @@ def Ph017_2GenAIDetectedSyndPL(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("10.3.4")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for Syndication.photoslibrary iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
         return (), [], source_path
-    if  (version.parse(iosversion) >= version.parse("18")) & (version.parse(iosversion) < version.parse("27")):
+    if (version.parse(iosversion) <= version.parse("10.3.4")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph017.2 reads iOS 18 to 27. This extraction is iOS {iosversion}, so Syndication.photoslibrary was not queried by this artifact.")
+        return (), [], source_path
+    if  (version.parse(iosversion) >= version.parse("18")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found,"Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -408,7 +414,7 @@ def Ph017_2GenAIDetectedSyndPL(context):
 
         return data_headers, data_list, source_path
 
-    logfunc("Unsupported version for Syndication.photoslibrary iOS " + iosversion)
+    logfunc(f"Ph017.2 reads iOS 18 to 27. This extraction is iOS {iosversion}, so Syndication.photoslibrary was not queried by this artifact.")
     return (), [], source_path
 
 @artifact_processor
@@ -425,10 +431,13 @@ def Ph017_3GenAIDetectedGenPlayPsql(context):
     if report_folder.endswith('/') or report_folder.endswith('\\'):
         report_folder = report_folder[:-1]
     iosversion = iOS.get_version()
-    if (version.parse(iosversion) <= version.parse("10.3.4")) or (version.parse(iosversion) >= version.parse("27")):
-        logfunc("Unsupported version for GenPlay-Photos.sqlite iOS " + iosversion)
+    if not iosversion:
+        logfunc("No iOS version had been read when this artifact ran, Photos.sqlite was not queried")
         return (), [], source_path
-    if  (version.parse(iosversion) >= version.parse("18")) & (version.parse(iosversion) < version.parse("27")):
+    if (version.parse(iosversion) <= version.parse("10.3.4")) or (version.parse(iosversion) >= version.parse("28")):
+        logfunc(f"Ph017.3 reads iOS 18 to 27. This extraction is iOS {iosversion}, so GenPlay-Photos.sqlite was not queried by this artifact.")
+        return (), [], source_path
+    if  (version.parse(iosversion) >= version.parse("18")) & (version.parse(iosversion) < version.parse("28")):
         source_path = get_file_path(files_found,"Photos.sqlite")
         if source_path is None or not os.path.exists(source_path):
             logfunc(f"Photos.sqlite not found for iOS version {iosversion}")
@@ -563,5 +572,5 @@ def Ph017_3GenAIDetectedGenPlayPsql(context):
 
         return data_headers, data_list, source_path
 
-    logfunc("Unsupported version for GenPlay-Photos.sqlite iOS " + iosversion)
+    logfunc(f"Ph017.3 reads iOS 18 to 27. This extraction is iOS {iosversion}, so GenPlay-Photos.sqlite was not queried by this artifact.")
     return (), [], source_path

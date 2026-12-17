@@ -150,8 +150,22 @@ public static partial class StructuredValue
 
     static XElement Load(string s)
     {
+        CheckDepth(s.Trim()); // every XML value read here comes from the evidence
         using var r = XmlReader.Create(new StringReader(s.Trim()), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         return XElement.Load(r);
+    }
+
+    /// <summary>XmlException when the XML nests deeper than any record does: read into a tree, such a value would
+    /// overflow the stack of whoever walks it (the text of an element is gathered element inside element).</summary>
+    internal static void CheckDepth(XmlReader r)
+    {
+        while (r.Read()) if (r.Depth > 256) throw new XmlException("XML nested too deep.");
+    }
+
+    internal static void CheckDepth(string xml)
+    {
+        using var r = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore, XmlResolver = null });
+        CheckDepth(r);
     }
 
     static PlistNode FromXml(string s)

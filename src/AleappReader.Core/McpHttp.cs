@@ -26,13 +26,14 @@ public sealed class McpHttpServer : IDisposable
         _l.Prefixes.Add($"http://127.0.0.1:{port}/");
         _l.Prefixes.Add($"http://localhost:{port}/");
         _l.Start();
+        if (OperatingSystem.IsWindows()) _l.TimeoutManager.EntityBody = TimeSpan.FromSeconds(30); // a client that never finishes its request does not hold the server
         _ = Loop();
     }
 
     public static string Address(int port, string token) => $"http://127.0.0.1:{port}/mcp/{token}";
 
     /// <summary>A new secret for the server's path: whoever does not have it gets 404.</summary>
-    public static string NewToken() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+    public static string NewToken() => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
 
     async Task Loop()
     {
@@ -44,6 +45,7 @@ public sealed class McpHttpServer : IDisposable
             catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException) { return; }
             try { await Task.Run(() => Serve(c)); }
             catch (Exception e) when (e is HttpListenerException or IOException or ObjectDisposedException) { } // the client went away
+            catch (Exception) { try { c.Response.Abort(); } catch (ObjectDisposedException) { } } // one failed request never stops the server
         }
     }
 
@@ -52,12 +54,19 @@ public sealed class McpHttpServer : IDisposable
         var (req, res) = (c.Request, c.Response);
         using (res)
         {
-            if (req.Url?.AbsolutePath.TrimEnd('/') != _path) { res.StatusCode = 404; return; }
+            // compared in constant time: the path is the secret
+            if (!System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(req.Url?.AbsolutePath.TrimEnd('/') ?? ""), Encoding.UTF8.GetBytes(_path)))
+            { res.StatusCode = 404; return; }
             // a browser page posting here carries its own origin
             if (req.Headers["Origin"] is { Length: > 0 } o && !(Uri.TryCreate(o, UriKind.Absolute, out var u) && u.IsLoopback)) { res.StatusCode = 403; return; }
             if (req.HttpMethod != "POST") { res.StatusCode = 405; res.AddHeader("Allow", "POST"); return; }
-            string body;
-            using (var r = new StreamReader(req.InputStream, Encoding.UTF8)) body = r.ReadToEnd();
+            if (req.ContentLength64 > MaxBody) { res.StatusCode = 413; return; }
+            var buf = new char[MaxBody + 1]; // a request without a length is read up to the same limit
+            int read = 0, n;
+            using (var r = new StreamReader(req.InputStream, Encoding.UTF8))
+                while (read <= MaxBody && (n = r.Read(buf, read, buf.Length - read)) > 0) read += n;
+            if (read > MaxBody) { res.StatusCode = 413; return; }
+            var body = new string(buf, 0, read);
             var reply = _current() is { } mcp ? mcp.Respond(body) : McpServer.RespondIdle(body);
             if (reply is null) { res.StatusCode = 202; return; }
             var bytes = Encoding.UTF8.GetBytes(reply);
@@ -66,6 +75,8 @@ public sealed class McpHttpServer : IDisposable
             res.OutputStream.Write(bytes);
         }
     }
+
+    const int MaxBody = 1 << 20; // an MCP request is a few lines of JSON
 
     public void Dispose() => _l.Close();
 

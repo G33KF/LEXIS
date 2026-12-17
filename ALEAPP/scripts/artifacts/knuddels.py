@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2025-05-04",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Chats",
+        "category": "Messaging",
         "notes": ("From Me is derived from the database file name: the owner's nickname is taken to "
                   "be the part of the name that follows 'knuddels', URL-decoded, and a message is "
                   "marked 1 when its User Name matches that nickname and 0 when it does not. Where "
@@ -53,9 +53,9 @@ __artifacts_v2__ = {
         "description": "Extracts known Knuddels users from the users table",
         "author": "@annkirpv",
         "creation_date": "2026-06-30",
-        "last_update_date": "2026-08-01",
+        "last_update_date": "2026-12-07",
         "requirements": "none",
-        "category": "Contacts",
+        "category": "Calls & Contacts",
         "notes": ("Sex is decoded from the users.sex column as 1 = Male and 2 = Female. That mapping "
                   "is not documented in the data, no source or measurement for it is recorded "
                   "here, and any other "
@@ -66,12 +66,14 @@ __artifacts_v2__ = {
     },
     "knuddels_account": {
         "name": "Knuddels - Account & App Usage",
-        "description": "Extracts the local Knuddels account and app-usage info from shared_prefs XML",
+        "description": "Local Knuddels account and app-usage values from shared_prefs XML, with a "
+                       "nickname taken from each knuddels database file name and the highest thread "
+                       "timestamp in that database",
         "author": "@annkirpv",
         "creation_date": "2026-06-30",
-        "last_update_date": "2026-08-01",
+        "last_update_date": "2026-12-08",
         "requirements": "none",
-        "category": "Accounts",
+        "category": "Accounts & Credentials",
         "notes": ("passwordU (as stored) is the raw value of the shared_prefs key 'passwordU'. "
                   "passwordU (ROT13-decoded, unverified) is that same value passed through ROT13 by "
                   "this parser. Nothing in the data records what encoding, if any, was applied to "
@@ -79,15 +81,20 @@ __artifacts_v2__ = {
                   "not been verified against a known password.\n"
                   "session_timestamp, sites_visited_weekly_time and origins_visited_date are "
                   "reported under their shared_prefs key names because what event each one records "
-                  "is not established. The first two, and the app_first_installed value, are "
-                  "converted as Unix milliseconds, which is an assumption. Gender is decoded from "
-                  "the User.xml gender value as 1 = Male and 2 = Female; no source or measurement "
-                  "for that mapping is recorded here and any other value is reported as stored.\n"
-                  "Active Account is Yes where a User.xml naming the nickname was collected, with "
-                  "or without a database for that nickname. It records that the shared_prefs file "
-                  "is present for that nickname and nothing more. Where a database has no User.xml "
-                  "naming its nickname the cell is "
-                  "left blank, which does not establish that the account is inactive."),
+                  "is not established. session_timestamp, sites_visited_weekly_time and the "
+                  "app_first_installed value (First Installed) are converted as Unix "
+                  "milliseconds, which is an assumption. gender (as stored) is "
+                  "the User.xml gender value with no mapping applied; what its values mean is not "
+                  "established.\n"
+                  "User.xml Collected is Yes where a User.xml naming the nickname was collected, "
+                  "with or without a database for that nickname. It records that the shared_prefs "
+                  "file is present for that nickname and nothing more. Where a database has no "
+                  "User.xml naming its nickname the cell is "
+                  "left blank, which does not establish that the account is inactive."
+                  " Last Message is the highest thread timestamp in each knuddels database, read as "
+                  "Unix milliseconds, which is an assumption. Nickname is that database's file name with "
+                  "the leading 'knuddels' removed and URL-decoded. For a User.xml with no matching "
+                  "database it is the User.xml nickname value and Last Message is empty."),
         "paths": (
             "*/com.knuddels.android/shared_prefs/User.xml",
             "*/com.knuddels.android/shared_prefs/AwOrigin*VisitLoggerPrefs.*",
@@ -212,7 +219,9 @@ def knuddels_chats(context):
         bare_id = os.path.basename(img_path).split(".", 1)[0]
         media_index.setdefault(bare_id, []).append(img_path)
 
+    source_paths = set()
     for file_found in db_files:
+        source_paths.add(file_found)
         # The owner's nickname is only recoverable from the file name. When the name does
         # not follow the 'knuddels<nickname>' convention, or carries no nickname at all,
         # the owner is unknown and From Me is left blank instead of reading as received.
@@ -253,6 +262,7 @@ def knuddels_chats(context):
                     ref = check_in_media(img_path, name=f"knuddels_{message_id}")
                     if ref:
                         refs.append(ref)
+                        source_paths.add(img_path)
                 if refs:
                     media_cell = refs if len(refs) > 1 else refs[0]
 
@@ -300,22 +310,20 @@ def knuddels_chats(context):
         'Users Table UID',
     )
 
-    db_count = len(db_files)
-    source_note = f"{db_count} Knuddels database{'s' if db_count != 1 else ''} - see Source File column"
-    return data_headers, data_list, source_note
+    return data_headers, data_list, '\n'.join(sorted(source_paths))
 
 
 @artifact_processor
 def knuddels_contacts(context):
     files_found = context.get_files_found()
     data_list = []
-    db_count = 0
+    source_paths = set()
 
     for file_found in files_found:
         file_found = str(file_found)
         if guess_mime(file_found) != 'application/x-sqlite3':
             continue
-        db_count += 1
+        source_paths.add(file_found)
 
         query = '''
         SELECT
@@ -342,6 +350,7 @@ def knuddels_contacts(context):
             (nickname, uid, internal_id, age, sex, img_version, friendlist_type,
              onlinestatus, lastactivetime, profileimagehidden, distance) = row
             data_list.append((
+                ms_to_utc(lastactivetime),
                 nickname,
                 uid,
                 internal_id,
@@ -350,13 +359,13 @@ def knuddels_contacts(context):
                 img_version,
                 friendlist_type,
                 onlinestatus,
-                ms_to_utc(lastactivetime),
                 profileimagehidden,
                 distance,
                 Context.get_relative_path(file_found),
             ))
 
     data_headers = (
+        ('Last Active Time', 'datetime'),
         'Nickname',
         'User ID (uid)',
         'Internal ID',
@@ -365,13 +374,11 @@ def knuddels_contacts(context):
         'Profile Image Version',
         'Friendlist Type',
         'Online Status',
-        ('Last Active Time', 'datetime'),
         'Profile Image Hidden',
         'Distance',
         'Source File',
     )
-    source_note = f"{db_count} Knuddels database{'s' if db_count != 1 else ''} - see Source File column"
-    return data_headers, data_list, source_note
+    return data_headers, data_list, '\n'.join(sorted(source_paths))
 
 
 @artifact_processor
@@ -406,7 +413,7 @@ def knuddels_account(context):
             "nickname": user.get("nickname", ""),
             "alias": alias,
             "age": user.get("age", ""),
-            "gender": {"1": "Male", "2": "Female"}.get(str(user.get("gender", "")), user.get("gender", "")),
+            "gender": user.get("gender", ""),
             "uuid": user.get("uuid", ""),
             "autologin": user.get("autologin", ""),
             "isloggedin": user.get("isLoggedIn", ""),
@@ -422,15 +429,16 @@ def knuddels_account(context):
     def active_row(nickname, info, last_msg, extra_sources):
         sources = " | ".join(Context.get_relative_path(s) for s in extra_sources + info.get("sources", []))
         return (
-            nickname, "Yes", info["alias"], info["age"], info["gender"], info["uuid"],
-            info["autologin"], info["isloggedin"], info["pw"], info["pw_dec"],
-            info["first_install"], info["last_usage"], info["first_login_week"],
-            info["last_login_date"], last_msg, sources,
+            last_msg, info["first_install"], info["last_usage"], info["first_login_week"],
+            info["last_login_date"], nickname, "Yes", info["alias"], info["age"], info["gender"],
+            info["uuid"], info["autologin"], info["isloggedin"], info["pw"], info["pw_dec"], sources,
         )
 
     data_list = []
+    source_paths = set()
     matched_instances = set()
     for db in db_files:
+        source_paths.add(db)
         norm = db.replace("\\", "/")
         instance = norm.split("/databases/")[0]
         nickname = os.path.basename(norm)
@@ -449,37 +457,37 @@ def knuddels_account(context):
         info = active.get(instance)
         if info and info.get("nickname", "") == nickname:
             data_list.append(active_row(nickname, info, last_msg, [db]))
+            source_paths.update(info["sources"])
             matched_instances.add(instance)
         else:
-            # No User.xml carrying this nickname was collected, so whether the account is
-            # active cannot be established; the cell is left blank rather than reading 'No'.
+            # No User.xml carrying this nickname was collected; the cell is left blank
+            # rather than reading 'No'.
             data_list.append((
-                nickname, "", "", "", "", "", "", "", "", "",
-                "", "", "", "", last_msg, Context.get_relative_path(db),
+                last_msg, "", "", "", "", nickname, "", "", "", "", "",
+                "", "", "", "", Context.get_relative_path(db),
             ))
 
     for instance, info in active.items():
         if instance not in matched_instances and info.get("nickname", ""):
             data_list.append(active_row(info["nickname"], info, "", []))
+            source_paths.update(info["sources"])
 
     data_headers = (
+        ('Last Message', 'datetime'),
+        ('First Installed', 'datetime'),
+        ('session_timestamp', 'datetime'),
+        ('sites_visited_weekly_time', 'datetime'),
+        'origins_visited_date',
         'Nickname',
-        'Active Account',
+        'User.xml Collected',
         'Alias Nicks',
         'Age',
-        'Gender',
+        'gender (as stored)',
         'UUID',
         'Auto Login',
         'Is Logged In',
         'passwordU (as stored)',
         'passwordU (ROT13-decoded, unverified)',
-        ('First Installed', 'datetime'),
-        ('session_timestamp', 'datetime'),
-        ('sites_visited_weekly_time', 'datetime'),
-        'origins_visited_date',
-        ('Last Message', 'datetime'),
         'Source File',
     )
-    db_count = len(db_files)
-    source_note = f"{db_count} Knuddels database{'s' if db_count != 1 else ''} - see Source File column"
-    return data_headers, data_list, source_note
+    return data_headers, data_list, '\n'.join(sorted(source_paths))

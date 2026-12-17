@@ -6,10 +6,10 @@ __artifacts_v2__ = {
         "creation_date": "2024-02-06",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Image cacheV0",
+        "category": "App Data Stores",
         "notes": "",
         "paths": ('*/cacheV0.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "photo",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | com.google.Drive, com.google.Gmail | 36 rows",

@@ -10,6 +10,7 @@ from xml.sax.saxutils import escape
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 from scripts.lexis_artifacts import LEXIS_RecoveryApps as lexis  # pylint: disable=wrong-import-position
+# pylint: disable=no-member  # the public artifacts are set at import time (lexis_common.extend)
 
 MS = 1700000000000   # 2023-11-14 22:13:20 UTC
 
@@ -55,18 +56,20 @@ def build(root):
     ]
     log = data / 'com.gmail.anubhavdas54.whatsdeleted/files/msgLog.txt'
     log.parent.mkdir(parents=True)
-    log.write_text('11/14/23, 10:13 PM | Frank: line one\ncontinued\n11/14/23, 10:14 PM | Frank: again\n',
-                   encoding='utf-8')
+    log.write_text('11/14/23, 10:13 PM | Frank: line one\ncontinued\nbring tea | or coffee\n'
+                   '11/14/23, 10:14 PM | Frank: again\n', encoding='utf-8')
     signal_log = log.with_name('signalMsgLog.txt')
     signal_log.write_text('11/14/23, 10:15 PM | Gina: from signal\n', encoding='utf-8')
+    backup_log = log.with_name('backupSignalMsgLog.txt')       # not one of the two log names: not read
+    backup_log.write_text('11/14/23, 10:16 PM | Ivan: archived\n', encoding='utf-8')
     prefs = data / 'com.wassaver.app/shared_prefs/wassaver_messages.xml'
     prefs.parent.mkdir(parents=True)
     captured = json.dumps([{'id': '1', 'sender': 'Hank', 'text': 'hello', 'timestamp': MS,
-                            'packageName': 'com.whatsapp', 'isGroup': True, 'groupName': 'Family'}])
+                            'packageName': 'com.whatsapp', 'isGroup': True, 'groupName': 'Family'}, None, 3])
     prefs.write_text("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
                      f'    <string name="captured_messages">{escape(captured, {chr(34): "&quot;"})}</string>\n'
                      '    <boolean name="listener_enabled" value="true" />\n</map>\n', encoding='utf-8')
-    files += [log, signal_log, prefs]
+    files += [log, signal_log, backup_log, prefs]
     # the same jimale database again under the other storage spelling: counted once
     twin = root / 'data/user/0/com.tiriig.whatsdeleted/databases/database'
     twin.parent.mkdir(parents=True)
@@ -108,29 +111,29 @@ class TestRecoveryApps(unittest.TestCase):
         self.assertEqual(len(rows), 2)                     # the twin spelling adds nothing
         group, single = rows
         self.assertEqual((group['Chat'], group['Sender'], group['Message'], group['Marked Deleted']),
-                         ('Team', 'Bob', 'on my way', ''))
+                         ('Team', 'Bob', 'on my way', 'No'))     # the flag recorded, not set
         self.assertEqual((single['Chat'], single['Sender'], single['Marked Deleted'], single['Source App']),
                          ('Alice', 'Alice', 'Yes', 'com.whatsapp'))
         self.assertEqual(str(single['Timestamp (UTC)']), '2023-11-14 22:13:20+00:00')
-        self.assertTrue(single['Method'].startswith('Exact'))
+        self.assertEqual(single['Method'], 'WhatsDeleted (jimale) Chat table')   # the public method text
         self.assertEqual(single['Source File'], 'data/data/com.tiriig.whatsdeleted/databases/database')
 
     def test_thebotbox(self):
         rows = sorted(self.by('bot.box.whatsdelete'), key=lambda r: r['Message'])
         self.assertEqual([(r['Message'], r['Marked Deleted'], r['Chat']) for r in rows],
-                         [('first', 'Yes', 'Carol'), ('second', '', 'Carol')])
+                         [('first', 'Yes', 'Carol'), ('second', 'No', 'Carol')])
         self.assertEqual(rows[0]['Source App'], 'com.whatsapp')
 
     def test_smkhurramkhan_keeps_local_time(self):
         row, = self.by('com.test.recovermessages')
         self.assertEqual((row['Timestamp (UTC)'], row['Time As Stored']),
-                         (None, '2024-03-05 14:07:00 (device local time)'))
+                         ('', '2024-03-05 14:07:00 (device local time)'))
         self.assertEqual((row['Source App'], row['Sender'], row['Message']), ('org.telegram.messenger', 'Dave', 'ciao'))
 
     def test_text_log(self):
         rows = self.by('com.gmail.anubhavdas54.whatsdeleted')
         self.assertEqual([(r['Source App'], r['Sender'], r['Message'], r['Time As Stored']) for r in rows], [
-            ('com.whatsapp', 'Frank', 'line one\ncontinued', '11/14/23, 10:13 PM (device local time)'),
+            ('com.whatsapp', 'Frank', 'line one\ncontinued\nbring tea | or coffee','11/14/23, 10:13 PM (device local time)'),
             ('com.whatsapp', 'Frank', 'again', '11/14/23, 10:14 PM (device local time)'),
             ('org.thoughtcrime.securesms', 'Gina', 'from signal', '11/14/23, 10:15 PM (device local time)')])
 
@@ -144,6 +147,15 @@ class TestRecoveryApps(unittest.TestCase):
         self.assertEqual((row['Chat'], row['Message'], row['Source App']), ('Erin', 'deleted later', 'com.whatsapp'))
         self.assertEqual(row['Method'], 'Heuristic: noti_list (text=content, title=title)')
         self.assertEqual(str(row['Timestamp (UTC)']), '2023-11-14 22:13:20+00:00')
+        self.assertEqual(row['Marked Deleted'], '')                 # no deleted column: no flag recorded
+
+    def test_marked_deleted_three_valued(self):
+        self.assertEqual([lexis._deleted(v) for v in (1, True, '1', 'yes')], ['Yes'] * 4)  # pylint: disable=protected-access
+        self.assertEqual([lexis._deleted(v) for v in (0, 0.0, False, '0', 'false', 'False')],  # pylint: disable=protected-access
+                         ['No'] * 6)
+        self.assertEqual([lexis._deleted(v) for v in (None, '')], [''] * 2)  # pylint: disable=protected-access
+        for row in self.by('com.test.recovermessages') + self.by('com.wassaver.app'):
+            self.assertEqual(row['Marked Deleted'], '')             # formats with no deleted flag
 
     def test_scope(self):
         self.assertEqual(self.by('com.example.notes'), [])
@@ -154,7 +166,9 @@ class TestRecoveryApps(unittest.TestCase):
     def test_registered(self):
         self.assertIn('get_recoveryAppsMessages', lexis.__artifacts_v2__)
         paths = lexis.__artifacts_v2__['get_recoveryAppsMessages']['paths']
-        self.assertTrue(any('com.drilens.wamr' in p for p in paths))
+        self.assertTrue(any('com.tiriig.whatsdeleted' in p for p in paths))
+        self.assertIn('*/com.tenqube.notisave/databases/*', paths)      # LEXIS: an app with no published schema
+        self.assertFalse(any('com.drilens.wamr' in p for p in paths))  # the public WAMR artifacts read it
 
 
 if __name__ == '__main__':

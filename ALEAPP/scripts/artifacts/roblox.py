@@ -4,14 +4,15 @@ __artifacts_v2__ = {
         "description": "Parses the signed in Roblox account recorded by the Roblox Android client.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-19",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Roblox",
-        "notes": "Read from the LocalStorage appStorage.json key value store, with the user id, username "
-                 "and display name taken from appStorage.json and from shared_prefs prefs.xml only when "
-                 "appStorage.json holds none, so a disagreement between the two stores is not shown for "
-                 "those three fields. The app keeps the second copy in prefs.xml under userid_long, "
-                 "username and displayName. On the one device tested the two stores agreed on all three. "
+        "category": "Music, Video & News",
+        "notes": "Read from the LocalStorage appStorage.json key value store. The user id, username "
+                 "and display name are reported from both stores that hold them, each in its own column: "
+                 "UserId, Username and DisplayName in appStorage.json, and userid_long, username and "
+                 "displayName in shared_prefs prefs.xml. A blank cell means that store held no value, and "
+                 "neither store's value is used to fill the other's column. "
+                 "On the one device tested the two stores agreed on all three. "
                  "Age and account fields come from the "
                  "PlayerHydrationBlob value in the same store. Two timestamp units appear inside that "
                  "one blob: originalAccountCreationTimestampMs is Unix milliseconds and lastPerformed in "
@@ -47,7 +48,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "Read from the PreviousAccountsList value of appStorage.json, which the app keys by "
                  "user id. signOutTimestamp is Unix seconds, unlike the millisecond account creation "
                  "value in the same file. An entry records an account in the client's "
@@ -68,7 +69,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "One row per log file in files/appData/logs whose name has the form the client uses "
                  "(version, UTC timestamp, log type, identifier); a file named any other way is "
                  "skipped. The client names each file with the "
@@ -97,7 +98,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "Read from the client logs in files/appData/logs. A join is assembled from the join "
                  "line, which carries the game job id, the place id and the server address, and the "
                  "game_join_loadtime report line for the same place id in file order, which carries the "
@@ -139,7 +140,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "Read from the notification_id table of the roblox-database-default Room database. "
                  "last_received_timestamp_ms is Unix milliseconds, as the column name states. The table "
                  "is read twice, once with its write ahead log applied and once ignoring it, and rows "
@@ -173,7 +174,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "Read from the AXMarketplaceRecentSearches value of appStorage.json, which holds a user "
                  "id and a list of terms. The value carries no timestamp, so no date is reported and the "
                  "order of the list is preserved as stored rather than being described as most recent "
@@ -185,7 +186,7 @@ __artifacts_v2__ = {
                  "Android user's terms are reported alongside the first rather than being replaced by "
                  "it.",
         "paths": ('*/com.roblox.client/files/appData/LocalStorage/appStorage.json',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "search"
     },
     "roblox_user_game_settings": {
@@ -195,7 +196,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "One row per property of the UserGameSettings item in "
                  "files/appData/GlobalBasicSettings_13.xml, which the client writes in Roblox's own XML "
                  "model format. The property name, its declared XML type and its value are reported as "
@@ -211,7 +212,7 @@ __artifacts_v2__ = {
                  "property names as the file spells them rather than sorting them into user changed and "
                  "default.",
         "paths": ('*/com.roblox.client/files/appData/GlobalBasicSettings*.xml',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "settings"
     },
     "roblox_account_policy": {
@@ -221,7 +222,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "Read from the PolicyServiceHttpResponse value of appStorage.json. This is a server "
                  "response the client cached, so it records the policy the service returned for the "
                  "account rather than a choice the user made. The value carries no timestamp of its own, "
@@ -230,7 +231,7 @@ __artifacts_v2__ = {
                  "id the store recorded is carried on each row, because an extraction can hold a second "
                  "Android user with a different account and a different policy.",
         "paths": ('*/com.roblox.client/files/appData/LocalStorage/appStorage.json',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "shield"
     },
     "roblox_app_state": {
@@ -240,7 +241,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Roblox",
+        "category": "Music, Video & News",
         "notes": "One row per preference from the app's small shared_prefs files. "
                  "AppFirstLaunchTime and PREF_TIME_OF_ABSOLUTE_FIRST_LAUNCH are Unix "
                  "milliseconds and are converted; every other value is reported as stored. "
@@ -413,9 +414,12 @@ def roblox_account(context):
             _utc(hydration.get('lastPerformed')) if hydration.get('lastPerformed') else '',
             _utc(store['MobileAdvertisingIdCacheTime']) if store.get('MobileAdvertisingIdCacheTime') else '',
             _utc_ms(contact_ms),
-            store.get('UserId', '') or prefs.get('userid_long', ''),
-            store.get('Username', '') or prefs.get('username', ''),
-            store.get('DisplayName', '') or prefs.get('displayName', ''),
+            store.get('UserId', ''),
+            prefs.get('userid_long', ''),
+            store.get('Username', ''),
+            prefs.get('username', ''),
+            store.get('DisplayName', ''),
+            prefs.get('displayName', ''),
             store.get('IsUnder13', ''),
             prefs.get('under13', ''),
             hydration.get('ageBracket', ''),
@@ -441,7 +445,9 @@ def roblox_account(context):
         ('Hydration Last Performed Timestamp', 'datetime'),
         ('Advertising ID Cached Timestamp', 'datetime'),
         ('Contact Importer Sync Timestamp', 'datetime'),
-        'User ID', 'Username', 'Display Name',
+        'User ID (appStorage)', 'User ID (prefs.xml)',
+        'Username (appStorage)', 'Username (prefs.xml)',
+        'Display Name (appStorage)', 'Display Name (prefs.xml)',
         'Is Under 13 (appStorage)', 'Under 13 (prefs.xml)',
         'Age Bracket (as stored)', 'Gender (as stored)', 'Membership (as stored)',
         'Last Successful Sign In Method (as stored)', 'Credential Value',

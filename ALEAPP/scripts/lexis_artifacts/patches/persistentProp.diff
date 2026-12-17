@@ -1,0 +1,24 @@
+--- a/scripts/artifacts/persistentProp.py
++++ b/scripts/lexis_artifacts/LEXIS_PersistentProp.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/persistentProp.py (ALEAPP upstream 21f72e2a) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "get_persistentProp": {
+         "name": "Persistent Properties - Matched Text Observations",
+@@ -140,10 +142,14 @@
+     cannot be read, is empty or is not a store."""
+     try:
+         with open(file_found, 'rb') as handle:
+-            data = handle.read(MAX_FILE_BYTES)
++            data = handle.read(MAX_FILE_BYTES + 1)
+     except OSError as error:
+         logfunc(f'Persistent properties: {relative} could not be read: {type(error).__name__}')
+         return None
++    if len(data) > MAX_FILE_BYTES:
++        logfunc(f'Persistent properties: {relative} is larger than {MAX_FILE_BYTES} bytes; only the first '
++                f'{MAX_FILE_BYTES} are read')
++        data = data[:MAX_FILE_BYTES]
+     if not data:
+         return None
+     try:

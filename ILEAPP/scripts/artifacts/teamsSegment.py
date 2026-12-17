@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Microsoft Teams",
+        "category": "Messaging",
         "notes": "Rows come only from an app container whose "
                  ".com.apple.mobile_container_manager.metadata.plist records MCMMetadataIdentifier "
                  "com.microsoft.skype.teams. A DriveIQ folder in a container that records another "
@@ -32,7 +32,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Microsoft Teams",
+        "category": "Messaging",
         "notes": "Rows come only from an app container whose "
                  ".com.apple.mobile_container_manager.metadata.plist records MCMMetadataIdentifier "
                  "com.microsoft.skype.teams. A DriveIQ folder in a container that records another "
@@ -57,7 +57,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Microsoft Teams",
+        "category": "Messaging",
         "notes": "Rows come only from an app container whose "
                  ".com.apple.mobile_container_manager.metadata.plist records MCMMetadataIdentifier "
                  "com.microsoft.skype.teams. A DriveIQ folder in a container that records another "
@@ -82,7 +82,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Microsoft Teams",
+        "category": "Messaging",
         "notes": "Rows come only from an app container whose "
                  ".com.apple.mobile_container_manager.metadata.plist records MCMMetadataIdentifier "
                  "com.microsoft.skype.teams. A DriveIQ folder in a container that records another "
@@ -107,7 +107,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Microsoft Teams",
+        "category": "Messaging",
         "notes": "Rows come only from an app container whose "
                  ".com.apple.mobile_container_manager.metadata.plist records MCMMetadataIdentifier "
                  "com.microsoft.skype.teams. A DriveIQ folder in a container that records another "
@@ -195,7 +195,7 @@ def _iter_records(context):
             logfunc(f'Failed to read {file_found}: {ex}')
             continue
         sources.append(context.get_relative_path(file_found))
-    return records, ', '.join(dict.fromkeys(sources))
+    return records, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor

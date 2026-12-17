@@ -1,10 +1,17 @@
 # Builds release\LEXIS-<version>-win-x64.exe: one self-contained exe that carries ALEAPP and iLEAPP (no Python, no LEAPP folder needed).
 #   .\build.ps1             PyInstaller builds of .\ALEAPP and .\ILEAPP, then the reader with both embedded
 #   .\build.ps1 -SkipLeapp  reuse the last builds in ALEAPP\dist\ALEAPP and ILEAPP\dist\iLEAPP
+# The release is made from the public copy by docs\build-editions.ps1, never from a tree holding the reserved sources
+# (docs\le-only.txt): the public copy has none of them; they travel only inside each LE licence (LexisLicenze issue).
 # Each LEAPP needs its own .venv (python -m venv .venv inside its folder); packaging\build.py installs the rest.
 param([Alias('SkipAleapp')][switch]$SkipLeapp)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+$leOnly = Join-Path $root 'docs\le-only.txt'
+if ((Test-Path $leOnly) -and
+    (Get-Content $leOnly | Where-Object { $_ -and $_ -notlike '#*' -and (Test-Path (Join-Path $root ($_ -split ' -> ')[0])) })) {
+    throw 'This tree holds the reserved sources (docs\le-only.txt): build with docs\build-editions.ps1'
+}
 $engine = Join-Path $root 'src\AleappReader.App\engine'
 $env:PYTHONIOENCODING = 'utf-8'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

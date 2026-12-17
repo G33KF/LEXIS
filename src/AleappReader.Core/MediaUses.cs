@@ -25,22 +25,24 @@ public static class MediaUses
             ColumnInfo? C(string? name) => a.Column(name) is { } c && cols.Contains(c) ? c : null;
             if (C(cv.Media) is not { } media) continue;
             var (label, key, dir, sender, time) = (C(cv.LabelColumn), C(cv.Discriminator), C(cv.Direction), C(cv.Sender), C(cv.Time));
+            var stated = cols.FirstOrDefault(c => ConversationItem.ChatTypeColumn.IsMatch(c.Display));
             string Sel(ColumnInfo? c) => c is null ? "NULL" : ArtifactQuery.Q(c.Sql);
             using var cmd = con.CreateCommand();
-            cmd.CommandText = $"SELECT rowid, {Sel(media)}, {Sel(label)}, {Sel(key)}, {Sel(dir)}, {Sel(sender)}, {Sel(time)} " +
+            cmd.CommandText = $"SELECT rowid, {Sel(media)}, {Sel(label)}, {Sel(key)}, {Sel(dir)}, {Sel(sender)}, {Sel(time)}, {Sel(stated)} " +
                               $"FROM {ArtifactQuery.Q(a.TableName)} WHERE {Sel(media)} IS NOT NULL AND {Sel(media)} <> ''";
             try
             {
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
                 {
+                    ct.ThrowIfCancellationRequested();
                     string T(int i) => r.IsDBNull(i) ? "" : r.GetValue(i).ToString() ?? "";
                     bool? sent = dir is null ? null : cv.IsSent(T(4));
                     long? epoch = time is { IsDateTime: true } && !r.IsDBNull(6) && double.TryParse(T(6), System.Globalization.NumberStyles.Float,
                         System.Globalization.CultureInfo.InvariantCulture, out var e) ? (long)e : null;
                     var use = new MediaUse(a, r.GetInt64(0), T(2) != "" ? T(2) : T(3),
                         sent == true && !string.IsNullOrEmpty(cv.SentStaticLabel) ? cv.SentStaticLabel : T(5), sent, epoch,
-                        ConversationItem.GroupId.IsMatch(T(3)));
+                        ConversationItem.TypeOf(a, T(3), 0, stated: T(7)) == "Group");
                     foreach (var id in MediaResolver.RefIds(T(1)).Distinct())
                         (uses.TryGetValue(id, out var list) ? list : uses[id] = []).Add(use);
                 }
@@ -52,15 +54,18 @@ public static class MediaUses
     }
 
     /// <summary>The groups of items whose files hold the same bytes: sizes compared first, SHA-256 only on equal sizes;
-    /// an empty file, or one that does not read, is left out.</summary>
-    public static List<List<T>> SameContent<T>(IEnumerable<T> items, Func<T, long> size, Func<T, Stream> open)
+    /// an empty file, or one that does not read (a damaged zip entry included), is left out.</summary>
+    public static List<List<T>> SameContent<T>(IEnumerable<T> items, Func<T, long> size, Func<T, Stream> open, CancellationToken ct = default)
     {
+        static bool Unreadable(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
         string? Hash(T i)
         {
+            ct.ThrowIfCancellationRequested();
             try { using var s = open(i); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(s)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+            catch (Exception e) when (Unreadable(e)) { return null; }
         }
-        return items.Select(i => (i, s: size(i))).Where(x => x.s > 0).GroupBy(x => x.s).Where(g => g.Count() > 1)
+        long Size(T i) { try { return size(i); } catch (Exception e) when (Unreadable(e)) { return 0; } }
+        return items.Select(i => (i, s: Size(i))).Where(x => x.s > 0).GroupBy(x => x.s).Where(g => g.Count() > 1)
             .SelectMany(g => g.Select(x => (x.i, h: Hash(x.i))).Where(x => x.h is not null).GroupBy(x => x.h).Where(h => h.Count() > 1))
             .Select(h => h.Select(x => x.i).ToList()).ToList();
     }

@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "VivaVideo",
+        "category": "Photos & Media",
         "sample_data": {
             "emu_a15_oss2_v1": "VivaVideo 9.38.0 | 1 rows",
         },
@@ -59,7 +59,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "VivaVideo",
+        "category": "Photos & Media",
         "sample_data": {
             "emu_a15_oss2_v1": "VivaVideo 9.38.0 | 2 rows",
         },
@@ -90,7 +90,7 @@ __artifacts_v2__ = {
                  "both a normal_source and a media_source element, and is reported once. A row "
                  "records what the project referred to, not that the media was exported or shared.",
         "paths": ('*/com.quvideo.xiaoying/files/XiaoYing/.public/.projects/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "photo",
     },
     "vivavideo_export_attempts": {
@@ -100,7 +100,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "VivaVideo",
+        "category": "Photos & Media",
         "sample_data": {
             "emu_a15_oss2_v1": "VivaVideo 9.38.0 | 2 rows",
         },

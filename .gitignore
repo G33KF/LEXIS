@@ -9,3 +9,6 @@ obj/
 /src/AleappReader.App/engine/
 /release/
 /tools/silk/out/
+
+# tools/leapp_sync.py reports: test output with local temporary paths
+docs/leapp-sync/

@@ -6,10 +6,10 @@ __artifacts_v2__ = {
         "creation_date": "2025-02-23",
         "last_update_date": "2026-08-21",
         "requirements": "none",
-        "category": "Clock",
+        "category": "Device Activity",
         "notes": "",
         "paths": ('*/mobile/Library/Preferences/com.apple.mobiletimer.plist',),
-        "output_types": "all",
+        "output_types": ['html', 'tsv', 'lava', 'kml'],
         "artifact_icon": "clock",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 2 rows",

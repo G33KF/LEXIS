@@ -5,18 +5,18 @@ __artifacts_v2__ = {
         "description": 'Home Depot account profile fields from cached user info, including the parser-selected accountIdentity.logonId value under its stored field name.',
         "author": '@AlexisBrignoni, Codex',
         "creation_date": "2026-06-26",
-        "last_update_date": '2026-10-07',
+        "last_update_date": '2026-10-09',
         "requirements": "nska_deserialize",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": (
-            "Account data is parsed from three sources when present: USER_INFO_KEY in the first matched file whose path ends with com.thehomedepot.homedepot.plist (the App Group file's name ends the same way, so it can be the file read), SharedUserInfoKey in group.com.thehomedepot.homedepot.plist, and userInfo.txt in the App Group container. Contains PII. In emitted rows, missing or null logonId values, or a non-dictionary parent, remain empty under existing parsing. Other values retain the parser's current representation. The stored field name does not establish an email address, active account or ownership. Original contribution credited to @jameshabben."
+            "Account data is parsed from three sources when present: USER_INFO_KEY in the first matched file named com.thehomedepot.homedepot.plist, SharedUserInfoKey in the first matched file named group.com.thehomedepot.homedepot.plist, and userInfo.txt in the App Group container. Contains PII. In emitted rows, missing or null logonId values, or a non-dictionary parent, remain empty under existing parsing. Other values retain the parser's current representation. The stored field name does not establish an email address, active account or ownership. Original contribution credited to @jameshabben."
         ),
         "paths": (
             '*/Containers/Data/Application/*/Library/Preferences/com.thehomedepot.homedepot.plist',
             '*/Shared/AppGroup/*/userInfo.txt',
             '*/Shared/AppGroup/*/Library/Preferences/group.com.thehomedepot.homedepot.plist',
         ),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "user",
     },
     "home_depot_store": {
@@ -24,21 +24,21 @@ __artifacts_v2__ = {
         "description": "Home Depot local store details from cached user info",
         "author": "@jameshabben",
         "creation_date": "2026-06-26",
-        "last_update_date": "2026-06-26",
+        "last_update_date": "2026-10-09",
         "requirements": "nska_deserialize",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": (
             "Store data is parsed from the same three user-info sources as the account artifact. "
-            "Preferred Store IDs are filled only on the row read from the file matched as "
-            "com.thehomedepot.homedepot.plist; that match tests the end of the path, which the App "
-            "Group file's name also satisfies."
+            "Preferred Store IDs are filled only on the row read from the file named "
+            "com.thehomedepot.homedepot.plist; the file name is matched whole, so the App Group "
+            "file is not read in its place."
         ),
         "paths": (
             '*/Containers/Data/Application/*/Library/Preferences/com.thehomedepot.homedepot.plist',
             '*/Shared/AppGroup/*/userInfo.txt',
             '*/Shared/AppGroup/*/Library/Preferences/group.com.thehomedepot.homedepot.plist',
         ),
-        "output_types": "all",
+        "output_types": ['html', 'tsv', 'lava', 'kml'],
         "artifact_icon": "map-pin",
     },
     "home_depot_saved_searches": {
@@ -49,7 +49,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": "2026-06-26",
         "requirements": "none",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "",
         "paths": ('*/Containers/Data/Application/*/Library/Preferences/com.thehomedepot.homedepot.plist',),
         "output_types": "standard",
@@ -62,7 +62,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": "2026-06-26",
         "requirements": "nska_deserialize",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "",
         "paths": ('*/Containers/Data/Application/*/Documents/THDConsumer.sqlite*',),
         "output_types": "standard",
@@ -75,10 +75,10 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": '2026-10-07',
         "requirements": "nska_deserialize",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "The specialPriceKey (as decoded) column reports the existing _product_field result from the decoded product object. A missing key becomes an empty string; an explicit null remains None. Zero, False, empty strings and other native values are retained. A dictionary containing NS.string yields that key's value without recursive conversion; other dictionaries and lists remain native containers until existing report rendering. These values do not establish a monetary amount, currency, purchase or user view. Only the first matched THDConsumer.sqlite is queried, and repeated records remain separate. The artifact has no event timestamp; no timestamp is introduced by this header correction. Original contribution credited to @jameshabben. Historical sample or research statements are not revalidated here.",
         "paths": ('*/Containers/Data/Application/*/Documents/THDConsumer.sqlite*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "shopping-bag",
     },
     "home_depot_shopping_lists": {
@@ -88,10 +88,10 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": "2026-06-26",
         "requirements": "nska_deserialize",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "",
         "paths": ('*/Containers/Data/Application/*/Documents/THDConsumer.sqlite*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "list",
     },
     "home_depot_last_location": {
@@ -102,7 +102,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": "2026-07-31",
         "requirements": "nska_deserialize",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "Parsed from currentLocationKey CLLocation blob. Latitude and Longitude use the "
                  "archive's raw coordinate keys when its coordinate keys are missing or empty.",
         "paths": ('*/Containers/Data/Application/*/Library/Preferences/com.thehomedepot.homedepot.plist',),
@@ -118,7 +118,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "",
         "paths": ('*/Containers/Data/Application/*/Library/Preferences/com.thehomedepot.homedepot.plist',),
         "output_types": "standard",
@@ -131,10 +131,10 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": "2026-07-31",
         "requirements": "none",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "",
         "paths": ('*/Containers/Data/Application/*/Library/Preferences/com.thehomedepot.homedepot.plist',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "link",
     },
     "home_depot_preferences": {
@@ -144,14 +144,14 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-26",
         "last_update_date": "2026-06-26",
         "requirements": "none",
-        "category": "Home Depot",
+        "category": "Shopping & Marketplaces",
         "notes": "Leaves out the keys the other Home Depot artifacts read, every key that starts "
                  "with https://, and keys starting with Adobe., AppsFlyer, com.akamai., "
                  "clearingCoTheVeryFirstTime or hasAlreadyRegisteredForRemoteNotifications. Some "
                  "of the https:// keys left out, such as Etag entries, are not reported by any "
                  "artifact.",
         "paths": ('*/Containers/Data/Application/*/Library/Preferences/com.thehomedepot.homedepot.plist',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "adjustments-alt",
     },
 }
@@ -209,7 +209,9 @@ _PRODUCT_IMAGE_RE = re.compile(
 def _find_file_by_name(context, filename):
     for file_found in context.get_files_found():
         file_found = str(file_found)
-        if file_found.endswith(filename):
+        # Whole file name, not the end of the path: group.com.thehomedepot.homedepot.plist
+        # ends with com.thehomedepot.homedepot.plist.
+        if file_found.replace('\\', '/').rsplit('/', 1)[-1] == filename:
             return file_found
     return ''
 
@@ -491,7 +493,7 @@ def home_depot_account(context):
         data_list.append(_build_account_row(user_info, preferred_store_ids, source))
         source_paths.append(rel_path)
 
-    return data_headers, data_list, '; '.join(source_paths)
+    return data_headers, data_list, '\n'.join(source_paths)
 
 
 @artifact_processor
@@ -508,7 +510,7 @@ def home_depot_store(context):
         data_list.append(_build_store_row(user_info, preferred_store_ids, source))
         source_paths.append(rel_path)
 
-    return data_headers, data_list, '; '.join(source_paths)
+    return data_headers, data_list, '\n'.join(source_paths)
 
 
 @artifact_processor

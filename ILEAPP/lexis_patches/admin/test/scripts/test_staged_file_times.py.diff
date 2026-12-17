@@ -1,0 +1,115 @@
+diff --git a/base/admin/test/scripts/test_staged_file_times.py b/local/admin/test/scripts/test_staged_file_times.py
+index dd7b651..9ddcde7 100644
+--- a/base/admin/test/scripts/test_staged_file_times.py
++++ b/local/admin/test/scripts/test_staged_file_times.py
+@@ -1,15 +1,16 @@
+-"""Pin the times --hash records for each staged file, and where they came from.
+-
+-Beside the SHA-256 and the kind, a run with --hash records the modification, access,
+-change and creation times the evidence container records for each staged file, in
+-UTC, the source they came from (one fixed vocabulary), and for a zip member its DOS
+-date and time as text with no zone (modified_no_zone). A time the container does not
+-record is blank, never filled
+-from another time or from the staged copy. Without --hash, _file_path_list keeps its
+-columns and no staged-files TSV is written. The inputs are built here; every expected
+-value is a literal or the value written into the input.
++"""Pin the times recorded for each staged file, and where they came from.
++
++Beside the kind, every run records the modification, access, change and creation times
++the evidence container records for each staged file, in UTC, the source they came from
++(one fixed vocabulary), and for a zip member its DOS date and time as text with no zone
++(modified_no_zone). A time the container does not record is blank, never filled
++from another time or from the staged copy. --hash adds the digest (SHA-256, or the
++algorithm named, in a column of its own name) and the staged-files TSV; without it no
++TSV is written. The inputs are built here; every expected value is a literal or the
++value written into the input.
+ """
+ import contextlib
++import hashlib
+ import io
+ import os
+ import pathlib
+@@ -376,25 +377,24 @@ class OptInTests(unittest.TestCase):
+             info = zipfile.ZipInfo('data/probe/one.db', date_time=DOS)
+             info.extra = ut_field(0x01, 1706400000)
+             archive.writestr(info, b'content')
+-        cls.runs = {hashed: cls.run_leapp(core, plugins, hashed) for hashed in (False, True)}
++        cls.runs = {name: cls.run_leapp(core, plugins, name, extra)
++                    for name, extra in (('off', []), ('on', ['--hash']), ('md5', ['--hash', 'md5']))}
+ 
+     @classmethod
+     def tearDownClass(cls):
+         shutil.rmtree(cls.tmp, True)
+ 
+     @classmethod
+-    def run_leapp(cls, core, plugins, hashed):
+-        out = os.path.join(cls.tmp, f'out_{hashed}')
+-        home = os.path.join(cls.tmp, f'home_{hashed}')
++    def run_leapp(cls, core, plugins, name, extra):
++        out = os.path.join(cls.tmp, f'out_{name}')
++        home = os.path.join(cls.tmp, f'home_{name}')
+         os.makedirs(out)
+         os.makedirs(home)
+         # the run's history goes to a private HOME; the packages stay where they are
+         env = dict(os.environ, HOME=home, APPDATA=home, XDG_CONFIG_HOME=home,
+                    PYTHONUSERBASE=os.environ.get('PYTHONUSERBASE') or site.getuserbase())
+         command = [sys.executable, str(REPO_ROOT / f'{core}.py'), '-t', 'zip', '-i', cls.zip,
+-                   '-o', out, '-m', cls.profile, '--custom_artifacts_path', plugins]
+-        if hashed:
+-            command.append('--hash')
++                   '-o', out, '-m', cls.profile, '--custom_artifacts_path', plugins] + extra
+         done = subprocess.run(command, cwd=str(REPO_ROOT), env=env, stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=600, check=False)
+         reports = list(pathlib.Path(out).glob('*/_lava_artifacts.db'))
+@@ -407,28 +407,43 @@ class OptInTests(unittest.TestCase):
+             rows = db.execute('SELECT * FROM _file_path_list').fetchall()
+         finally:
+             db.close()
+-        tsv = report / '_TSV Exports' / '_Staged files SHA-256.tsv'
+-        return columns, rows, tsv.read_text(encoding='utf8') if tsv.exists() else None
++        tsvs = {tsv.name: tsv.read_text(encoding='utf8')
++                for tsv in (report / '_TSV Exports').glob('_Staged files *.tsv')}
++        return columns, rows, tsvs
+ 
+-    def test_off_keeps_the_columns_and_writes_no_tsv(self):
+-        columns, rows, tsv = self.runs[False]
++    def test_off_records_the_times_without_a_digest_and_writes_no_tsv(self):
++        columns, rows, tsvs = self.runs['off']
+         self.assertEqual(columns, [('id', 'INTEGER'), ('file_path', 'TEXT'), ('sha256', 'TEXT'),
+-                                   ('kind', 'TEXT')])
+-        self.assertEqual([row[1:] for row in rows], [('data/probe/one.db', None, 'file')])
+-        self.assertIsNone(tsv)
++                                   ('kind', 'TEXT')] + TIME_COLUMNS)
++        self.assertEqual([row[1:] for row in rows],
++                         [('data/probe/one.db', None, 'file', 1706400000.0, None, None, None,
++                           'Info-ZIP extended timestamp', DOS_TEXT, None, None, None)])
++        self.assertEqual(tsvs, {})
+ 
+     def test_on_adds_the_time_columns_and_the_tsv_carries_them(self):
+-        columns, rows, tsv = self.runs[True]
++        columns, rows, tsvs = self.runs['on']
+         self.assertEqual(columns[4:], TIME_COLUMNS)
++        self.assertEqual(rows[0][2], hashlib.sha256(b'content').hexdigest())
+         self.assertEqual([row[3:] for row in rows],
+                          [('file', 1706400000.0, None, None, None, 'Info-ZIP extended timestamp',
+                            DOS_TEXT, None, None, None)])
++        tsv = tsvs['_Staged files SHA-256.tsv']
+         self.assertEqual(tsv.splitlines()[0].split('\t'),
+                          ['Path in evidence', 'Kind', 'SHA-256'] + TSV_TIME_HEADERS)
+         self.assertEqual(tsv.splitlines()[1].split('\t')[3:],
+                          ['2024-01-28T00:00:00Z', '', '', '', 'Info-ZIP extended timestamp',
+                           DOS_TEXT, '', '', ''])
+ 
++    def test_another_algorithm_has_its_own_column_and_tsv(self):
++        columns, rows, tsvs = self.runs['md5']
++        self.assertEqual(columns[4:], TIME_COLUMNS + [('md5', 'TEXT')])
++        want = hashlib.md5(b'content').hexdigest()
++        self.assertEqual((rows[0][2], rows[0][-1]), (None, want))  # no MD5 under the sha256 name
++        self.assertEqual(list(tsvs), ['_Staged files MD5.tsv'])
++        lines = tsvs['_Staged files MD5.tsv'].splitlines()
++        self.assertEqual(lines[0].split('\t'), ['Path in evidence', 'Kind', 'MD5'] + TSV_TIME_HEADERS)
++        self.assertEqual(lines[1].split('\t')[:3], ['data/probe/one.db', 'file', want])
++
+ 
+ if __name__ == '__main__':
+     unittest.main()

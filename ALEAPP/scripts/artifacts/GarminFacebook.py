@@ -6,13 +6,13 @@ __artifacts_v2__ = {
         "creation_date": "2023-02-24",
         "last_update_date": "2023-02-24",
         "requirements": "none",
-        "category": "Garmin",
+        "category": "Health & Fitness",
         "notes": "Parses the cached values in the com.facebook shared_prefs XML only. No online "
                  "lookup is made. The last_refresh, data_access_expiration_time and expires_at "
                  "values are converted to UTC, read as milliseconds when 13 digits long and as "
                  "seconds otherwise.",
         "paths": ('*/com.garmin.android.apps.connectmobile/shared_prefs/com.facebook*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "activity",
         "sample_data": {
             "pixel7a_a14": "Android 14 | com.garmin.android.apps.connectmobile vc 8806 | 1 row",

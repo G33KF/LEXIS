@@ -63,6 +63,9 @@ public class IndicatorTests : IDisposable
                      hits.Select(h => h.Cell).Order().ToArray());
         Assert.All(hits, h => Assert.Equal("Extraction file list", h.Where));
         Assert.Equal(["app:id"], set.Match("installed: com.topjohnwu.magisk 27.0").Select(i => i.Type).ToArray());
+        var underscored = IndicatorSet.Load([Stix("[app:id = 'com.greenaddress.greenbits_android_wallet']")]);
+        Assert.Single(underscored.Match("package:com.greenaddress.greenbits_android_wallet uid:10231"));
+        Assert.Empty(underscored.Match("package:com.greenaddress.greenbits_android_wallet2"));
     }
 
     [Fact]
@@ -92,7 +95,7 @@ public class IndicatorTests : IDisposable
         string[] Types(string cell) => CryptoAddresses.Match(cell).Select(i => i.Type).Order().ToArray();
         // Public test vectors: the genesis block address, the Bitcoin wiki P2SH example, BIP-173 and BIP-350.
         Assert.Equal(["bitcoin address"], Types("pay 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa now"));
-        Assert.Equal(["bitcoin address"], Types("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"));
+        Assert.Equal(["bitcoin or litecoin P2SH address"], Types("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy")); // version 0x05 is both chains'
         Assert.Equal(["bitcoin address"], Types("BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4"));
         Assert.Equal(["bitcoin address"], Types("bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0"));
         Assert.Empty(Types("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNb"));          // one character changed
@@ -124,6 +127,120 @@ public class IndicatorTests : IDisposable
     }
 
     [Fact]
+    public void A_segwit_address_holds_only_with_the_checksum_of_its_witness_version()
+    {
+        const string b32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
+        // the address with its checksum made again by the constant given: 1 is Bech32, 0x2bc830a3 Bech32m
+        static string With(string address, uint constant)
+        {
+            var hrp = address[..address.LastIndexOf('1')];
+            var data = address[(hrp.Length + 1)..^6].Select(c => b32.IndexOf(c)).ToArray();
+            uint chk = 1;
+            uint[] gen = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+            foreach (var v in hrp.Select(c => c >> 5).Append(0).Concat(hrp.Select(c => c & 31)).Concat(data).Concat(new int[6]))
+            {
+                var top = chk >> 25;
+                chk = ((chk & 0x1ffffff) << 5) ^ (uint)v;
+                for (int i = 0; i < 5; i++) if (((top >> i) & 1) != 0) chk ^= gen[i];
+            }
+            chk ^= constant;
+            return hrp + "1" + string.Concat(data.Concat(Enumerable.Range(0, 6).Select(i => (int)((chk >> (5 * (5 - i))) & 31))).Select(v => b32[v]));
+        }
+        const string v0 = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", v1 = "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0";
+        Assert.Equal((v0, v1), (With(v0, 1), With(v1, 0x2bc830a3)));    // the encoder here gives the BIP-173 and BIP-350 vectors
+        Assert.Single(CryptoAddresses.Match(v0));
+        Assert.Single(CryptoAddresses.Match(v1));
+        Assert.Empty(CryptoAddresses.Match(With(v0, 0x2bc830a3)));      // version 0 with Bech32m
+        Assert.Empty(CryptoAddresses.Match(With(v1, 1)));               // version 1 with Bech32
+    }
+
+    [Fact]
+    public void Wallets_are_known_by_their_ios_and_android_ids_extension_ids_and_files()
+    {
+        var wallets = CryptoAddresses.WalletApps();
+        Assert.Equal(["app:id"], wallets.Match("io.metamask.MetaMask").Select(i => i.Type));
+        Assert.Equal(["file:name"], wallets.Match("/data/data/org.example/files/wallet.dat").Select(i => i.Type));
+        Assert.Empty(wallets.Match("my wallet.dat.bak notes"));
+        Assert.Single(wallets.ScanFiles(["Users/x/Chrome/Default/Local Extension Settings/nkbihfbeogaeaoehlefnkodbefgpgknn/000003.log"]));
+    }
+
+    [Fact]
+    public void A_run_is_kept_with_its_hits_and_read_again_without_a_scan()
+    {
+        using var s = CaseSession.Open(_c.Root);
+        var store = new IndicatorStore(Path.Combine(_c.Root, "history.db"));
+        Assert.Empty(store.Runs());
+        Assert.False(File.Exists(store.Path)); // reading an empty history makes no file
+        var file = Stix("[process:name = 'June note']");
+        var hits = IndicatorSet.Load([file]).Scan(s);
+        var key = IndicatorStore.ReportKey(s);
+
+        var run = store.Save(IndicatorStore.Ioc, "1 indicator", [file], key, hits);
+        var read = Assert.Single(store.Runs());
+        Assert.Equal((run.Id, run.At, IndicatorStore.Ioc, "1 indicator", key, 1, 1, 1), (read.Id, read.At, read.Kind, read.What, read.ReportKey, read.Hits, read.Values, read.Records));
+        Assert.Equal((file, 64), (read.Inputs[0].File, read.Inputs[0].Sha256.Length));
+        var hit = Assert.Single(store.Hits(run.Id, s));
+        Assert.Equal((hits[0].Artifact, hits[0].RowId, "Body", hits[0].Cell, hits[0].Indicator), (hit.Artifact, hit.RowId, hit.Column, hit.Cell, hit.Indicator));
+
+        // the same result again is a run of its own that keeps a pointer to the hits, not a copy
+        var again = store.Save(IndicatorStore.Ioc, "1 indicator", [file], key, hits);
+        Assert.Single(store.Hits(again.Id, s));
+        Assert.Equal([again.Id, run.Id], store.Runs().Select(r => r.Id));
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={store.Path};Pooling=False"))
+        {
+            con.Open();
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM hits";
+            Assert.Equal(1L, cmd.ExecuteScalar());
+        }
+
+        // a run made on another report of the case is listed, but names no record of the report open now
+        var other = store.Save(IndicatorStore.Ioc, "1 indicator", [file], "another report", hits);
+        var detached = Assert.Single(store.Hits(other.Id, s));
+        Assert.Null(detached.Artifact);
+        Assert.Equal($"{hits[0].Artifact!.TableName} (earlier report)", detached.Where);
+    }
+
+    [Fact]
+    public void A_feed_of_several_families_names_each_indicator_by_its_relationship()
+    {
+        var path = Path.Combine(_c.Root, Write("families.stix2", """
+            {"type":"bundle","objects":[
+              {"type":"malware","id":"malware--1","name":"Alpha"},{"type":"malware","id":"malware--2","name":"Beta"},
+              {"type":"indicator","id":"indicator--1","pattern":"[domain-name:value = 'a.example']"},
+              {"type":"indicator","id":"indicator--2","pattern":"[domain-name:value = 'b.example']"},
+              {"type":"indicator","id":"indicator--3","pattern":"[domain-name:value = 'c.example']"},
+              {"type":"indicator","id":"indicator--4","pattern":"[file:name MATCHES '^x.*']"},
+              {"type":"relationship","source_ref":"indicator--1","target_ref":"malware--1","relationship_type":"indicates"},
+              {"type":"relationship","source_ref":"malware--2","target_ref":"indicator--2","relationship_type":"related-to"}]}
+            """));
+        var set = IndicatorSet.Load([path]);
+        string Of(string cell) => Assert.Single(set.Match(cell)).Collection;
+        Assert.Equal(("Alpha", "Beta", "families"), (Of("a.example"), Of("b.example"), Of("c.example"))); // no link and two families: the file's name
+        Assert.Equal((3, 1, false), (set.Count, set.Skipped, set.HasHashes)); // a pattern without key = 'value' is counted, not checked
+    }
+
+    [Fact]
+    public void The_file_list_gives_user_certificates_profiles_and_apps_outside_the_store()
+    {
+        var hits = SecurityPosture.CheckFiles([
+            "Dump/data/misc/user/0/cacerts-added/9a5ba575.0",
+            "Dump/data/misc/user/0/cacerts-removed/9a5ba575.0",                 // a system certificate the user turned off
+            "Dump/system/etc/security/cacerts/9a5ba575.0",                      // the system's own
+            "fs/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.configurationprofiles/Library/ConfigurationProfiles/profile-abc.stub",
+            "fs/private/var/containers/Bundle/Application/1111-22/Some.app/embedded.mobileprovision",
+            "fs/private/var/containers/Bundle/Application/1111-22/Some.app/PlugIns/Ext.appex/embedded.mobileprovision"]); // its extension: the app is named once
+        Assert.Equal(["app with a provisioning profile", "configuration profile", "user CA certificate"], hits.Select(h => h.Indicator.Type).Order(StringComparer.Ordinal));
+        Assert.All(hits, h => Assert.Equal((SecurityPosture.Collection, "Extraction file list"), (h.Indicator.Collection, h.Where)));
+
+        var root = RootTraces.Set().ScanFiles([
+            "fs/private/preboot/ABC/jb-xyz/procursus/.procursus_strapped",      // a rootless jailbreak keeps its root under preboot
+            "Dump/data/adb/modules/zygisk_shamiko/module.prop", "Dump/data/adb/magisk.db"]);
+        Assert.Equal(["Dump/data/adb/magisk.db", "Dump/data/adb/modules", "fs/private/preboot/ABC/jb-xyz/procursus/.procursus_strapped"],
+                     root.Select(h => h.Cell).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void Addresses_inside_tokens_or_secrets_and_seed_like_word_runs_are_not_reported()
     {
         string[] Types(string cell, string context = "") => CryptoAddresses.Match(cell, context).Select(i => i.Type).Order().ToArray();
@@ -132,9 +249,17 @@ public class IndicatorTests : IDisposable
         Assert.Single(Types(sol, "wallet.pubkey"));
         Assert.Empty(Types("wallet " + sol + "x9_Qe-Zz"));               // part of a longer url-safe token
         Assert.Empty(Types($"eyJhbGciOiJIUzI1NiJ9.{btc}.c2lnbmF0dXJl")); // a JWT
-        Assert.Empty(Types(btc, "auth_token"));                           // a value named as a secret
+        Assert.Single(Types(btc, "auth_token"));                          // named as a secret, but its checksum holds
+        Assert.Empty(Types(sol, "wallet.session"));                       // no checksum, named as a secret
+        Assert.Single(Types(sol, "session.tokenAddress"));                // its own name says address
+        Assert.Single(Types(btc, "authentication.hash"));
+        Assert.Single(Types(btc, "Author"));                              // not every name with "auth" in it
+        Assert.Single(Types(btc, "Tokens"));                              // nor a wallet's list of tokens
         Assert.Empty(Types("aGVsbG8+" + btc + "/d29ybGQ="));             // inside base64
         Assert.Single(Types("bitcoin:" + btc + "?amount=1"));            // a payment URI
+        Assert.Single(Types("https://www.blockchain.com/btc/address/" + btc));                            // a block explorer's page
+        Assert.Single(Types("seen https://etherscan.io/address/0x52908400098527886E0F7030069857D2E4169EE7/tokens today"));
+        Assert.Empty(Types("https://host.example/img/aGVsbG8+" + btc + "/d29ybGQ="));                      // base64 in a URL stays out
         // 12 wordlist words whose checksum holds, inside longer text and named by nothing, are not a seed phrase
         var zero12 = string.Join(' ', Enumerable.Repeat("abandon", 11)) + " about";
         Assert.Empty(Types("the plan was " + zero12 + " and so on today"));
@@ -239,4 +364,65 @@ public class IndicatorTests : IDisposable
     }
 
     string Write(string name, string text) { File.WriteAllText(Path.Combine(_c.Root, name), text); return name; }
+
+    [Fact]
+    public void Anomalies_read_the_records_of_the_matches_and_check_the_values_quoted()
+    {
+        using var s = CaseSession.Open(_c.Report);
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var ind = new Indicator("x", "calc", "Rules", "r.txt");
+        IocHit[] hits = [new(chat, 2, "body", "=cmd|calc", ind), new(chat, 2, "direction", "Sent", ind),
+                         new(null, 0, "", "/private/var/jb/su", new Indicator("file:path", "/var/jb", "Root", "")),
+                         new(null, 5, "body", "old", ind) { MissingTable = "get_chat" }];
+        var only = Assert.Single(IndicatorAnomalies.Records(hits, wholeTables: false));
+        Assert.Equal([2L], only.Ids!);
+        Assert.Null(Assert.Single(IndicatorAnomalies.Records(hits, wholeTables: true)).Ids); // the whole table, for settings and traces
+        var files = IndicatorAnomalies.Files(hits);
+        Assert.Equal(["[files#1]"], files.Keys);                                              // an earlier report's hit is not a file
+
+        var json = AiText.Records(s, [only]).Text.Trim();
+        string? Record(string key) => key == "[get_chat#2]" ? IndicatorAnomalies.ValuesOf(json) : files.GetValueOrDefault(key);
+        var marked = IndicatorAnomalies.MarkUnquoted(string.Join("\n",
+            "- [get_chat#2] body \"=cmd|calc\": a formula that runs a program",
+            "- [get_chat#2] body \"rm -rf /\": a command the record does not hold",
+            "- [files#1] \"/private/var/jb/su\": a su binary under the jailbreak folder",
+            "⚠ NO SOURCE · - \"anything\" with no record"), Record).Split('\n');
+        Assert.False(marked[0].StartsWith(IndicatorAnomalies.NotFound));
+        Assert.StartsWith(IndicatorAnomalies.NotFound, marked[1]);
+        Assert.False(marked[2].StartsWith(IndicatorAnomalies.NotFound));
+        Assert.StartsWith("⚠ NO SOURCE", marked[3]);                                       // marked once
+        // seen with gemma-4-e4b: the column's name in quotes is not a value missing, a bold heading is not a statement
+        var column = ((System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(json)!).First(p => p.Value?.ToString() == "=cmd|calc").Key;
+        Assert.False(IndicatorAnomalies.MarkUnquoted($"* [get_chat#2], {column}, \"=cmd|calc\", the field \"{column}\" holds a command", Record)
+            .StartsWith(IndicatorAnomalies.NotFound));
+        Assert.Empty(AiText.Uncited("**Anomalie riscontrate nei registri**\n## Anomalie", new HashSet<string>()));
+        Assert.Single(AiText.Uncited("**The device was rooted.**", new HashSet<string>()));   // a statement in bold still needs its record
+
+        var run = new IndicatorRun(7, DateTimeOffset.UtcNow, IndicatorStore.Rules, "1 rules", IndicatorStore.Version, "", [], 2, 0, 0);
+        AiResult Result(long id, string scope) => new(id, DateTimeOffset.UtcNow, IndicatorAnomalies.Kind, "p", "local", "m", "", scope, "out", [], []);
+        Assert.Equal(2, IndicatorAnomalies.Of([Result(3, IndicatorAnomalies.Scope("Rules", run with { Id = 17 })), Result(2, IndicatorAnomalies.Scope("Rules", run))], run)?.Id);
+    }
+
+    /// <summary>Live Anomalies (AI) against a local model server, only when LEXIS_AI_URL and LEXIS_AI_MODEL are set
+    /// (gemma-4-e4b, then qwen3.5-4b); synthetic records only. The answer is written for the examiner to read.</summary>
+    [Fact]
+    public async Task Live_anomalies_cite_the_records_read()
+    {
+        if (Environment.GetEnvironmentVariable("LEXIS_AI_URL") is not { Length: > 0 } url ||
+            Environment.GetEnvironmentVariable("LEXIS_AI_MODEL") is not { Length: > 0 } model) return;
+        using var s = CaseSession.Open(_c.Report);
+        var chat = s.Manifest.Artifacts.Single(a => a.TableName == "get_chat");
+        var client = new AiClient(new AiProvider("live", AiKind.OpenAi, url), null);
+        var records = IndicatorAnomalies.Records([new IocHit(chat, 2, "body", "=cmd|calc", new Indicator("x", "calc", "Rules", ""))], wholeTables: true);
+        var context = await client.ContextOf(model);
+        var x = await AiSteps.Run(s, client, model, AiText.SystemIn("Italian"), records,
+            r => AiText.Anomalies("Tagging rules", "1 match of the rule calc in the body of a chat message.", "", r, "Italian"), rolling: true, max: 20, context, (_, _) => 0);
+        var json = AiText.Records(s, records).Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .ToDictionary(l => (string)System.Text.Json.Nodes.JsonNode.Parse(l)!["key"]!, IndicatorAnomalies.ValuesOf);
+        var output = IndicatorAnomalies.MarkUnquoted(x.Output, k => json.GetValueOrDefault(k));
+        File.WriteAllText(Path.Combine(Path.GetTempPath(), $"lexis-live-anomalies-{model.Replace('/', '_')}.txt"),
+            $"{model} · steps {x.Steps} · context {context} · uncited {x.Uncited} · known {string.Join(" ", x.Known)} · unknown {string.Join(" ", x.Unknown)}\n{output}\n");
+        Assert.Equal(1, x.Steps);
+        Assert.NotEmpty(x.Known);
+    }
 }

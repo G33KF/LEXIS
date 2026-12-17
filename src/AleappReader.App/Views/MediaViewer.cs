@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -37,21 +37,21 @@ public sealed class MediaViewer : UserControl
         }
         var bar = new DockPanel { Margin = new Thickness(8, 6, 8, 6) };
         var files = new StackPanel { Orientation = Orientation.Horizontal, IsEnabled = m.Exists };
-        files.Children.Add(B("Open with default program", "Opens the file in its program on this computer (programs and scripts are only shown in the folder)", () => DetailsViewModel.OpenMedia(m)));
-        files.Children.Add(B("Show in folder", "Shows the file in Explorer", () => DetailsViewModel.ShowInFolder(m)));
+        files.Children.Add(B(Core.Loc.T("Open with default program"), Core.Loc.T("Opens the file in its program on this computer (programs and scripts are only shown in the folder)"), () => DetailsViewModel.OpenMedia(m)));
+        files.Children.Add(B(Core.Loc.T("Show in folder"), Core.Loc.T("Shows the file in Explorer"), () => DetailsViewModel.ShowInFolder(m)));
         DockPanel.SetDock(files, Dock.Right);
         bar.Children.Add(files);
         DockPanel.SetDock(bar, Dock.Top);
         _root.Children.Add(bar);
         Content = _root;
-        if (!m.Exists) { Note("Media file not present in the report"); return; }
+        if (!m.Exists) { Note(Core.Loc.T("Media file not present in the report")); return; }
         if (m.IsImage)
         {
             var zoom = new StackPanel { Orientation = Orientation.Horizontal };
-            zoom.Children.Add(B("−", "Zoom out (mouse wheel)", () => Zoom(0.8, Center())));
-            zoom.Children.Add(B("+", "Zoom in (mouse wheel)", () => Zoom(1.25, Center())));
-            zoom.Children.Add(B("Fit", "Whole picture in the window (double-click)", Fit));
-            zoom.Children.Add(B("100%", "Actual size (double-click)", () => { _fit = false; Apply(1); }));
+            zoom.Children.Add(B("−", Core.Loc.T("Zoom out (mouse wheel)"), () => Zoom(0.8, Center())));
+            zoom.Children.Add(B("+", Core.Loc.T("Zoom in (mouse wheel)"), () => Zoom(1.25, Center())));
+            zoom.Children.Add(B(Core.Loc.T("Fit"), Core.Loc.T("Whole picture in the window (double-click)"), Fit));
+            zoom.Children.Add(B("100%", Core.Loc.T("Actual size (double-click)"), () => { _fit = false; Apply(1); }));
             zoom.Children.Add(_zoom);
             bar.Children.Add(zoom);
             _scroll.Content = _img;
@@ -89,7 +89,20 @@ public sealed class MediaViewer : UserControl
             web.Loaded += async (_, _) => { if (web.CoreWebView2 is null) await ShowPdf(web); };
             Unloaded += (_, _) => web.Dispose();
         }
-        else Note($"LEXIS cannot show {(Path.GetExtension(m.FullPath ?? m.Name) is { Length: > 0 } x ? x : "this type of")} files: “Open with default program” opens it in its program on this computer.");
+        else if (WordDocuments.IsDocument(m.FullPath ?? m.Name))
+        {
+            var web = new WebView2();
+            _root.Children.Add(web);
+            web.Loaded += async (_, _) => { if (web.CoreWebView2 is null) await ShowDocument(web); };
+            Unloaded += (_, _) =>
+            {
+                web.Dispose();
+                if (_page is not null) try { Directory.Delete(_page, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a page LEXIS wrote
+            };
+        }
+        else Note(Path.GetExtension(m.FullPath ?? m.Name) is { Length: > 0 } x
+            ? Core.Loc.T("LEXIS cannot show {0} files: “Open with default program” opens it in its program on this computer.", x)
+            : Core.Loc.T("LEXIS cannot show this type of files: “Open with default program” opens it in its program on this computer."));
     }
 
     void Note(string text) => _root.Children.Add(new TextBlock
@@ -100,13 +113,13 @@ public sealed class MediaViewer : UserControl
 
     async void LoadImage()
     {
-        _zoom.Text = "Loading…";
+        _zoom.Text = Core.Loc.T("Loading…");
         var src = await Task.Run(() => FullSize(_m));
         if (src is null)
         {
             _root.Children.Remove(_scroll);
             _zoom.Text = "";
-            Note("This picture cannot be decoded here (a HEIC needs the HEIF extension from the Microsoft Store): “Open with default program”.");
+            Note(Core.Loc.T("This picture cannot be decoded here (a HEIC needs the HEIF extension from the Microsoft Store): “Open with default program”."));
             return;
         }
         _img.Source = src;
@@ -124,7 +137,7 @@ public sealed class MediaViewer : UserControl
         }
         catch (Exception e) when (e is IOException or NotSupportedException or InvalidOperationException or ArgumentException or FormatException
                                       or UnauthorizedAccessException or COMException) { }
-        return GalleryViewModel.Thumb(m, Math.Min(width, 8192));
+        return GalleryViewModel.Thumb(m, Math.Min(width, 8192), 8192L * 8192);
     }
 
     void Apply(double scale)
@@ -169,22 +182,87 @@ public sealed class MediaViewer : UserControl
                                       or IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _root.Children.Remove(web);
-            Note($"The PDF cannot be shown here ({e.Message}): “Open with default program”.");
+            Note(Core.Loc.T("The PDF cannot be shown here ({0}): “Open with default program”.", e.Message));
         }
     }
+
+    /// <summary>The folder of the page written for a Word or OpenDocument file, deleted when the viewer closes.</summary>
+    string? _page;
+
+    /// <summary>A Word or OpenDocument file as a page LEXIS writes from its content, in a folder of its own with its
+    /// pictures; the browser loads only that folder.</summary>
+    async Task ShowDocument(WebView2 web)
+    {
+        try
+        {
+            var dir = _page = Path.Combine(Core.TempWork.Root, "LEXIS document " + Guid.NewGuid().ToString("N"));
+            await Task.Run(() =>
+            {
+                using var f = _m.OpenRead();
+                var page = WordDocuments.Page(f);
+                Directory.CreateDirectory(dir);
+                foreach (var (name, bytes) in page.Pictures) File.WriteAllBytes(Path.Combine(dir, name), bytes);
+                File.WriteAllText(Path.Combine(dir, "document.html"), page.Html);
+            });
+            var folder = new Uri(dir + Path.DirectorySeparatorChar).AbsoluteUri;
+            await Sandbox(web, u => u.StartsWith(folder, StringComparison.OrdinalIgnoreCase));
+            web.CoreWebView2!.Navigate(new Uri(Path.Combine(dir, "document.html")).AbsoluteUri);
+        }
+        catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException
+                                      or IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        {
+            _root.Children.Remove(web);
+            Note(Core.Loc.T("The document cannot be shown here ({0}): “Open with default program”.", e.Message));
+        }
+    }
+
+    /// <summary>Prints a page LEXIS wrote (<paramref name="html"/>) to <paramref name="pdf"/> with WebView2, in a window
+    /// off screen, sandboxed: only files of the page's own folder are loaded.</summary>
+    public static async Task PrintPdf(string html, string pdf)
+    {
+        var web = new WebView2();
+        var w = new Window { Width = 900, Height = 700, Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Content = web };
+        w.Show();
+        try
+        {
+            var folder = new Uri(Path.GetDirectoryName(html)! + Path.DirectorySeparatorChar).AbsoluteUri;
+            await Sandbox(web, u => u.StartsWith(folder, StringComparison.OrdinalIgnoreCase));
+            var core = web.CoreWebView2!;
+            var loaded = new TaskCompletionSource<bool>();
+            core.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess);
+            core.Navigate(new Uri(html).AbsoluteUri);
+            if (!await loaded.Task) throw new IOException(Core.Loc.T("The page could not be loaded for printing."));
+            var settings = core.Environment.CreatePrintSettings();
+            settings.ShouldPrintBackgrounds = true;
+            if (!await core.PrintToPdfAsync(pdf, settings)) throw new IOException(Core.Loc.T("WebView2 could not print the PDF."));
+        }
+        finally
+        {
+            w.Close();
+            web.Dispose();
+        }
+    }
+
+    /// <summary>The WebView2 folder every browser of LEXIS shares (the map and the COE graph write their pages beside it).</summary>
+    public static string WebData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AleappReader", "WebView2");
+    static Task<CoreWebView2Environment>? _env;
+    /// <summary>One environment for the whole program: a WebView2 asked twice to start (shown again before its first start
+    /// ended) gets the same one, where a second environment throws "already initialized with a different
+    /// CoreWebView2Environment". UI thread only.</summary>
+    public static Task<CoreWebView2Environment> SharedEnvironment() => _env ??= CoreWebView2Environment.CreateAsync(null, WebData);
 
     /// <summary>A browser for evidence, not the web: scripts, menus and dev tools off, no new windows, and every
     /// request but those <paramref name="allowed"/> answered locally with 403, so nothing ever leaves the computer.</summary>
     public static async Task Sandbox(WebView2 view, Func<string, bool> allowed)
     {
-        var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AleappReader", "WebView2");
-        await view.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, data));
+        await view.EnsureCoreWebView2Async(await SharedEnvironment());
         var core = view.CoreWebView2!;
         core.Settings.IsScriptEnabled = false;
         core.Settings.AreDefaultContextMenusEnabled = false;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
         core.NewWindowRequested += (_, a) => a.Handled = true;
+        core.DownloadStarting += (_, a) => a.Cancel = true; // a data: link in the evidence never lands in the examiner's Downloads
         core.NavigationStarting += (_, a) => a.Cancel = !allowed(a.Uri);
         core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
         core.WebResourceRequested += (_, a) =>

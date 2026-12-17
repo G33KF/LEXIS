@@ -11,7 +11,7 @@
     <RootNamespace>AleappReader.App</RootNamespace>
     <Product>LEXIS - LEAPP Reader</Product>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.2.5</Version>
+    <Version>2.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -33,7 +33,20 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Leaflet 1.9.4, leaflet.markercluster 1.5.3, protomaps-leaflet 5.1.0, cytoscape 3.30.4 (the COE's Graph) from npm,
+         integrity checked (Map/SOURCES.txt): written beside map.html, so the map and graph pages load nothing from the internet -->
+    <EmbeddedResource Include="Map\**\*" Exclude="Map\SOURCES.txt" LogicalName="map/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\AleappReader.Core\AleappReader.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Task 149: the Modern look keeps Windows 11's Fluent controls without the Mica backdrop, which made every window
+         transparent and composited by Windows on each frame; the windows are opaque again, as in Classic (the dark title
+         bar stays). The LEXIS panels cover the whole window, so the look does not change. -->
+    <RuntimeHostConfigurationOption Include="Switch.System.Windows.Appearance.DisableFluentThemeWindowBackdrop" Value="true" />
   </ItemGroup>
 
 </Project>

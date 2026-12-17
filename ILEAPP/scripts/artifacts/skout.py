@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Skout",
+        "category": "Dating",
         "notes": "One row per row of ZSKCACHEDCHATMESSAGE in Library/Application "
                  "Support/SKOUT/SKCache.sqlite. Each row carries an NSKeyedArchiver blob as well "
                  "as its columns, and the blob is where the sender, the recipient, the message "
@@ -66,7 +66,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "Skout",
+        "category": "Dating",
         "notes": "One row per row of ZSKCACHEDUSER in Library/Application "
                  "Support/SKOUT/SKCache.sqlite. The row carries an NSKeyedArchiver blob and "
                  "almost everything reported here comes out of it, under the key names the "
@@ -102,7 +102,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
 
-from scripts.ilapfuncs import (artifact_processor, check_in_embedded_media,
+from scripts.ilapfuncs import (artifact_processor, is_sqlite_sidecar, check_in_embedded_media,
                                does_table_exist_in_db, get_sqlite_db_records, logfunc)
 
 _CORE_DATA_EPOCH_UTC = datetime(2001, 1, 1, tzinfo=timezone.utc)
@@ -117,7 +117,7 @@ def _stores(files_found):
     seen = []
     for found in files_found:
         path = str(found)
-        if os.path.isdir(path) or path.endswith(('-wal', '-shm')):
+        if os.path.isdir(path) or is_sqlite_sidecar(path):
             continue
         if os.path.basename(path) == 'SKCache.sqlite' and path not in seen:
             seen.append(path)

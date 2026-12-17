@@ -1,0 +1,14 @@
+--- a/scripts/artifacts/oplusDocumentsReader.py
++++ b/scripts/lexis_artifacts/LEXIS_OplusDocumentsReader.py
+@@ -106,7 +106,10 @@
+ 
+ def _result(context, data_headers, file_rows):
+     sources = [path for path, _ in file_rows]
+-    return data_headers, union_view_rows(context, file_rows), '\n'.join(dict.fromkeys(sources))
++    # LEXIS: Source File, left out of the comparison of the copies
++    file_rows = [(path, [row + (context.get_relative_path(path),) for row in rows]) for path, rows in file_rows]
++    return (data_headers + ('Source File',), union_view_rows(context, file_rows, ignore=(len(data_headers),)),
++            '\n'.join(dict.fromkeys(sources)))
+ 
+ 
+ @artifact_processor

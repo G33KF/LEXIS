@@ -1,3 +1,4 @@
+import hashlib
 #!/usr/bin/env python3
 
 import pathlib
@@ -16,12 +17,14 @@ import scripts.plugin_loader as plugin_loader
 import leapp_functions.app.history as history
 
 from shutil import copy2
-from getpass import getpass
 from scripts.search_files import *  # pylint: disable=wildcard-import,unused-wildcard-import
-from scripts.raw_image import FileSeekerRaw, cli_image_keys, _secret_given
+from scripts.raw_image import FileSeekerRaw, cli_raw_input, input_text, logical_among, logical_refusal, _secret_given
 from scripts.ilapfuncs import *  # pylint: disable=wildcard-import,unused-wildcard-import
+from scripts.html_safe import esc
+from leapp_functions.app.input_type import cli_backup_keys, decrypt_itunes_backup, log_backup_password
 from leapp_functions.app.output import validate_output_folder_available
-from scripts.version_info import leapp_name, leapp_version, check_runtime_dependencies
+from scripts.version_info import check_runtime_dependencies
+from leapp_functions import leapp
 from time import process_time, gmtime, strftime, perf_counter
 from scripts.lavafuncs import *  # pylint: disable=wildcard-import,unused-wildcard-import
 from scripts.context import Context
@@ -48,6 +51,17 @@ def validate_args(args):
     # Check existence of paths
     if not os.path.exists(args.input_path):
         raise argparse.ArgumentError(None, f'INPUT path \'{args.input_path}\' does not exist! Run the program again.')
+    # Several images are read together only as a raw image set (the members of a RAID set)
+    more_paths = getattr(args, 'input_paths', [args.input_path])[1:]
+    if more_paths and args.t != 'raw':
+        raise argparse.ArgumentError(None, 'Several INPUT paths are read together only with -t raw, as '
+                                           'the member images of a RAID set. Run the program again.')
+    for more_path in more_paths:
+        if not os.path.exists(more_path):
+            raise argparse.ArgumentError(None, f'INPUT path \'{more_path}\' does not exist! Run the program again.')
+    logical = logical_among(getattr(args, 'input_paths', [args.input_path]))
+    if logical is not None:
+        raise argparse.ArgumentError(None, logical_refusal(logical))
 
     if not os.path.exists(args.output_path):
         raise argparse.ArgumentError(None, f'OUTPUT path \'{args.output_path}\' does not exist! Run the program again.')
@@ -79,7 +93,7 @@ def validate_args(args):
         raise argparse.ArgumentError(None, 'LEAPP Case Data file not found! Run the program again.')
 
     if args.load_profile and not os.path.exists(args.load_profile):
-        raise argparse.ArgumentError(None, 'iLEAPP Profile file not found! Run the program again.')
+        raise argparse.ArgumentError(None, f'{leapp.name} Profile file not found! Run the program again.')
 
     if args.keychain and not os.path.isfile(args.keychain):
         raise argparse.ArgumentError(None, 'Keychain file not found! Run the program again.')
@@ -97,7 +111,7 @@ def create_profile(plugins, path):
     modules_in_profile = {}
 
     user_choice = ''
-    print('--- iLEAPP Profile file creation ---\n')
+    print(f'--- {leapp.name} Profile file creation ---\n')
     instructions = 'You can type:\n'
     instructions += '   - \'a\' to add or remove modules in the profile file\n'
     instructions += '   - \'l\' to display the list of all available modules with their number\n'
@@ -147,10 +161,10 @@ def create_profile(plugins, path):
                 profile_filename = ''
                 while not profile_filename:
                     profile_filename = input('Enter the name of the profile: ')
-                profile_filename += '.ilprofile'
+                profile_filename += leapp.profile_extension
                 filename = os.path.join(path, profile_filename)
                 with open(filename, "wt", encoding="utf-8") as profile_file:
-                    json.dump({"leapp": "ileapp", "format_version": 1, "plugins": modules}, profile_file)
+                    json.dump({"leapp": leapp.name.lower(), "format_version": 1, "plugins": modules}, profile_file)
                 print('\nProfile saved:', filename)
                 print()
             else:
@@ -172,7 +186,7 @@ def create_casedata(path):
     case_data_filename = ''
     while not case_data_filename:
         case_data_filename = input('Enter the name of the Case Data file: ')
-    case_data_filename += '.lcasedata'
+    case_data_filename += leapp.casedata_extension
     filename = os.path.join(path, case_data_filename)
     with open(filename, "wt", encoding="utf-8") as case_data_file:
         json.dump({"leapp": "case_data", "case_data_values": case_data_values}, case_data_file)
@@ -180,9 +194,20 @@ def create_casedata(path):
     print()
     return
 
+def profile_plugins_not_found(profile_plugins, available_plugins):
+    """Names a profile lists that match no available artifact, sorted.
+
+    Profiles select artifacts by exact name. A name that was later changed, even only in
+    case, selected nothing and said nothing, so a profile could run fewer artifacts than it
+    lists without the examiner knowing.
+    """
+    available = {plugin.name for plugin in available_plugins}
+    return sorted(name for name in profile_plugins if name not in available)
+
+
 def main():
     check_runtime_dependencies()
-    parser = argparse.ArgumentParser(description=f'iLEAPP v{leapp_version}: iOS Logs, Events, And Plists Parser.')
+    parser = argparse.ArgumentParser(description=f'{leapp.name} v{leapp.version}: {leapp.description}.')
     parser.add_argument('-t', choices=['fs', 'tar', 'zip', 'gz', 'itunes', 'file', 'raw'], required=False, action="store",
                         help=("Specify the input type. "
                               "'fs' for a folder containing extracted files with normal paths and names, "
@@ -193,26 +218,34 @@ def main():
                               ".afm, or any .aff in an AFD folder, AFF4 .aff4, an Apple .dmg, with any "
                               ".dmgpart files beside it, .sparseimage, or .sparsebundle folder, or a virtual "
                               "machine disk, .vhd, .vhdx, .vmdk or .qcow2), read in "
-                              "place without mounting (logical evidence, an EnCase .L01 or FTK Imager "
+                              "place without mounting (logical evidence, an EnCase .L01 or .Lx01 or FTK Imager "
                               ".ad1, is read as the files it holds): its "
-                              "NTFS, FAT32, exFAT, ext2/3/4, F2FS, HFS+, APFS, QNX6, QNX4, "
+                              "NTFS, FAT32, FAT16, FAT12, exFAT, ext2/3/4, F2FS, HFS+, APFS, QNX6, QNX4, "
                               "ETFS, EFS, SquashFS, JFFS2, UBI/UBIFS, YAFFS and QNX IFS volumes "
                               "are searched directly, "
                               "'file' for a single file input."))
     parser.add_argument('-o', '--output_path', required=False, action="store",
                         help='Path to base output folder (this must exist)')
-    parser.add_argument('-i', '--input_path', required=False, action="store", help='Path to input file/folder')
+    parser.add_argument('-i', '--input_path', required=False, action="store", nargs='+',
+                        help='Path to input file/folder. With -t raw, several disk images can be given, '
+                             'the member images of a RAID set (Linux md, or LVM2 across disks), and they '
+                             'are read together')
+    parser.add_argument('--no-find-members', dest='no_find_members', required=False, action='store_true',
+                        help='With -t raw and one image that holds a RAID member: read only that image. '
+                             'Without this, the other members are looked for in its folder, by what each '
+                             'file records about itself, listed with what was left out and why, and read '
+                             'with it')
     parser.add_argument('--image_password_file', required=False, action="store",
                         help='For an encrypted image (-t raw; an Apple disk image, an encrypted '
-                             'AFF or an FTK Imager AD-encrypted set), or a BitLocker or encrypted '
-                             'APFS volume in an image: read its password (for BitLocker, a '
+                             'AFF or an FTK Imager AD-encrypted set), or a BitLocker, encrypted '
+                             'APFS or LUKS volume in an image: read its password (for BitLocker, a '
                              'password or recovery password; for APFS, a password or personal '
-                             'recovery key) from the first line of this file')
+                             'recovery key; for LUKS, a passphrase) from the first line of this '
+                             'file')
     parser.add_argument('--image_password_env', required=False, action="store",
-                        help='For an encrypted image, or a BitLocker or encrypted APFS volume in '
-                             'one (-t raw), or an encrypted iTunes backup (-t itunes): take its password from this '
-                             'environment variable. '
-                             'Without either, it is asked for at a terminal')
+                        help='For an encrypted image, or a BitLocker, encrypted APFS or LUKS '
+                             'volume in one (-t raw), or an encrypted iTunes backup (-t itunes): take its password from this environment '
+                             'variable. Without either, it is asked for at a terminal')
     parser.add_argument('--image_private_key', required=False, action="store",
                         help='For an image sealed to a certificate (-t raw; an Apple disk image, '
                              'an AFF or an FTK Imager AD-encrypted set): the certificate\'s RSA '
@@ -223,10 +256,10 @@ def main():
     parser.add_argument('-tz', '--timezone', required=False, action="store", default='UTC', type=str, help="Timezone name (e.g., 'America/New_York')")
     parser.add_argument('-w', '--wrap_text', required=False, action="store_false", default=True,
                         help='Do not wrap text for output of data files')
-    parser.add_argument('-m', '--load_profile', required=False, action="store", help="Path to iLEAPP Profile file (.ilprofile).")
-    parser.add_argument('-d', '--load_case_data', required=False, action="store", help="Path to LEAPP Case Data file (.lcasedata).")
+    parser.add_argument('-m', '--load_profile', required=False, action="store", help=f"Path to {leapp.name} Profile file ({leapp.profile_extension}).")
+    parser.add_argument('-d', '--load_case_data', required=False, action="store", help=f"Path to LEAPP Case Data file ({leapp.casedata_extension}).")
     parser.add_argument('-c', '--create_profile_casedata', required=False, action="store",
-                        help=("Generate an iLEAPP Profile file (.ilprofile) or LEAPP Case Data file (.lcasedata) into the specified path. "
+                        help=(f"Generate an {leapp.name} Profile file ({leapp.profile_extension}) or LEAPP Case Data file ({leapp.casedata_extension}) into the specified path. "
                               "This argument is meant to be used alone, without any other arguments."))
     parser.add_argument('-p', '--artifact_paths', required=False, action="store_true",
                         help=("Generate a text file list of artifact paths. "
@@ -236,13 +269,25 @@ def main():
                         default=artifact_report.HTML_TABLE_ROW_LIMIT,
                         help="Rows above which an artifact's table is left off its HTML page, which then points at "
                              "the LAVA database and the TSV export instead (default %(default)s). 0 writes every table.")
+    parser.add_argument('--hash', required=False, nargs='?', const='sha256', default=None,
+                        choices=tuple(HASH_ALGORITHMS), metavar='{md5,sha1,sha256}',
+                        help="Hash each staged file after it is staged and before any artifact "
+                             "opens it, with the algorithm named (SHA-256 when none is), into "
+                             "LAVA's _file_path_list (SHA-256 in sha256, another in a column of "
+                             "its own name) and '_TSV Exports/_Staged files <algorithm>.tsv'. Off "
+                             "by default; links and folders are recorded by kind without a digest. "
+                             "Hashed or not, every run records the times the archive or image "
+                             "records for each staged file (UTC; a zip member's DOS date and time "
+                             "and a FAT or exFAT entry's times are kept as text with no zone, and "
+                             "exFAT's UTC offsets as stored, not applied) and where they came "
+                             "from; a folder or single-file input records no times.")
     parser.add_argument('--custom_artifacts_path', required=False, action="store", help="Additional path to load artifacts from (e.g., scripts/alternate_artifacts)")
     parser.add_argument('--itunes_password', required=False, action="store", help="Password used for encrypted iTunes backup")
     parser.add_argument('--keychain', required=False, action="store",
                         help=("Path to a keychain file captured from the device. Some apps keep "
                               "their database key in the keychain, which is collected separately "
                               "from the file system extraction."))
-    parser.add_argument('--version', action='version', version=f'{leapp_name} {leapp_version}')
+    parser.add_argument('--version', action='version', version=f'{leapp.name} {leapp.version}')
 
     # Check if no arguments were provided
     if len(sys.argv) == 1:
@@ -250,6 +295,9 @@ def main():
         sys.exit()
 
     args = parser.parse_args()
+    # -i takes one path, or with -t raw the several images of a RAID set
+    args.input_paths = list(args.input_path or [])
+    args.input_path = args.input_paths[0] if args.input_paths else None
     if args.html_row_limit < 0:
         parser.error('--html_row_limit must be 0 or a positive number of rows')
     artifact_report.set_html_row_limit(args.html_row_limit)
@@ -262,6 +310,7 @@ def main():
     for plugin in sorted(loader.plugins, key=lambda p: p.category):
         if (plugin.module_name == 'iTunesBackupInfo'
                 or plugin.name == 'last_build'
+                or plugin.name == CRASH_REPORT_VERSION
                 or plugin.module_name == 'logarchive' and plugin.name != 'logarchive'):
             continue
         else:
@@ -303,10 +352,10 @@ def main():
         if os.path.isdir(args.create_profile_casedata):
             create_choice = ''
             print('-' * 55)
-            print('Welcome to iLEAPP Profile or Case Data file creation\n')
+            print(f'Welcome to {leapp.name} Profile or Case Data file creation\n')
             instructions = 'You can type:\n'
-            instructions += '   - \'1\' to create an iLEAPP Profile file (.ilprofile)\n'
-            instructions += '   - \'2\' to create a LEAPP Case Data file (.lcasedata)\n'
+            instructions += f"   - '1' to create an {leapp.name} Profile file ({leapp.profile_extension})\n"
+            instructions += f"   - '2' to create a LEAPP Case Data file ({leapp.casedata_extension})\n"
             instructions += '   - \'q\' to quit\n'
             while not create_choice:
                 print(instructions)
@@ -324,8 +373,8 @@ def main():
                     print('Please enter a valid choice!!!\n')
                     create_choice = ''
         else:
-            print('OUTPUT folder for storing iLEAPP Profile file does not exist!\nRun the program again.')
-            return
+            print(f'OUTPUT folder for storing {leapp.name} Profile file does not exist!\nRun the program again.')
+            sys.exit(1)
 
     if args.load_case_data:
         case_data_filename = args.load_case_data
@@ -336,21 +385,21 @@ def main():
             except (ValueError, TypeError):
                 case_data_load_error = "File was not a valid case data file: invalid format"
                 print(case_data_load_error)
-                return
+                sys.exit(1)
 
         if not case_data_load_error:
             if isinstance(case_data, dict):
                 if case_data.get("leapp") != "case_data":
                     case_data_load_error = "File was not a valid case data file"
                     print(case_data_load_error)
-                    return
+                    sys.exit(1)
                 else:
                     print(f'Case Data loaded: {case_data_filename}')
                     casedata = case_data.get('case_data_values', {})
             else:
                 case_data_load_error = "File was not a valid case data file: invalid format"
                 print(case_data_load_error)
-                return
+                sys.exit(1)
 
     if args.load_profile:
         profile_filename = args.load_profile
@@ -361,22 +410,26 @@ def main():
             except (ValueError, TypeError):
                 profile_load_error = "File was not a valid case data file: invalid format"
                 print(profile_load_error)
-                return
+                sys.exit(1)
 
         if not profile_load_error:
             if isinstance(profile, dict):
-                if profile.get("leapp") != "ileapp" or profile.get("format_version") != 1:
+                if profile.get("leapp") != leapp.name.lower() or profile.get("format_version") != 1:
                     profile_load_error = "File was not a valid profile file: incorrect LEAPP or version"
                     print(profile_load_error)
-                    return
+                    sys.exit(1)
                 else:
                     profile_plugins = set(profile.get("plugins", []))
                     selected_plugins = [selected_plugin for selected_plugin in available_plugins
                                         if selected_plugin.name in profile_plugins]
+                    unknown = profile_plugins_not_found(profile_plugins, available_plugins)
+                    if unknown:
+                        print(f"Warning: the profile names {len(unknown)} artifact(s) this version "
+                              f"does not have, which will not run: {', '.join(unknown)}")
             else:
                 profile_load_error = "File was not a valid profile file: invalid format"
                 print(profile_load_error)
-                return
+                sys.exit(1)
 
     input_path = args.input_path
     wrap_text = args.wrap_text
@@ -392,19 +445,26 @@ def main():
         if input_path[1] == ':' and extracttype =='fs': input_path = '\\\\?\\' + input_path.replace('/', '\\')
         if output_path[1] == ':': output_path = '\\\\?\\' + output_path.replace('/', '\\')
 
-    # An encrypted image opens only with what locked it, and a BitLocker or APFS volume
-    # in an image with its own key: from a file, an environment variable or the options
+    # An encrypted image opens only with what locked it, and a BitLocker, APFS or LUKS
+    # volume in an image with its own key: from a file, an environment variable or the options
     # naming key files, or asked for at a terminal, and checked before the run.
+    # One image that holds a RAID member has the other members looked for beside it,
+    # unless --no-find-members, and what was found and left out is printed first.
     image_password = None
+    found_members = None
     if extracttype == 'raw':
         try:
-            image_password = cli_image_keys(input_path, args.image_password_file,
-                                            args.image_password_env, args.image_private_key,
-                                            args.bitlocker_key)
+            raw_input = cli_raw_input(args.input_paths, args.image_password_file,
+                                      args.image_password_env, args.image_private_key,
+                                      args.bitlocker_key, look_beside=not args.no_find_members)
         except ValueError as exc:
             print(exc)
-            return
-    elif extracttype == 'itunes' and not itunes_backup_password:
+            sys.exit(1)
+        image_password = raw_input.keys
+        input_path = raw_input.input_path
+        # what was found beside the image given, and any image given twice
+        found_members = raw_input
+    elif extracttype in ('itunes', 'zip') and not itunes_backup_password:  # LEXIS: zip, for an encrypted backup inside it
         # The backup password the way an image password is given, kept off the command line.
         try:
             given = _secret_given(args.image_password_file, args.image_password_env)
@@ -415,39 +475,127 @@ def main():
             given = given.decode('utf-8')
         itunes_backup_password = given
 
+    # An encrypted iTunes backup is opened here, as the window opens it before its run: with
+    # --itunes_password, or a password asked for at a terminal. Refused before anything is written.
+    decryption_keys = None
+    if extracttype == 'itunes':
+        try:
+            opened = cli_backup_keys(input_path, itunes_backup_password,
+                                     at_terminal=sys.stdin is not None and sys.stdin.isatty())
+        except ValueError as exc:
+            print(exc)
+            sys.exit(1)
+        if opened:
+            decryption_keys, itunes_backup_password = opened
+
     out_params = OutputParameters(output_path, custom_output_folder)
     Context.set_output_params(out_params)
 
-    initialize_lava(input_path, out_params.output_folder_base, extracttype, profile_filename)
+    initialize_lava(input_text(input_path, found_members),
+                    out_params.output_folder_base, extracttype, profile_filename, casedata)
 
     # Record history if enabled
-    history.record_input_path(input_path)
+    if isinstance(input_path, list):
+        history.record_input_set(input_path, getattr(found_members, 'found', found_members))
+    else:
+        history.record_input_path(input_path)
     history.record_output_path(output_path)
 
     crunch_successful = crunch_artifacts(selected_plugins, extracttype, input_path, out_params, wrap_text, loader, casedata, time_offset,
-        profile_filename, itunes_backup_password, image_password=image_password)
+        profile_filename, itunes_backup_password, decryption_keys=decryption_keys, image_password=image_password,
+        found_members=found_members, hash_files=args.hash)
 
     lava_finalize_output(out_params.output_folder_base)
     if crunch_successful:
         # _lava_data.lava exists only after finalize; recording earlier is a no-op.
         lava_project_path = os.path.join(out_params.output_folder_base, lava_json_name)
-        history.record_recent_run(leapp_name.lower(), leapp_version, lava_project_path)
+        history.record_recent_run(leapp.name.lower(), leapp.version, lava_project_path)
+    else:
+        sys.exit(1)
+
+# Artifacts that read the iOS version from the input, in the order they run. last_build and
+# the iTunes backup Info.plist are handled in crunch_artifacts.
+VERSION_READERS = ('system_version_plist', 'Ph087UFEDdevcievaluesplist')
+
+# The iOS version from the .ips diagnostic reports. crunch_artifacts adds it after the version readers,
+# like last_build, and runs it only when none of them gave a version.
+CRASH_REPORT_VERSION = 'ios_version_diagnostic_reports'
+
+
+def add_crash_report_version(plugins, fallback):
+    """Return the plugins with the diagnostic report version fallback placed after the version readers.
+
+    last_build, when present, is first; the readers chosen follow it, then the fallback."""
+    index = 0
+    while index < len(plugins) and (plugins[index].name == 'last_build'
+                                    or plugins[index].name in VERSION_READERS):
+        index += 1
+    return plugins[:index] + [fallback] + plugins[index:]
+
+
+def chosen_count(plugins):
+    """How many of the plugins were chosen to run, leaving out the two crunch_artifacts adds."""
+    return sum(1 for plugin in plugins if plugin.name not in ('last_build', CRASH_REPORT_VERSION))
+
+
+def version_readers_first(plugins):
+    """Return the plugins with the version readers among them moved to the front.
+
+    Artifacts that choose a query by iOS version then find it set. Nothing is added,
+    and the rest keep their order."""
+    readers = [plugin for name in VERSION_READERS for plugin in plugins if plugin.name == name]
+    return readers + [plugin for plugin in plugins if plugin.name not in VERSION_READERS]
+
+
+def staged_file_record(seeker, staged, file_info, hash_files):
+    """(digest or None, kind) for one staged path, as _file_path_list records it.
+
+    hash_files is the algorithm, a key of HASH_ALGORITHMS; True means SHA-256 and a
+    false value hashes nothing. The digest is kept on file_info under the algorithm's
+    name, so a file is hashed once. Only the kinds whose staged copy holds what the
+    evidence holds under that name are hashed (HASHED_KINDS); a link or a folder is
+    recorded by kind alone. A file a raw image read with zeros where its acquisition's
+    data ran out is hashed and its kind says so, so the digest is not read as the
+    evidence's."""
+    base = getattr(file_info, 'kind', 'file')
+    kind = base
+    if staged in getattr(seeker, 'padded_files', {}):
+        kind += "; read with zeros where the acquisition's data ran out"
+    if not hash_files or base not in HASHED_KINDS:
+        return None, kind
+    algorithm = 'sha256' if hash_files is True else hash_files
+    if getattr(file_info, algorithm, None) is None:
+        digest = hashlib.new(algorithm)
+        try:
+            with open(staged, 'rb') as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b''):
+                    digest.update(chunk)
+        except OSError as ex:
+            logfunc(f'Could not hash {file_info.source_path}: {ex}')
+            return None, kind
+        setattr(file_info, algorithm, digest.hexdigest())
+    return getattr(file_info, algorithm), kind
+
 
 @screen_log_session
 def crunch_artifacts(
         plugins: typing.Sequence[plugin_loader.PluginSpec], extracttype, input_path, out_params, wrap_text,
         loader: plugin_loader.PluginLoader, casedata, time_offset, profile_filename, itunes_backup_password=None, decryption_keys=None,
-        image_password=None):
+        image_password=None,
+        found_members=None, hash_files=False):
+    # input_path is one path, or for -t raw the list of images read together; then
+    # found_members says what was found beside the image given (a RawInput, a MemberSearch, or paths)
     start = process_time()
     start_wall = perf_counter()
 
     logfunc('Processing started. Please wait. This may take a few minutes...')
 
     logfunc('\n--------------------------------------------------------------------------------------')
-    logfunc(f'iLEAPP v{leapp_version}: iOS Logs, Events, And Plists Parser')
-    logfunc('Objective: Triage iOS Full File System and iTunes Backup Extractions.')
+    logfunc(f'{leapp.name} v{leapp.version}: {leapp.description}')
+    logfunc(f'Objective: {leapp.objective}')
     logfunc('By: Alexis Brignoni | @AlexisBrignoni | abrignoni.com')
-    logfunc('By: Yogesh Khatri   | @SwiftForensics | swiftforensics.com\n')
+    logfunc('By: Yogesh Khatri   | @SwiftForensics | swiftforensics.com')
+    logfunc('--------------------------------------------------------------------------------------')
     report_supplied_keychain()
     seeker = None
     password = itunes_backup_password
@@ -462,10 +610,11 @@ def crunch_artifacts(
             seeker = FileSeekerTar(input_path, out_params.data_folder)
 
         elif extracttype == 'zip':
-            seeker = FileSeekerZip(input_path, out_params.data_folder)
+            seeker = FileSeekerZip(input_path, out_params.data_folder, backup_password=password)  # LEXIS: backup_password
 
         elif extracttype == 'raw':
-            seeker = FileSeekerRaw(input_path, out_params.data_folder, password=image_password)
+            seeker = FileSeekerRaw(input_path, out_params.data_folder, password=image_password,
+                                   found=found_members)
 
         elif extracttype == 'itunes':
             itunes_backup_type = get_itunes_backup_type(input_path)
@@ -477,16 +626,15 @@ def crunch_artifacts(
                     return False
                 else:
                     if encrypted:
-                        while not decryption_keys:
-                            if not password:
-                                if not (sys.stdin and sys.stdin.isatty()):
-                                    logfunc('The iTunes backup is encrypted; give its password with '
-                                            '--image_password_env or --image_password_file')
-                                    return False
-                                password = getpass("iTunes Backup password: ")
+                        if decryption_keys and password:
+                            # Opened before the run, by the window or main(): its log records it as here
+                            log_backup_password(password)
+                        elif password:
                             decryption_keys, _ = decrypt_itunes_backup(input_path, password)
-                            if not decryption_keys:
-                                return False
+                        if not decryption_keys:
+                            if not password:
+                                logfunc('The iTunes backup is encrypted and no password was given.')
+                            return False
             else:
                 logfunc('Input folder is not a valid iTunes backup!')
                 return False
@@ -506,20 +654,48 @@ def crunch_artifacts(
 
     try:
         # Now ready to run
+        plugins[:] = version_readers_first(plugins)
+        selected_count = len(plugins)
         # add last_build at the start except for iTunes backups
         if extracttype != 'itunes':
             plugins.insert(0, loader["last_build"])
+        plugins[:] = add_crash_report_version(plugins, loader[CRASH_REPORT_VERSION])
 
-        logfunc(f'Info: {len(loader) - 2} modules loaded.') # excluding last_build and iTunesBackupInfo
+        # excluding last_build, iTunesBackupInfo and the diagnostic report version fallback
+        logfunc('--------------------------------------------------------------------------------------')
+        logfunc('Run')
+        logfunc(f'  Modules loaded: {len(loader) - 3:,}')
+        for notice in plugin_loader.NOTICES:  # LEXIS: modules skipped, extensions not applied
+            logfunc(notice)
         if profile_filename:
-            logfunc(f'Loaded profile: {profile_filename}')
-        logfunc(f'Artifact to parse: {len(plugins)}')
-        logfunc(f'File/Directory selected: {input_path}')
+            logfunc(f'  Profile: {profile_filename}')
+        logfunc(f'  Artifacts to parse: {selected_count:,}')
+        input_path = input_text(input_path, found_members)
+        logfunc(f'  Input: {input_path}')
+        hashes = None
+        algorithm = 'sha256' if hash_files is True else (hash_files or None)
+        # every run records the staged files' times; a digest other than SHA-256 has
+        # no column of its own in _file_path_list, so it gets one named after it
+        own_column = algorithm not in (None, 'sha256')
+        lava_add_file_path_columns(STAGED_TIME_SQL_COLUMNS
+                                   + (((algorithm, 'TEXT'),) if own_column else ()))
+        if algorithm:
+            # opt in (--hash): each staged file is hashed once, after it is staged and
+            # before any artifact opens it, so the digest is of the bytes staged
+            label = HASH_ALGORITHMS[algorithm]
+            logfunc(f"Staged files are hashed ({label}) as they are staged: in LAVA's "
+                    f"_file_path_list and _TSV Exports/_Staged files {label}.tsv")
+            tsv_folder = os.path.join(out_params.output_folder_base, '_TSV Exports')
+            os.makedirs(tsv_folder, exist_ok=True)
+            hashes = open(os.path.join(tsv_folder, f'_Staged files {label}.tsv'), 'w',
+                          encoding='utf8', newline='')
+            hashes.write(staged_files_tsv_header(label))
+        hash_counts = {}
         logfunc('\n--------------------------------------------------------------------------------------')
 
         log = open(os.path.join(out_params.output_folder_base, '_HTML', '_Script_Logs', 'ProcessedFilesLog.html'), 'w+', encoding='utf8')
-        log.write(f'Extraction/Path selected: {input_path}<br><br>')
-        log.write(f'Timezone selected: {time_offset}<br><br>')
+        log.write(f'Extraction/Path selected: {esc(input_path)}<br><br>')
+        log.write(f'Timezone selected: {esc(time_offset)}<br><br>')
 
         # Special processing for iTunesBackup Info.plist as it is a seperate entity, not part of the Manifest.db. Seeker won't find it
         if extracttype == 'itunes':
@@ -527,7 +703,8 @@ def crunch_artifacts(
             if os.path.exists(info_plist_path):
                 # process_artifact([info_plist_path], 'iTunesBackupInfo', 'Device Info', seeker, out_params.output_folder_base)
                 #plugin.method([info_plist_path], out_params.output_folder_base, seeker, wrap_text)
-                report_folder = os.path.join(out_params.output_folder_base, '_HTML', 'iTunes Backup')
+                report_folder = os.path.join(out_params.output_folder_base, '_HTML',
+                                             sanitize_report_name(loader["itunes_backup_info"].category, 'category'))
                 if not os.path.exists(report_folder):
                     try:
                         os.makedirs(report_folder)
@@ -535,7 +712,8 @@ def crunch_artifacts(
                         logfunc('Error creating report directory at path {}'.format(report_folder))
                         logfunc('Error was {}'.format(str(ex)))
                 loader["itunes_backup_info"].method([info_plist_path], report_folder, seeker, wrap_text, time_offset)
-                report_folder = os.path.join(out_params.output_folder_base, '_HTML', 'Installed Apps')
+                report_folder = os.path.join(out_params.output_folder_base, '_HTML',
+                                             sanitize_report_name(loader["itunes_backup_installed_applications"].category, 'category'))
                 if not os.path.exists(report_folder):
                     try:
                         os.makedirs(report_folder)
@@ -550,20 +728,40 @@ def crunch_artifacts(
                 log.write('Info.plist not found for iTunes Backup!')
 
         # Search for the files per the arguments
-        parsed_modules = 0
         plugin_run_times = []
+        stopped_note = ''
         lava_only = False
         artifact_search_pattern_id = 0
         file_path_ids = set()
+        # last_build and the diagnostic report version fallback are added to the artifacts chosen, which
+        # alone are numbered; both are hidden from the window's list
+        position = 0
 
         for plugin_number, plugin in enumerate(plugins, start=1):
+            GuiWindow.SetProgressBar(plugin_number - 1, len(plugins))
+            if GuiWindow.stop_requested:
+                GuiWindow.stopped = True
+                not_run = plugins[plugin_number - 1:]
+                stopped_note = (f'Stopped by the user: {chosen_count(not_run)} of '
+                                f'{selected_count} artifacts were not run.')
+                logfunc(f'\n{stopped_note}')
+                for left in not_run:
+                    lava_add_module(left.module_name, "Not run", 0, left.name)
+                break
             # Timed from here, before the file search, because the search runs after the
             # "artifact started" line is printed and is itself a place a run can sit.
             plugin_start = perf_counter()
             logfunc()
-            logfunc('[{}/{}] {} [{}] artifact started at {} UTC'.format(plugin_number, len(plugins),
-                                                                  plugin.name, plugin.module_name,
-                                                                  strftime('%H:%M:%S', gmtime())))
+            if plugin.name == CRASH_REPORT_VERSION and iOS.get_version():
+                logfunc()
+                logfunc(f'[-] {plugin.name}: the iOS version was already read ({iOS.get_version()}), '
+                        'so the diagnostic reports were not read for it')
+                continue
+            numbered = plugin.name not in ('last_build', CRASH_REPORT_VERSION)
+            position += 1 if numbered else 0
+            counter = f'[{position}/{selected_count}]' if numbered else '[-]'
+            logfunc(f'{counter} {plugin.name} [{plugin.module_name}] artifact started at '
+                    f'{strftime("%H:%M:%S", gmtime())} UTC')
             output_types = plugin.artifact_info.get('output_types', '')
             if isinstance(plugin.search, list) or isinstance(plugin.search, tuple):
                 search_regexes = plugin.search
@@ -572,9 +770,10 @@ def crunch_artifacts(
             else:
                 search_regexes = [plugin.search]
             files_found = []
-            log.write(f'<b>For {plugin.name} artifact</b>')
+            found_already = set()
+            log.write(f'<b>For {esc(plugin.name)} artifact</b>')
             if search_regexes is None:
-                log.write(f'<ul><li>No search regexes provided for {plugin.name} artifact.')
+                log.write(f'<ul><li>No search regexes provided for {esc(plugin.name)} artifact.')
                 log.write("<ul><li><i>'_lava_artifacts.db'</i> used as source file.</li></ul></li></ul>")
                 files_found = [os.path.join(out_params.output_folder_base, '_lava_artifacts.db')]
             else:
@@ -583,32 +782,53 @@ def crunch_artifacts(
                     lava_insert_sqlite_artifact_search_pattern(
                         artifact_search_pattern_id, plugin.module_name, plugin.name, artifact_search_regex)
                     pattern_already_searched = artifact_search_regex in seeker.searched
-                    found = seeker.search(artifact_search_regex)
+                    try:
+                        found = seeker.search(artifact_search_regex)
+                    except Exception as ex:  # pylint: disable=broad-exception-caught
+                        # a damaged or crafted entry costs this search, not the whole run
+                        logfunc(f'Searching {artifact_search_regex} for {plugin.name} had errors: {ex}')
+                        found = []
                     if not found:
                         if plugin.name == 'logarchive' and extracttype != 'fs' and extracttype != 'file':
-                            src = os.path.join(os.path.dirname(input_path), "logarchive.json")
+                            # beside the image given (the first of several read together)
+                            src = os.path.join(os.path.dirname(getattr(seeker, 'image_path', input_path)),
+                                               "logarchive.json")
                             dst = os.path.join(out_params.data_folder, "logarchive.json")
                             # The artifact declares several search patterns, so this branch is
                             # reached once per pattern that misses; only pick the export up once.
                             if os.path.exists(src) and dst not in files_found:
                                 copy2(src, dst)
                                 files_found.append(dst)
-                        log.write(f'<ul><li>No file found for regex <i>{artifact_search_regex}</i></li></ul>')
+                        log.write(f'<ul><li>No file found for regex <i>{esc(artifact_search_regex)}</i></li></ul>')
                     else:
-                        log.write(f'<ul><li>{len(found)} {"files" if len(found) > 1 else "file"} for regex <i>{artifact_search_regex}</i> located at:')
+                        log.write(f'<ul><li>{len(found)} {"files" if len(found) > 1 else "file"} for regex <i>{esc(artifact_search_regex)}</i> located at:')
                         for pathh in found:
                             # Strip \\?\ only for log display; file_infos is keyed with the
                             # original long-path form on Windows.
                             display_path = pathh[4:] if pathh.startswith('\\\\?\\') else pathh
-                            log.write(f'<ul><li>{Context.get_relative_path(display_path)}</li></ul>')
+                            log.write(f'<ul><li>{esc(Context.get_relative_path(display_path))}</li></ul>')
                             if seeker.file_infos.get(pathh):
                                 file_path_id = id(seeker.file_infos.get(pathh))
                                 if not pattern_already_searched and file_path_id not in file_path_ids:
-                                    lava_insert_sqlite_file_path(file_path_id, seeker.file_infos.get(pathh).source_path)
+                                    file_info = seeker.file_infos.get(pathh)
+                                    digest, kind = staged_file_record(seeker, pathh, file_info,
+                                                                      algorithm)
+                                    extra = staged_time_values(file_info)
+                                    if own_column:
+                                        extra[algorithm] = digest
+                                    lava_insert_sqlite_file_path(file_path_id, file_info.source_path,
+                                                                 None if own_column else digest,
+                                                                 kind, extra)
+                                    if hashes is not None:
+                                        hashes.write(staged_files_tsv_line(file_info, kind, digest))
+                                        hash_counts[digest is not None] = \
+                                            hash_counts.get(digest is not None, 0) + 1
                                     file_path_ids.add(file_path_id)
                                 lava_insert_sqlite_artifact_link_pattern_to_file(artifact_search_pattern_id, file_path_id)
                         log.write('</li></ul>')
-                        files_found.extend(found)
+                        # a file two of the artifact's patterns match is handed to it once
+                        files_found.extend(path for path in found if path not in found_already)
+                        found_already.update(found)
             if files_found:
                 if not lava_only and 'lava_only' in output_types:
                     lava_only = True
@@ -645,10 +865,10 @@ def crunch_artifacts(
                     plugin_run_times.append((plugin.name, plugin_elapsed))
                     logfunc('{} [{}] artifact failed after {:.1f}s'.format(
                         plugin.name, plugin.module_name, plugin_elapsed))
-                    lava_add_module(plugin.module_name, "Error", len(files_found), plugin.name)
+                    lava_add_module(getattr(plugin.method, 'module_ran', plugin.module_name), "Error", len(files_found), plugin.name)
                     lava_commit()
                     continue  # nope
-                lava_add_module(plugin.module_name, "Complete", len(files_found), plugin.name)
+                lava_add_module(getattr(plugin.method, 'module_ran', plugin.module_name), "Complete", len(files_found), plugin.name)
             else:
                 lava_add_module(plugin.module_name, "No files found", 0, plugin.name)
                 logfunc("No file found")
@@ -656,16 +876,20 @@ def crunch_artifacts(
             plugin_run_times.append((plugin.name, plugin_elapsed))
             logfunc('{} [{}] artifact completed in {:.1f}s'.format(
                 plugin.name, plugin.module_name, plugin_elapsed))
-            parsed_modules += 1
-            GuiWindow.SetProgressBar(parsed_modules, len(plugins))
             log.flush()
+        if not GuiWindow.stopped:
+            GuiWindow.SetProgressBar(len(plugins), len(plugins))
         log.close()
+        if hashes is not None:
+            hashes.close()
+            logfunc(f'Staged files hashed: {hash_counts.get(True, 0):,}; recorded without a '
+                    f'digest (folders, links): {hash_counts.get(False, 0):,}')
 
         write_device_info()
         if lava_only:
             write_lava_only_log()
         logfunc('')
-        logfunc('Processes completed.')
+        logfunc('Processes stopped.' if GuiWindow.stopped else 'Processes completed.')
         end = process_time()
         end_wall = perf_counter()
         run_time_secs =  end - start
@@ -674,6 +898,7 @@ def crunch_artifacts(
         run_time_secs =  end_wall - start_wall
         run_time_HMS = strftime('%H:%M:%S', gmtime(run_time_secs))
         logfunc("Run time (wall clock) = {}".format(run_time_HMS))
+        GuiWindow.run_time = run_time_HMS
 
         # Filtered on the rounded value so the list holds exactly what the per-artifact
         # lines showed as 1.0s or more, with no artifact visible above the cut but missing here.
@@ -694,7 +919,7 @@ def crunch_artifacts(
             if input_path.startswith('\\\\?\\'):
                 input_path = input_path[4:]
 
-        report.generate_report(out_params.output_folder_base, run_time_secs, run_time_HMS, extracttype, input_path, casedata, profile_filename, icons, lava_only)
+        report.generate_report(out_params.output_folder_base, run_time_secs, run_time_HMS, extracttype, input_path, casedata, profile_filename, icons, lava_only, stopped_note)
         logfunc('Report generation Completed.')
 
         logfunc('')

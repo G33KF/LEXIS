@@ -8,12 +8,13 @@ reads. It also reads Ex01 (EWF2), the format EnCase 7 introduced, AFF, the
 Advanced Forensic Format that AFFLIB and FTK Imager write, as a single .aff file or
 as an AFD directory of them, AFF4 (.aff4), including one striped across several
 files, and Apple disk images: UDIF (.dmg), compressed with
-zlib, bzip2, LZMA or ADC or stored, including one split into .dmgpart segments,
-sparse images (.sparseimage) and sparse bundles (.sparsebundle). An LZFSE .dmg
-(ULFO) needs the optional pyliblzfse package. An Apple disk image encrypted with a
+zlib, bzip2, LZMA, LZFSE or ADC or stored, including one split into .dmgpart
+segments, sparse images (.sparseimage), ASIF images (.asif) and sparse bundles
+(.sparsebundle). An Apple
+disk image encrypted with a
 password (hdiutil -encryption, AES-128 or AES-256) opens with that password and
 needs the optional pycryptodome package, and so does an E01, SMART or raw (dd) set
-FTK Imager encrypted with AD encryption. From an L01, EnCase's logical evidence, and
+FTK Imager encrypted with AD encryption. From an L01 or Lx01, EnCase's logical evidence, and
 an AD1, FTK Imager's (AD-encrypted or not), it lists the files collected and reads
 each one's content. It also reads the disks virtual machines keep: VHD and VHDX,
 VMDK and QCOW (versions 1 to 3), including a differencing disk, delta or overlay
@@ -43,7 +44,11 @@ any of them is copied. The Apple disk image readers follow Joachim Metz, "Mac OS
 image types" (libyal/libmodi documentation) and "ADC compressed data format"
 (libyal/libfmos documentation), with the checksum rules, the sparse image's
 continuation headers and the layout of a segmented .dmg measured on images
-hdiutil wrote; no libmodi code is copied. The encrypted container (encrcdsa) is
+hdiutil wrote; no libmodi code is copied. The LZFSE and LZVN decoders an ULFO
+image needs are the ones qnxprobe carries (copied from qnxprobe v1.74, commit
+dffd27a), written from Apple's reference
+implementation (lzfse/lzfse, BSD-3-Clause) by reading its C rather than translating
+it, and kept byte-identical to qnxprobe's copy. The encrypted container (encrcdsa) is
 read from the layout two MIT-licensed readers publish, nlitsme/encrypteddmg and
 kev365/xways-imageio-dmg, with what differs on current macOS measured on images
 hdiutil wrote; no code from either is copied. AD encryption follows the "AD
@@ -59,15 +64,15 @@ disks Windows, VMware's tools and qemu-img wrote; no code from any of them is co
 Scope. This reads EWF-E01, the format EnCase 6 and 7 and FTK Imager write and
 by far the most common one in the field, EWF-S01, the variant ASR Data's SMART
 writes, EWF2-Ex01, which EnCase 7 and later write, AFF, including AFD and AFM, and
-EWF-L01 logical evidence, FTK Imager's AD1 (version 4), and UDIF, sparse image and
+EWF-L01 and EWF2-Lx01 logical evidence, FTK Imager's AD1 (version 4), and UDIF, sparse image and
 sparse bundle Apple disk images, encrypted with a password or not, AD-encrypted E01,
 SMART, raw and AD1 sets, AFF4 containers, standard and pre-standard, striped or
-not, and VHD, VHDX, VMDK and QCOW virtual disks. It does not read Lx01 logical evidence, encrypted AFF4 or AFF4-L, an AD1 other
+not, and VHD, VHDX, VMDK and QCOW virtual disks. It does not read encrypted AFF4 or AFF4-L, an AD1 other
 than version 4, an Apple disk
 image unlocked by a keybag rather than a password or a certificate, or one in the
 older version 1 encrypted format (cdsaencr), an encrypted QCOW, a VMDK SESPARSE
-extent, a VHD split into .v01 files, encrypted Ex01 images (the encryption
-is not publicly documented), or Ex01 images compressed with bzip2 (no sample exists to
+extent, a VHD split into .v01 files, encrypted Ex01 or Lx01 images (the encryption
+is not publicly documented), or Ex01 or Lx01 images compressed with bzip2 (no sample exists to
 validate against), and it never writes.
 An encrypted AFF opens with its passphrase or with the private key of a certificate
 it is sealed to, and an Apple disk image or an AD-encrypted set sealed to a
@@ -108,7 +113,7 @@ try:
 except ImportError:
     lzma = None
 
-__version__ = "0.12.0"
+__version__ = "0.17.3"
 
 # ---------------------------------------------------------------- constants
 
@@ -141,6 +146,9 @@ FORMAT_E01 = "EWF-E01"
 FORMAT_S01 = "EWF-S01"
 FORMAT_EX01 = "EWF2-Ex01"
 FORMAT_L01 = "EWF-L01"
+FORMAT_LX01 = "EWF2-Lx01"
+_EWF2_FORMATS = (FORMAT_EX01, FORMAT_LX01)
+_EWF_LOGICAL_FORMATS = (FORMAT_L01, FORMAT_LX01)
 FORMAT_AD1 = "AD1"
 FORMAT_VHD = "VHD"
 FORMAT_VHDX = "VHDX"
@@ -169,6 +177,8 @@ V2_SHA1 = 0x09
 V2_ENCRYPTION_KEYS = 0x0B
 V2_NEXT = 0x0D
 V2_DONE = 0x0F
+V2_SINGLE_FILES = 0x20
+V2_SECTION_HASHED = 0x01
 V2_SECTION_ENCRYPTED = 0x02
 
 V2_CHUNK_COMPRESSED = 0x01
@@ -323,6 +333,20 @@ FORMAT_UDIF = "UDIF"
 SPARSEIMAGE_SIGNATURE = b"sprs"
 FORMAT_SPARSEIMAGE = "SPARSEIMAGE"
 _SPARSE_HEADER_SIZE = 4096
+# An Apple Sparse Image (.asif, macOS 26 and later) is a big-endian header, two
+# versioned directories of table chunk numbers, tables of chunk groups, and data
+# chunks. A group is 4 * block size data entries and one bitmap entry. A data entry's
+# top two bits are its state and its low 55 bits its physical chunk. A bitmap holds
+# two bits per block, low bits first. Layout from the CC0 community specification
+# (huven/asif-format), read here against what macOS returns for the same images.
+ASIF_SIGNATURE = b"shdw"
+FORMAT_ASIF = "ASIF"
+_ASIF_HEADER = struct.Struct(">4sIIIQQ16sQQIHHQ")
+_ASIF_CHUNK_MASK = (1 << 55) - 1
+_ASIF_UNINITIALIZED, _ASIF_FULL, _ASIF_UNMAPPED, _ASIF_BITMAP = 0, 1, 2, 3
+# A chunk is read into memory whole, and the header alone sets its size, so a tiny file
+# could ask for gigabytes. The images macOS wrote for the tests use 1 MiB.
+_ASIF_MAX_CHUNK = 64 << 20
 # A sparse bundle (.sparsebundle) is a directory: Info.plist, whose band-size is
 # the size of each band in bytes and whose size is the disk's size in bytes, and a
 # bands folder of files named by band number in lowercase hexadecimal, 0 for the
@@ -433,10 +457,6 @@ FORMAT_RAW = "RAW"
 _APPLE_VIRTUAL_CHUNK = 1 << 20
 _APPLE_RUN_CACHE = 8                            # decompressed UDIF chunks kept
 
-try:                                            # optional, for LZFSE (ULFO) images only
-    import liblzfse                             # the pyliblzfse package
-except ImportError:
-    liblzfse = None
 try:                                            # optional, for encrypted images only
     from Crypto.Cipher import AES as _AES, DES3 as _DES3        # pycryptodome
 except ImportError:
@@ -536,14 +556,15 @@ def _extension_sequence(first="E"):
                 yield chr(lead) + chr(second) + chr(third)
 
 
-def _extension_sequence_v2():
-    """Ex01 to Ex99, then ExAA to EzZZ, as the EWF2 specification lists them."""
+def _extension_sequence_v2(first="E"):
+    """Ex01 to Ex99, then ExAA to EzZZ, as the EWF2 specification lists them, or the
+    same from Lx01 for logical evidence."""
     for i in range(1, 100):
-        yield f"Ex{i:02d}"
+        yield f"{first}x{i:02d}"
     for lead in "xyz":
         for second in range(ord("A"), ord("Z") + 1):
             for third in range(ord("A"), ord("Z") + 1):
-                yield "E" + lead + chr(second) + chr(third)
+                yield first + lead + chr(second) + chr(third)
 
 
 def _family(ext):
@@ -562,9 +583,9 @@ def is_image(path) -> bool:
     overwrote; an encrypted AFF counts, and opening one needs its passphrase or key,
     which EwfPasswordRequiredError's ``needs`` names), an AFF4 container, an AFD
     directory holding AFF files,
-    an Apple UDIF (.dmg), sparse image (.sparseimage) or sparse bundle
+    an Apple UDIF (.dmg), sparse image (.sparseimage), ASIF (.asif) or sparse bundle
     (.sparsebundle), or a virtual disk virtual_disk_kind names (VHD, VHDX, VMDK,
-    QCOW). An L01 holds files rather than a disk; is_logical_evidence answers for it. An
+    QCOW). An L01 or Lx01 holds files rather than a disk; is_logical_evidence answers for it. An
     encrypted Apple disk image is not counted, because it opens only with its
     password; apple_image_kind reports it as ENCRYPTED."""
     if os.path.isdir(path):
@@ -583,7 +604,8 @@ def is_image(path) -> bool:
                 return True
     except OSError:
         return False
-    return (_is_aff(path) or is_aff4(path) or apple_image_kind(path) in (FORMAT_UDIF, FORMAT_SPARSEIMAGE)
+    return (_is_aff(path) or is_aff4(path) or apple_image_kind(path) in (FORMAT_UDIF, FORMAT_SPARSEIMAGE,
+                                                                     FORMAT_ASIF)
             or virtual_disk_kind(path) is not None)
 
 
@@ -1129,6 +1151,15 @@ def _open_content(path, password=None, keys=None, private_key=None):
         with open(path, "rb") as fh:
             key = (_encrcdsa_unlock(fh, name, password, private_key)
                    if fh.read(8) == DMG_ENCRYPTED_SIGNATURE else None)
+        if key is not None and not key.length:
+            # An encrypted ASIF grows, and macOS records its data length as 0: its
+            # data runs to the end of the file.
+            probe = _EncryptedFile(path, key, key.start, key.block, name)
+            try:
+                if _is_asif_head(probe.read(8)):
+                    key.length = os.path.getsize(path) - key.start
+            finally:
+                probe.close()
         if key is not None and os.path.getsize(path) < key.start + -(
                 -key.length // key.block) * key.block:
             raise EwfIncompleteSetError(f"{name} ends inside its encrypted data; the "
@@ -1143,8 +1174,17 @@ def _open_content(path, password=None, keys=None, private_key=None):
             key.length)
 
 
+def _is_asif_head(head):
+    """True when the first 8 bytes read as an ASIF or hdiutil shadow header: the four
+    signature bytes, then a big-endian version from 1 to 255. A version past the one
+    this reader handles is still routed here so it is refused by name, while a raw
+    file that merely starts with these four bytes stays a raw file."""
+    return (len(head) >= 8 and head[:4] == ASIF_SIGNATURE
+            and 1 <= int.from_bytes(head[4:8], "big") <= 255)
+
+
 def apple_image_kind(path):
-    """``"UDIF"``, ``"SPARSEIMAGE"``, ``"SPARSEBUNDLE"`` or ``"ENCRYPTED"`` for an
+    """``"UDIF"``, ``"SPARSEIMAGE"``, ``"ASIF"``, ``"SPARSEBUNDLE"`` or ``"ENCRYPTED"`` for an
     Apple disk image, else None. A sparse bundle is a directory. A UDIF image is
     recognised by its trailer, so an uncompressed read-write image, which has none,
     is None here: it is plain disk bytes. ``"ENCRYPTED"`` is any encrypted image,
@@ -1169,6 +1209,8 @@ def apple_image_kind(path):
                 return "ENCRYPTED"
             if head[:4] == SPARSEIMAGE_SIGNATURE:
                 return FORMAT_SPARSEIMAGE
+            if _is_asif_head(head):
+                return FORMAT_ASIF
             if size >= UDIF_TRAILER_SIZE:
                 fh.seek(size - UDIF_TRAILER_SIZE)
                 if fh.read(4) == UDIF_TRAILER_SIGNATURE:
@@ -1264,7 +1306,7 @@ def udif_segments(path, password=None, _keys=None, private_key=None) -> list[str
 
 
 def is_logical_evidence(path) -> bool:
-    """True when the file begins with the L01 or AD1 signature, logical evidence
+    """True when the file begins with the L01, Lx01 or AD1 signature, logical evidence
     ewfprobe reads as a tree of files. An AD-encrypted AD1 is not counted, because it
     opens only with its password; is_adcrypt reports it."""
     try:
@@ -1272,7 +1314,7 @@ def is_logical_evidence(path) -> bool:
             head = fh.read(len(AD1_SIGNATURE))
     except OSError:
         return False
-    return head[:8] == LVF_SIGNATURE or head == AD1_SIGNATURE
+    return head[:8] in LOGICAL_SIGNATURES or head == AD1_SIGNATURE
 
 
 def _aff_start(fh, size):
@@ -1475,11 +1517,8 @@ def ewf_segments(path) -> list[str]:
 
     segments = []
     family = _family(ext)
-    if family == "Lx":
-        raise EwfFormatError(
-            f"{os.path.basename(path)} has an Lx01 name; Lx01 logical evidence is not "
-            f"read")
-    sequence = _extension_sequence_v2() if family == "Ex" else _extension_sequence(family)
+    sequence = (_extension_sequence_v2(family[0]) if family in ("Ex", "Lx")
+                else _extension_sequence(family))
     for seg_ext in sequence:
         want = f"{stem}.{seg_ext}".lower()
         actual = present.get(want)
@@ -1489,7 +1528,7 @@ def ewf_segments(path) -> list[str]:
     if not segments:
         raise EwfFormatError(
             f"{os.path.basename(path)} is not the first segment of an EWF set; "
-            f"the set is opened from its .E01, its .Ex01, its .L01, or its .s01 for "
+            f"the set is opened from its .E01, its .Ex01, its .L01, its .Lx01, or its .s01 for "
             f"SMART")
     return segments
 
@@ -1539,11 +1578,12 @@ def _sections(fh, segment_path):
         offset = next_offset
 
 
-def _sections_v2(fh, segment_path):
-    """The file header and the sections of one Ex01 segment, first to last.
+def _sections_v2(fh, segment_path, expected=SIGNATURE_V2):
+    """The file header and the sections of one Ex01 or Lx01 segment, first to last.
 
     Returns (segment number, compression method, set identifier, sections), where
-    each section is (type, data flags, data offset, data size).
+    each section is (type, data flags, data offset, data size, padding size, MD5 of
+    the data with its padding).
     """
     name = os.path.basename(segment_path)
     fh.seek(0, os.SEEK_END)
@@ -1551,8 +1591,9 @@ def _sections_v2(fh, segment_path):
     fh.seek(0)
     (signature, major, minor, method, segment_number,
      set_id) = _FILE_HEADER_V2.unpack(_read_exactly(fh, FILE_HEADER_V2_SIZE))
-    if signature != SIGNATURE_V2:
-        raise EwfFormatError(f"{name} is not an Ex01 file")
+    if signature != expected:
+        kind = "Lx01" if expected == LEF2_SIGNATURE else "Ex01"
+        raise EwfFormatError(f"{name} is not an {kind} file")
     if major != 2:
         raise EwfFormatError(f"{name} has EWF2 version {major}.{minor}, not 2.x")
 
@@ -1568,12 +1609,12 @@ def _sections_v2(fh, segment_path):
         if zlib.adler32(raw[:60]) & 0xFFFFFFFF != struct.unpack_from("<I", raw, 60)[0]:
             raise EwfFormatError(f"{name}: the section descriptor at {offset} fails "
                                  f"its checksum")
-        stype, flags, previous, size, _dsize, _pad = _SECTION_V2.unpack_from(raw)
+        stype, flags, previous, size, _dsize, padding = _SECTION_V2.unpack_from(raw)
         data_offset = offset - size
         if data_offset < FILE_HEADER_V2_SIZE:
             raise EwfFormatError(f"{name}: the section at {offset} claims more data "
                                  f"than precedes it")
-        sections.append((stype, flags, data_offset, size))
+        sections.append((stype, flags, data_offset, size, padding, raw[32:48]))
         if previous == 0:
             break
         if previous >= offset:
@@ -1591,7 +1632,7 @@ def _parse_serialized(raw, method):
     0x0001, 0x0002 and 0x0003.
     """
     if method == 1:
-        raw = _inflate(raw)
+        raw = _inflate(raw, _SECTION_TEXT_MAX)
     elif method != 0:
         raise EwfFormatError(f"compression method {method} is not supported")
     text = raw.decode("utf-16", "replace")
@@ -1615,14 +1656,55 @@ def _compressed_bound(size):
     return size + 5 * (size // 65535 + 1) + 1024
 
 
-def _inflate(data):
-    """Inflate a zlib stream, tolerating trailing bytes after its end."""
-    obj = zlib.decompressobj()
+# The most a metadata section (header, header2, device information, case data)
+# is let inflate to. They hold a few kilobytes of text; the cap only stops a
+# damaged or hostile section from inflating without bound.
+_SECTION_TEXT_MAX = 16 << 20
+# The most memory an LZMA decoder is let use. Its dictionary is sized by the stream's
+# own header, up to 4 GiB, so a damaged or hostile header could otherwise make the
+# decoder allocate that much before producing a byte. xz's largest preset needs about
+# 65 MiB to decode and the ULMO and AFF images measured here 16 MiB or less.
+_LZMA_MEMLIMIT = 256 << 20
+
+
+def _decompress_bounded(codec, data, limit, wbits=15, require_end=True, report_end=False):
+    """Decompress ``data`` (codec "zlib", "bzip2" or "lzma") into at most ``limit``
+    bytes, never allocating more than one byte past it: the decompressor is asked
+    for ``limit + 1`` and anything that long is refused. With ``require_end`` a
+    stream that stops before its own end marker is refused too, as the one-shot
+    zlib.decompress, bz2.decompress and lzma.decompress refuse it. Bytes after the
+    end of a zlib stream are ignored, as zlib.decompress ignores them; after a bzip2
+    or LZMA stream they are refused, as the one-shot functions refuse them unless
+    they are a second stream. Raises EwfFormatError, saying what was wrong. With
+    ``report_end`` the result is (bytes, whether the stream reached its end)."""
     try:
-        out = obj.decompress(data)
-    except zlib.error as exc:
-        raise EwfFormatError(f"cannot inflate section data: {exc}") from exc
-    return out
+        if codec == "zlib":
+            d = zlib.decompressobj(wbits)
+        elif codec == "bzip2":
+            d = bz2.BZ2Decompressor()
+        else:
+            d = lzma.LZMADecompressor(memlimit=_LZMA_MEMLIMIT)
+        out = d.decompress(data, limit + 1)
+    except (zlib.error, OSError, EOFError, lzma.LZMAError if lzma else OSError) as exc:
+        raise EwfFormatError(f"the {codec} stream does not decompress: {exc}") from None
+    if len(out) > limit:
+        raise EwfFormatError(f"the {codec} stream decompresses to more than "
+                             f"{limit:,} bytes")
+    if require_end and not d.eof:
+        raise EwfFormatError(f"the {codec} stream ends before its end marker")
+    if codec != "zlib" and d.unused_data:
+        raise EwfFormatError(f"{len(d.unused_data):,} bytes follow the end of the "
+                             f"{codec} stream")
+    return (out, d.eof) if report_end else out
+
+
+def _inflate(data, limit, report_end=False):
+    """Inflate a zlib stream into at most ``limit`` bytes, tolerating trailing bytes
+    after its end and, as before, a stream cut short (the caller fits the result to
+    the size it covers, and records the chunk in ``padded_chunks``). With
+    ``report_end``, (bytes, whether the stream reached its end)."""
+    return _decompress_bounded("zlib", data, limit, require_end=False,
+                               report_end=report_end)
 
 
 def _parse_header_text(text):
@@ -1721,6 +1803,531 @@ def _adc_decompress(data, size):
     return bytes(out)
 
 
+# ---------------------------------------------------------------- LZFSE
+# LZFSE, the codec of an ULFO .dmg's chunks, is not in the standard library, so it
+# is carried here as a pure-Python decoder. An LZFSE stream is a run of blocks, and
+# a block may be LZVN, Apple's other codec, so both decoders are here. They are a
+# copy of the ones qnxprobe.py carries for macOS file compression (decmpfs), as
+# released in qnxprobe v1.74 (github.com/abrignoni/qnxprobe, tag v1.74, commit
+# dffd27ab242c16100b40114f248e816fb302cc52), written
+# there from Apple's reference implementation, github.com/lzfse/lzfse at commit
+# e634ca58b4821d9f3d560cdc6df5dec02ffc93fd (BSD-3-Clause), by reading the C rather
+# than translating it; the file and line each rule comes from at that commit are
+# cited beside it. qnxprobe.py is where they are maintained. The code from
+# ``class DecompressError`` through ``_copy_match``, and from the comment
+# "LZVN opcode kinds" through ``lzfse_decompress``, is byte-identical to
+# qnxprobe.py's: tools/shared_lzfse.py compares the two files and copies a fix
+# across, and tests/test_lzfse.py fails when this copy is edited on its own.
+#
+# Both decoders are strict where the reference is silent. Every stream must end
+# with its own end marker, every block must give exactly the bytes its header
+# says, a match may not reach before the first byte or repeat a distance never
+# set, and output is capped at the size the caller expects. Each of those is a
+# DecompressError naming what was wrong, never a short or zero-filled result.
+class DecompressError(Exception):
+    """Compressed bytes this reader could not turn back into the original."""
+
+
+def _copy_match(out, dist, length):
+    """Append `length` bytes copied from `dist` bytes back in `out`. A copy
+    that overlaps what it writes (dist < length) repeats the last `dist` bytes,
+    which is what a byte-at-a-time copy does."""
+    if dist <= 0 or dist > len(out):
+        raise DecompressError(f"match reaches {dist} bytes back, before the start")
+    start = len(out) - dist
+    if dist >= length:
+        out += out[start:start + length]
+    else:
+        pat = bytes(out[start:])
+        reps, rem = divmod(length, dist)
+        out += pat * reps + pat[:rem]
+
+
+# LZVN opcode kinds, the jump table in src/lzvn_decode_base.c lines 50 to 82.
+_LZVN_SML_D, _LZVN_MED_D, _LZVN_LRG_D, _LZVN_PRE_D = 0, 1, 2, 3
+_LZVN_SML_M, _LZVN_LRG_M, _LZVN_SML_L, _LZVN_LRG_L = 4, 5, 6, 7
+_LZVN_NOP, _LZVN_EOS, _LZVN_UDEF = 8, 9, 10
+
+
+def _lzvn_kinds():
+    kinds = []
+    for opc in range(256):
+        if opc >= 0xF0:
+            kind = _LZVN_LRG_M if opc == 0xF0 else _LZVN_SML_M
+        elif opc >= 0xE0:
+            kind = _LZVN_LRG_L if opc == 0xE0 else _LZVN_SML_L
+        elif 0x70 <= opc < 0x80 or 0xD0 <= opc < 0xE0:
+            kind = _LZVN_UDEF
+        elif 0xA0 <= opc < 0xC0:
+            kind = _LZVN_MED_D
+        elif opc & 7 == 7:
+            kind = _LZVN_LRG_D
+        elif opc & 7 == 6:
+            kind = {0x06: _LZVN_EOS, 0x0E: _LZVN_NOP, 0x16: _LZVN_NOP}.get(
+                opc, _LZVN_UDEF if opc < 0x40 else _LZVN_PRE_D)
+        else:
+            kind = _LZVN_SML_D
+        kinds.append(kind)
+    return bytes(kinds)
+
+
+_LZVN_KIND = _lzvn_kinds()
+
+
+def lzvn_decompress(src, limit, out=None, start=0, end=None):
+    """Decode one LZVN stream, src[start:end], onto the end of ``out`` (a
+    bytearray, new when None), and return (out, the offset just past the
+    stream's end-of-stream opcode).
+
+    ``out`` may already hold earlier output, which a match may reach back
+    into: an LZVN block inside an LZFSE stream copies from the blocks before it
+    (src/lzfse_decode_base.c line 584, dst_begin is the whole output). At most
+    ``limit`` bytes are added.
+
+    The opcodes are those of src/lzvn_decode_base.c: small, medium, large and
+    previous distance (lines 129 to 385), the shared literal and match copy
+    (387 to 489), the match-only opcodes (491 to 540), the literal-only opcodes
+    (542 to 630), nop (632) and end of stream (649), which is the opcode 0x06
+    and seven bytes after it. Every other opcode is undefined (664).
+
+    Two checks go past the reference. A match-only opcode is held to the same
+    distance test as the others (the reference applies line 431 only to the
+    opcodes that carry a literal), so a distance of zero or one reaching before
+    the output fails instead of copying bytes that were never written. And a
+    stream that runs off the end of its bytes without an end-of-stream opcode
+    is an error here, where the reference returns what it had (lines 268, 316,
+    354 and the others marked "source truncated").
+    """
+    if out is None:
+        out = bytearray()
+    n = len(src) if end is None else end
+    pos, cap = start, len(out) + limit
+    dist = 0                          # d_prev starts at zero (lzfse_decode_base.c 370)
+    kind_of = _LZVN_KIND
+    while True:
+        if pos >= n:
+            raise DecompressError("the LZVN stream ends without its end-of-stream opcode")
+        opc = src[pos]
+        kind = kind_of[opc]
+        match = 0
+        if kind <= _LZVN_PRE_D:
+            if kind == _LZVN_SML_D:
+                lit, match, oplen = opc >> 6, ((opc >> 3) & 7) + 3, 2
+            elif kind == _LZVN_MED_D:
+                lit, oplen = (opc >> 3) & 3, 3
+            elif kind == _LZVN_LRG_D:
+                lit, match, oplen = opc >> 6, ((opc >> 3) & 7) + 3, 3
+            else:
+                lit, match, oplen = opc >> 6, ((opc >> 3) & 7) + 3, 1
+            if n - pos <= oplen + lit:
+                raise DecompressError("the LZVN stream ends inside an opcode")
+            if kind == _LZVN_SML_D:
+                dist = (opc & 7) << 8 | src[pos + 1]
+            elif kind == _LZVN_MED_D:
+                word = src[pos + 1] | src[pos + 2] << 8
+                match = ((opc & 7) << 2 | (word & 3)) + 3
+                dist = word >> 2
+            elif kind == _LZVN_LRG_D:
+                dist = src[pos + 1] | src[pos + 2] << 8
+            pos += oplen
+            if len(out) + lit + match > cap:
+                raise DecompressError(f"the LZVN stream decodes to more than {limit:,} bytes")
+            if lit:
+                out += src[pos:pos + lit]
+                pos += lit
+        elif kind == _LZVN_SML_M or kind == _LZVN_LRG_M:
+            oplen = 1 if kind == _LZVN_SML_M else 2
+            if n - pos <= oplen:
+                raise DecompressError("the LZVN stream ends inside an opcode")
+            match = opc & 15 if kind == _LZVN_SML_M else src[pos + 1] + 16
+            pos += oplen
+            if len(out) + match > cap:
+                raise DecompressError(f"the LZVN stream decodes to more than {limit:,} bytes")
+        elif kind == _LZVN_SML_L or kind == _LZVN_LRG_L:
+            if kind == _LZVN_SML_L:
+                lit, oplen = opc & 15, 1
+            else:
+                if n - pos <= 2:
+                    raise DecompressError("the LZVN stream ends inside an opcode")
+                lit, oplen = src[pos + 1] + 16, 2
+            if n - pos <= oplen + lit:
+                raise DecompressError("the LZVN stream ends inside a literal")
+            if len(out) + lit > cap:
+                raise DecompressError(f"the LZVN stream decodes to more than {limit:,} bytes")
+            out += src[pos + oplen:pos + oplen + lit]
+            pos += oplen + lit
+            continue
+        elif kind == _LZVN_NOP:
+            if n - pos <= 1:
+                raise DecompressError("the LZVN stream ends inside an opcode")
+            pos += 1
+            continue
+        elif kind == _LZVN_EOS:
+            if n - pos < 8:
+                raise DecompressError("the LZVN end-of-stream opcode is cut short")
+            return out, pos + 8
+        else:
+            raise DecompressError(f"undefined LZVN opcode 0x{opc:02x} at byte {pos - start:,}")
+        if match:
+            if dist == 0 or dist > len(out):
+                raise DecompressError(f"an LZVN match reaches {dist:,} bytes back, before "
+                                      f"the start of the output")
+            _copy_match(out, dist, match)
+
+
+# LZFSE block magics, src/lzfse_internal.h lines 276 to 281.
+_LZFSE_END, _LZFSE_RAW = b"bvx$", b"bvx-"
+_LZFSE_V1, _LZFSE_V2, _LZFSE_LZVN = b"bvx1", b"bvx2", b"bvxn"
+# Symbols and states of the four FSE streams (lzfse_internal.h 89 to 96), and
+# the most literals and matches one block may carry (97 and 98).
+_LZFSE_L_SYMBOLS, _LZFSE_M_SYMBOLS, _LZFSE_D_SYMBOLS, _LZFSE_LIT_SYMBOLS = 20, 20, 64, 256
+_LZFSE_L_STATES, _LZFSE_M_STATES, _LZFSE_D_STATES, _LZFSE_LIT_STATES = 64, 64, 256, 1024
+_LZFSE_MATCHES_PER_BLOCK = 10000
+_LZFSE_LITERALS_PER_BLOCK = 4 * _LZFSE_MATCHES_PER_BLOCK
+# The extra bits and base value of each L, M and D symbol (lzfse_internal.h 588
+# to 614).
+_LZFSE_L_BITS = (0,) * 16 + (2, 3, 5, 8)
+_LZFSE_L_BASE = tuple(range(16)) + (16, 20, 28, 60)
+_LZFSE_M_BITS = (0,) * 16 + (3, 5, 8, 11)
+_LZFSE_M_BASE = tuple(range(16)) + (16, 24, 56, 312)
+_LZFSE_D_BITS = tuple(i // 4 for i in range(64))
+_LZFSE_D_BASE = (
+    0, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 28, 36, 44, 52, 60, 76, 92, 108,
+    124, 156, 188, 220, 252, 316, 380, 444, 508, 636, 764, 892, 1020, 1276, 1532,
+    1788, 2044, 2556, 3068, 3580, 4092, 5116, 6140, 7164, 8188, 10236, 12284, 14332,
+    16380, 20476, 24572, 28668, 32764, 40956, 49148, 57340, 65532, 81916, 98300,
+    114684, 131068, 163836, 196604, 229372)
+# The v1 header is a C struct of seven 32-bit counts, the literal bits and four
+# states, the L, M, D bits and three states, then 360 16-bit frequencies
+# (lzfse_internal.h 291 to 330): 770 bytes, which the compiler rounds up to 772
+# for its 4-byte alignment, and sizeof() is what lzfse_decode_base.c 400 skips.
+_LZFSE_V1_HEADER = 772
+_LZFSE_V1_FREQ_AT = 50
+_LZFSE_FREQ_COUNT = _LZFSE_L_SYMBOLS + _LZFSE_M_SYMBOLS + _LZFSE_D_SYMBOLS + _LZFSE_LIT_SYMBOLS
+# The v2 header's frequencies are a prefix code (lzfse_decode_base.c 28 to 48):
+# the low five bits pick the length and, up to five bits, the value.
+_LZFSE_FREQ_NBITS = (2, 3, 2, 5, 2, 3, 2, 8, 2, 3, 2, 5, 2, 3, 2, 14) * 2
+_LZFSE_FREQ_VALUE = (0, 2, 1, 4, 0, 3, 1, -1, 0, 2, 1, 5, 0, 3, 1, -1,
+                     0, 2, 1, 6, 0, 3, 1, -1, 0, 2, 1, 7, 0, 3, 1, -1)
+
+
+def _lzfse_v2_freqs(head, size):
+    """The 360 frequencies packed after a v2 header's three fixed fields, as
+    lzfse_decode_v1() reads them (lzfse_decode_base.c 105 to 142): none at all
+    when the header is just its fixed part, else exactly enough bits to fill
+    every table, ending inside the header's last byte."""
+    if size == 32:
+        return [0] * _LZFSE_FREQ_COUNT
+    freqs, accum, nbits, at = [], 0, 0, 32
+    for _ in range(_LZFSE_FREQ_COUNT):
+        while at < size and nbits + 8 <= 32:
+            accum |= head[at] << nbits
+            nbits, at = nbits + 8, at + 1
+        low = accum & 31
+        take = _LZFSE_FREQ_NBITS[low]
+        if take == 8:
+            value = 8 + ((accum >> 4) & 0xF)
+        elif take == 14:
+            value = 24 + ((accum >> 4) & 0x3FF)
+        else:
+            value = _LZFSE_FREQ_VALUE[low]
+        if take > nbits:
+            raise DecompressError("an LZFSE block header's frequency tables are cut short")
+        freqs.append(value)
+        accum, nbits = accum >> take, nbits - take
+    if nbits >= 8 or at != size:
+        raise DecompressError("an LZFSE block header's frequency tables do not fill it exactly")
+    return freqs
+
+
+def _fse_spread(nstates, freqs):
+    """(symbol, freq, j, k, delta) per state, the layout fse_init_decoder_table()
+    and fse_init_value_decoder_table() share (lzfse_fse.c 57 to 147): each
+    symbol takes ``freq`` consecutive states; the first j0 of them read k bits
+    and the rest k - 1. A table whose frequencies sum short of nstates leaves
+    states no symbol owns, which the reference never initialises; here they
+    are None, and reaching one is an error."""
+    if sum(freqs) > nstates:
+        raise DecompressError("an LZFSE frequency table holds more states than it may")
+    top = nstates.bit_length()
+    table = []
+    for sym, f in enumerate(freqs):
+        if not f:
+            continue
+        k = top - f.bit_length()
+        j0 = ((2 * nstates) >> k) - f
+        for j in range(f):
+            if j < j0:
+                table.append((sym, k, ((f + j) << k) - nstates))
+            else:
+                table.append((sym, k - 1, (j - j0) << (k - 1)))
+    table += [None] * (nstates - len(table))
+    return table
+
+
+class _FseBits:
+    """The backward bit reader of lzfse_fse.h, in its 64-bit form (the one the
+    header selects on x86_64 and arm64, line 38). Initialising takes eight
+    bytes, or seven when the stream's final byte is full (300 to 325), and must
+    leave the bits above the count zero; a flush tops the accumulator back up
+    to between 56 and 63 bits a byte at a time (361 to 378), and may not read
+    before ``floor``; a pull takes bits off the top (407 to 413)."""
+
+    __slots__ = ("buf", "pos", "floor", "accum", "nbits")
+
+    def __init__(self, buf, end, floor, extra):
+        if not -7 <= extra <= 0:
+            raise DecompressError("an LZFSE bit stream's final bit count is out of range")
+        take = 8 if extra else 7
+        if end - take < floor:
+            raise DecompressError("an LZFSE bit stream is shorter than its first load")
+        self.buf, self.floor, self.pos = buf, floor, end - take
+        self.accum = int.from_bytes(buf[self.pos:end], "little")
+        self.nbits = extra + 64 if extra else 56
+        if self.accum >> self.nbits:
+            raise DecompressError("an LZFSE bit stream carries bits past its stated end")
+
+    def flush(self):
+        add = (63 - self.nbits) & ~7
+        if add:
+            pos = self.pos - (add >> 3)
+            if pos < self.floor:
+                raise DecompressError("an LZFSE bit stream runs out before its symbols do")
+            self.accum = (self.accum << add) | int.from_bytes(self.buf[pos:self.pos], "little")
+            self.nbits += add
+            self.pos = pos
+
+    def pull(self, n):
+        if n > self.nbits:
+            raise DecompressError("an LZFSE bit stream runs out before its symbols do")
+        self.nbits -= n
+        value = self.accum >> self.nbits
+        self.accum &= (1 << self.nbits) - 1
+        return value
+
+
+def _lzfse_value_table(nstates, freqs, vbits, vbase):
+    """fse_init_value_decoder_table() (lzfse_fse.c 109 to 147): per state, the
+    bits to pull (state bits plus the symbol's extra bits), the extra bits, the
+    state base and the value base."""
+    out = []
+    for item in _fse_spread(nstates, freqs):
+        if item is None:
+            out.append(None)
+        else:
+            sym, k, delta = item
+            out.append((k + vbits[sym], vbits[sym], delta, vbase[sym]))
+    return out
+
+
+def _lzfse_block(src, pos, n, out, cap, v2):
+    """Decode one compressed LZFSE block (bvx1 or bvx2) at src[pos], appending to
+    out. Returns the offset after it. lzfse_decode() lines 376 to 512 for the
+    header and literals, lzfse_decode_lmd() lines 156 to 329 for the matches."""
+    if v2:
+        if pos + 32 > n:
+            raise DecompressError("an LZFSE block header is cut short")
+        raw, v0, v1, v2f = struct.unpack_from("<IQQQ", src, pos + 4)
+        size = v2f & 0xFFFFFFFF
+        if size < 32 or pos + size > n:
+            raise DecompressError("an LZFSE block header is cut short")
+        n_lit, n_lit_payload, n_match = v0 & 0xFFFFF, (v0 >> 20) & 0xFFFFF, (v0 >> 40) & 0xFFFFF
+        lit_bits = ((v0 >> 60) & 7) - 7
+        lit_state = [(v1 >> s) & 0x3FF for s in (0, 10, 20, 30)]
+        n_lmd_payload, lmd_bits = (v1 >> 40) & 0xFFFFF, ((v1 >> 60) & 7) - 7
+        l_state, m_state, d_state = (v2f >> 32) & 0x3FF, (v2f >> 42) & 0x3FF, (v2f >> 52) & 0x3FF
+        freqs = _lzfse_v2_freqs(src[pos:pos + size], size)
+    else:
+        size = _LZFSE_V1_HEADER
+        if pos + size > n:
+            raise DecompressError("an LZFSE block header is cut short")
+        (raw, _payload, n_lit, n_match, n_lit_payload, n_lmd_payload, lit_bits) = \
+            struct.unpack_from("<IIIIIIi", src, pos + 4)
+        lit_state = list(struct.unpack_from("<4H", src, pos + 32))
+        lmd_bits, l_state, m_state, d_state = struct.unpack_from("<iHHH", src, pos + 40)
+        freqs = list(struct.unpack_from(f"<{_LZFSE_FREQ_COUNT}H", src, pos + _LZFSE_V1_FREQ_AT))
+    if pos + size + n_lit_payload + n_lmd_payload > n:
+        raise DecompressError("an LZFSE block is cut short")
+    # lzfse_check_block_header_v1(), lzfse_internal.h 511 to 567
+    if (n_lit > _LZFSE_LITERALS_PER_BLOCK or n_match > _LZFSE_MATCHES_PER_BLOCK
+            or any(s >= _LZFSE_LIT_STATES for s in lit_state) or l_state >= _LZFSE_L_STATES
+            or m_state >= _LZFSE_M_STATES or d_state >= _LZFSE_D_STATES):
+        raise DecompressError("an LZFSE block header is out of range")
+    if len(out) + raw > cap:
+        raise DecompressError(f"an LZFSE block decodes to more than the {cap:,} bytes expected")
+    a = _LZFSE_L_SYMBOLS
+    b = a + _LZFSE_M_SYMBOLS
+    c = b + _LZFSE_D_SYMBOLS
+    l_tab = _lzfse_value_table(_LZFSE_L_STATES, freqs[:a], _LZFSE_L_BITS, _LZFSE_L_BASE)
+    m_tab = _lzfse_value_table(_LZFSE_M_STATES, freqs[a:b], _LZFSE_M_BITS, _LZFSE_M_BASE)
+    d_tab = _lzfse_value_table(_LZFSE_D_STATES, freqs[b:c], _LZFSE_D_BITS, _LZFSE_D_BASE)
+    lit_tab = _fse_spread(_LZFSE_LIT_STATES, freqs[c:])
+    # Literals: four interleaved states over one stream read backwards from the
+    # end of the literal payload, which may read back into the bytes before it
+    # (the stream's floor is the start of the whole buffer, line 443).
+    pos += size
+    lit_end = pos + n_lit_payload
+    # The bit reader is _FseBits, its flush and pull written out inline in both
+    # loops below: the same rules, a quarter of the time.
+    bits = _FseBits(src, lit_end, 0, lit_bits)
+    acc, nb, bpos, floor = bits.accum, bits.nbits, bits.pos, 0
+    lits = bytearray()
+    s0, s1, s2, s3 = lit_state
+    short = "an LZFSE bit stream runs out before its symbols do"
+    try:
+        for _ in range(0, n_lit, 4):
+            add = (63 - nb) & ~7
+            if add:
+                npos = bpos - (add >> 3)
+                if npos < floor:
+                    raise DecompressError(short)
+                acc = (acc << add) | int.from_bytes(src[npos:bpos], "little")
+                nb, bpos = nb + add, npos
+            sym, k, delta = lit_tab[s0]
+            if k > nb:
+                raise DecompressError(short)
+            nb -= k
+            s0 = delta + (acc >> nb)
+            acc &= (1 << nb) - 1
+            lits.append(sym)
+            sym, k, delta = lit_tab[s1]
+            if k > nb:
+                raise DecompressError(short)
+            nb -= k
+            s1 = delta + (acc >> nb)
+            acc &= (1 << nb) - 1
+            lits.append(sym)
+            sym, k, delta = lit_tab[s2]
+            if k > nb:
+                raise DecompressError(short)
+            nb -= k
+            s2 = delta + (acc >> nb)
+            acc &= (1 << nb) - 1
+            lits.append(sym)
+            sym, k, delta = lit_tab[s3]
+            if k > nb:
+                raise DecompressError(short)
+            nb -= k
+            s3 = delta + (acc >> nb)
+            acc &= (1 << nb) - 1
+            lits.append(sym)
+    except (TypeError, IndexError):
+        raise DecompressError("an LZFSE literal reaches a state no symbol owns") from None
+    # Matches: L, M, D triples from the second stream, which the encoder pads
+    # with eight zero bytes at its start (lzfse_encode_base.c 320 to 326).
+    pos = lit_end
+    bits = _FseBits(src, pos + n_lmd_payload, pos, lmd_bits)
+    acc, nb, bpos, floor = bits.accum, bits.nbits, bits.pos, pos
+    start_len, used, dist, n_lits = len(out), 0, -1, len(lits)
+    olen = start_len
+    try:
+        for _ in range(n_match):
+            add = (63 - nb) & ~7
+            if add:
+                npos = bpos - (add >> 3)
+                if npos < floor:
+                    raise DecompressError(short)
+                acc = (acc << add) | int.from_bytes(src[npos:bpos], "little")
+                nb, bpos = nb + add, npos
+            total, vb, delta, base = l_tab[l_state]
+            if total > nb:
+                raise DecompressError(short)
+            nb -= total
+            got = acc >> nb
+            acc &= (1 << nb) - 1
+            l_state, lit = delta + (got >> vb), base + (got & ((1 << vb) - 1))
+            total, vb, delta, base = m_tab[m_state]
+            if total > nb:
+                raise DecompressError(short)
+            nb -= total
+            got = acc >> nb
+            acc &= (1 << nb) - 1
+            m_state, match = delta + (got >> vb), base + (got & ((1 << vb) - 1))
+            total, vb, delta, base = d_tab[d_state]
+            if total > nb:
+                raise DecompressError(short)
+            nb -= total
+            got = acc >> nb
+            acc &= (1 << nb) - 1
+            d_state, new_d = delta + (got >> vb), base + (got & ((1 << vb) - 1))
+            dist = new_d or dist
+            if used + lit > n_lits:
+                raise DecompressError("an LZFSE match uses more literals than its block holds")
+            # line 221: the distance may not reach before the first output byte
+            if dist < 0 or dist > olen + lit:
+                raise DecompressError(f"an LZFSE match reaches {dist:,} bytes back, before "
+                                      f"the start of the output")
+            if olen + lit + match > cap:
+                raise DecompressError(f"an LZFSE block decodes to more than the {cap:,} "
+                                      f"bytes expected")
+            if lit:
+                out += lits[used:used + lit]
+                used += lit
+                olen += lit
+            if match:
+                if dist == 0:
+                    raise DecompressError("an LZFSE match has a distance of zero")
+                if dist >= match:
+                    at = olen - dist
+                    out += out[at:at + match]
+                else:
+                    _copy_match(out, dist, match)
+                olen += match
+    except (TypeError, IndexError):
+        raise DecompressError("an LZFSE match reaches a state no symbol owns") from None
+    if len(out) - start_len != raw:
+        raise DecompressError(f"an LZFSE block gives {len(out) - start_len:,} bytes where its "
+                              f"header says {raw:,}")
+    return pos + n_lmd_payload
+
+
+def lzfse_decompress(src, limit):
+    """Decode one LZFSE stream, which is a run of blocks ending in the bvx$
+    marker (lzfse_decode_base.c 332 to 630), into at most ``limit`` bytes.
+
+    Blocks are raw (bvx-), LZVN (bvxn), or LZFSE proper with its frequency
+    tables either packed (bvx2, what the reference encoder writes) or plain
+    (bvx1). A raw or LZVN block must hold every byte its header names, and an
+    LZVN block must end with its end-of-stream opcode exactly at the end of
+    its payload, having produced exactly its stated bytes (lines 571 to 620).
+    A stream that stops before bvx$ is an error, not a short result."""
+    out, pos, n = bytearray(), 0, len(src)
+    while True:
+        if pos + 4 > n:
+            raise DecompressError("the LZFSE stream ends without its end-of-stream block")
+        magic = bytes(src[pos:pos + 4])
+        if magic == _LZFSE_END:
+            return bytes(out)
+        if magic == _LZFSE_RAW:
+            if pos + 8 > n:
+                raise DecompressError("an LZFSE raw block header is cut short")
+            raw = struct.unpack_from("<I", src, pos + 4)[0]
+            if pos + 8 + raw > n:
+                raise DecompressError("an LZFSE raw block is cut short")
+            if len(out) + raw > limit:
+                raise DecompressError(f"the LZFSE stream decodes to more than {limit:,} bytes")
+            out += src[pos + 8:pos + 8 + raw]
+            pos += 8 + raw
+        elif magic == _LZFSE_LZVN:
+            if pos + 12 > n:
+                raise DecompressError("an LZFSE LZVN block header is cut short")
+            raw, payload = struct.unpack_from("<II", src, pos + 4)
+            pos += 12
+            if pos + payload > n:
+                raise DecompressError("an LZFSE LZVN block is cut short")
+            if len(out) + raw > limit:
+                raise DecompressError(f"the LZFSE stream decodes to more than {limit:,} bytes")
+            before = len(out)
+            _out, after = lzvn_decompress(src, raw, out, pos, pos + payload)
+            if after != pos + payload or len(out) - before != raw:
+                raise DecompressError("an LZFSE LZVN block does not end where its header says")
+            pos = after
+        elif magic in (_LZFSE_V1, _LZFSE_V2):
+            pos = _lzfse_block(src, pos, n, out, limit, magic == _LZFSE_V2)
+        else:
+            raise DecompressError(f"unknown LZFSE block magic {magic!r} at byte {pos:,}")
+
+
 class _Table:
     """One table section: a run of chunk offsets sharing a base offset.
 
@@ -1741,6 +2348,30 @@ class _Table:
         self.limit = limit
 
 
+class _Lazy:
+    """Text for an error message, built only if the message is. An entry's path is as
+    long as its depth, so building one per entry costs the square of a deep tree."""
+
+    __slots__ = ("make",)
+
+    def __init__(self, make):
+        self.make = make
+
+    def __str__(self):
+        return self.make()
+
+
+def _names_through_parents(entry):
+    """An entry's names, from the nearest ancestor that holds its own tuple. Entries
+    of a parsed tree keep one name each: a tuple per entry takes memory in the square
+    of the depth, about 250 MiB for a chain of 8,000 entries."""
+    tail = []
+    while entry is not None and entry._names is None:
+        tail.append(entry._name)
+        entry = entry.parent
+    return (() if entry is None else entry._names) + tuple(reversed(tail))
+
+
 class LogicalEntry:
     """One entry of an L01's file tree, with its values as the ltree stores them.
 
@@ -1753,15 +2384,17 @@ class LogicalEntry:
     An entry can be a folder and hold data of its own at once.
     """
 
-    __slots__ = ("names", "values", "parent", "children", "size", "extents",
+    __slots__ = ("_names", "_name", "values", "parent", "children", "size", "extents",
                  "extent_types", "flags", "duplicate_offset", "md5", "sha1", "times")
 
-    def __init__(self, names, values, parent):
-        self.names = names
+    def __init__(self, names, values, parent, name=None):
+        # ``names`` None: this entry is ``name`` under ``parent``
+        self._names = names
+        self._name = name
         self.values = values
         self.parent = parent
         self.children = []
-        where = self.path or "the root entry"
+        where = _Lazy(lambda: self.path or "the root entry")
         self.size = _l01_int(values.get("ls"), 10, where, "file size") or 0
         self.flags = _l01_int(values.get("opr"), 10, where, "flags") or 0
         self.duplicate_offset = _l01_int(values.get("du"), 10, where,
@@ -1769,12 +2402,21 @@ class LogicalEntry:
         self.extents, self.extent_types = _l01_extents(values.get("be", ""), where)
         self.md5 = _l01_digest(values.get("ha"), 32)
         self.sha1 = _l01_digest(values.get("sha"), 40)
-        self.times = {k: int(values[k]) for k in _L01_TIMES
-                      if values.get(k, "").lstrip("-").isdigit()}
+        self.times = {}
+        for key in _L01_TIMES:
+            when = _l01_time(values.get(key))
+            if when is not None:
+                self.times[key] = when
+
+    @property
+    def names(self):
+        return self._names if self._names is not None else _names_through_parents(self)
 
     @property
     def name(self):
-        return self.names[-1] if self.names else self.values.get("n", "")
+        if self._names is None:
+            return self._name
+        return self._names[-1] if self._names else self.values.get("n", "")
 
     @property
     def path(self):
@@ -1784,6 +2426,17 @@ class LogicalEntry:
     def is_folder(self):
         """True when the entry is marked as a parent (p) or carries the folder flag."""
         return self.values.get("p") == "1" or bool(self.flags & L01_FLAG_FOLDER)
+
+    @property
+    def content_collected(self):
+        """False for a folder whose size and MD5 were recorded and whose content was
+        not collected. EnCase Imager 7.10, with "Include contents of folder objects"
+        off, stores one byte in one extent for such a folder, with its MD5 and without
+        the sparse flag. Any other folder whose extents fall short is incomplete, and
+        reading it raises."""
+        return not (self.is_folder and self.duplicate_offset is None
+                    and not self.flags & L01_FLAG_SPARSE and self.md5 and self.size > 1
+                    and [length for _offset, length in self.extents] == [1])
 
     def __repr__(self):
         return f"<LogicalEntry {self.path!r} size={self.size}>"
@@ -1795,7 +2448,18 @@ def _l01_int(text, base, where, what):
     try:
         return int(text, base)
     except ValueError:
-        raise EwfFormatError(f"L01 entry {where}: its {what} {text!r} is not a number") from None
+        raise EwfFormatError(f"logical entry {where}: its {what} {text!r} is not a number") from None
+
+
+def _l01_time(text):
+    """A stored time as an int, or None for anything but ASCII digits with an optional
+    minus sign. The value itself stays in ``values`` as stored."""
+    if not text or not re.fullmatch(r"-?[0-9]+", text):
+        return None
+    try:
+        return int(text)
+    except ValueError:              # more digits than int() converts
+        return None
 
 
 def _l01_digest(text, width):
@@ -1820,7 +2484,7 @@ def _l01_extents(text, where):
         types = [rest[3 * k] for k in range(count)]
         pairs = [(rest[3 * k + 1], rest[3 * k + 2]) for k in range(count)]
     else:
-        raise EwfFormatError(f"L01 entry {where}: its extents {text!r} do not hold "
+        raise EwfFormatError(f"logical entry {where}: its extents {text!r} do not hold "
                              f"{count} offset and size pairs")
     extents = [(_l01_int(o, 16, where, "extent offset"),
                 _l01_int(n, 16, where, "extent size")) for o, n in pairs]
@@ -1850,10 +2514,10 @@ def _parse_ltree_text(text):
     record = dict(zip(rec[0].split("\t"), rec[1].split("\t"))) if len(rec) >= 2 else {}
     media_size = _l01_int(record.get("tb"), 10, "records", "total size")
     if media_size is None:
-        raise EwfFormatError("the L01 ltree records no total size (rec tb), which is "
+        raise EwfFormatError("the file tree records no total size (rec tb), which is "
                              "how much file content its chunks hold")
     if root is None:
-        raise EwfFormatError("the L01 ltree has no entry category, which is where its "
+        raise EwfFormatError("the file tree has no entry category, which is where its "
                              "files are described")
     return media_size, root
 
@@ -1863,7 +2527,7 @@ def _parse_l01_entries(lines, start):
     entries, a line of tab-separated values in the order of the category's column
     line, and then its children, each the same way."""
     if start + 1 >= len(lines):
-        raise EwfFormatError("the L01 ltree ends inside its entry category")
+        raise EwfFormatError("the file tree ends inside its entry category")
     columns = lines[start + 1].split("\t")
 
     def read(pos):
@@ -1872,7 +2536,7 @@ def _parse_l01_entries(lines, start):
             count = int(count)
             values = lines[pos + 1].split("\t")
         except (IndexError, ValueError):
-            raise EwfFormatError(f"the L01 ltree entry list is malformed or cut short at "
+            raise EwfFormatError(f"the file tree entry list is malformed or cut short at "
                                  f"line {pos + 1}") from None
         return dict(zip(columns, values)), count, pos + 2
 
@@ -1886,7 +2550,7 @@ def _parse_l01_entries(lines, start):
             continue
         stack[-1][1] -= 1
         values, count, pos = read(pos)
-        child = LogicalEntry(node.names + (values.get("n", ""),), values, node)
+        child = LogicalEntry(None, values, node, name=values.get("n", ""))
         node.children.append(child)
         stack.append([child, count])
     return root, pos
@@ -1942,8 +2606,16 @@ class _LogicalFile(io.RawIOBase):
             if offset is None:
                 view[done:done + take] = bytes([fill]) * take
             else:
-                self._image.seek(offset + within)
-                view[done:done + take] = self._image.read(take)
+                # a chunk at a time, so a damaged one costs only itself
+                at = offset + within
+                take = min(take, self._image.chunk_size - at % self._image.chunk_size)
+                self._image.seek(at)
+                try:
+                    view[done:done + take] = self._image.read(take)
+                except EwfError:
+                    if done:        # hand over what was read before the damage
+                        return done
+                    raise
             done += take
             self._pos += take
         return done
@@ -1951,10 +2623,12 @@ class _LogicalFile(io.RawIOBase):
 
 # ---------------------------------------------------------------- AFF4
 
-def _snappy_decompress(data):
+def _snappy_decompress(data, limit):
     """A raw Snappy block (google/snappy, format_description.txt): the decoded length
     as a varint, then literals and back-references. Raises on anything the format
-    rules out rather than returning a short or padded block."""
+    rules out rather than returning a short or padded block, and on a declared
+    length past ``limit``, before decoding; no literal or copy may take the output
+    past the declared length."""
     size = shift = i = 0
     while True:
         if i >= len(data) or shift > 28:
@@ -1965,6 +2639,9 @@ def _snappy_decompress(data):
         if b < 0x80:
             break
         shift += 7
+    if size > limit:
+        raise EwfFormatError(f"a Snappy chunk declares {size:,} bytes, more than the "
+                             f"{limit:,} a chunk holds")
     out = bytearray()
     end = len(data)
     while i < end:
@@ -1980,6 +2657,9 @@ def _snappy_decompress(data):
             length += 1
             if i + length > end:
                 raise EwfFormatError("a Snappy literal runs past its chunk")
+            if len(out) + length > size:
+                raise EwfFormatError(f"a Snappy chunk decodes to more than the {size:,} "
+                                     f"bytes it declares")
             out += data[i:i + length]
             i += length
             continue
@@ -1995,18 +2675,21 @@ def _snappy_decompress(data):
             length = 1 + (tag >> 2)
             offset = int.from_bytes(data[i:i + 4], "little")
             i += 4
-        _copy_back(out, offset, length, "Snappy")
+        _copy_back(out, offset, length, "Snappy", size)
     if len(out) != size:
         raise EwfFormatError(f"a Snappy chunk decoded to {len(out):,} bytes, not the "
                              f"{size:,} it declares")
     return bytes(out)
 
 
-def _copy_back(out, offset, length, codec):
+def _copy_back(out, offset, length, codec, limit):
     """Append ``length`` bytes copied from ``offset`` bytes back; a copy longer than
-    its offset repeats the last ``offset`` bytes, as both LZ77 formats define."""
+    its offset repeats the last ``offset`` bytes, as both LZ77 formats define. A copy
+    that would take the output past ``limit`` is refused before it is made."""
     if offset == 0 or offset > len(out):
         raise EwfFormatError(f"an {codec} back-reference points outside its chunk")
+    if len(out) + length > limit:
+        raise EwfFormatError(f"an {codec} chunk decodes to more than {limit:,} bytes")
     start = len(out) - offset
     if length <= offset:
         out += out[start:start + length]
@@ -2016,9 +2699,11 @@ def _copy_back(out, offset, length, codec):
         out += piece * whole + piece[:rest]
 
 
-def _lz4_block_decompress(data):
+def _lz4_block_decompress(data, limit):
     """An LZ4 block (lz4/lz4, doc/lz4_Block_format.md): sequences of a token, literals,
-    a two-byte offset and a match, the last sequence holding literals only."""
+    a two-byte offset and a match, the last sequence holding literals only. The
+    block records no decoded size, so ``limit`` caps it: a literal or match that
+    would take the output past it is refused before it is copied."""
     out = bytearray()
     i, end = 0, len(data)
     while i < end:
@@ -2036,6 +2721,8 @@ def _lz4_block_decompress(data):
                     break
         if i + lit > end:
             raise EwfFormatError("an LZ4 literal runs past its chunk")
+        if len(out) + lit > limit:
+            raise EwfFormatError(f"an LZ4 chunk decodes to more than {limit:,} bytes")
         out += data[i:i + lit]
         i += lit
         if i >= end:
@@ -2054,7 +2741,7 @@ def _lz4_block_decompress(data):
                 match += b
                 if b != 255:
                     break
-        _copy_back(out, offset, match + 4, "LZ4")
+        _copy_back(out, offset, match + 4, "LZ4", limit)
     return bytes(out)
 
 
@@ -2064,27 +2751,29 @@ def _aff4_lz4(data, chunk_size):
     4-byte little-endian length, which pyaff4 itself then fails to read. The raw form
     is tried first, the prefixed one when the first four bytes are the chunk size."""
     try:
-        return _lz4_block_decompress(data)
+        return _lz4_block_decompress(data, chunk_size)
     except (IndexError, EwfFormatError):
         if len(data) > 4 and int.from_bytes(data[:4], "little") == chunk_size:
-            out = _lz4_block_decompress(data[4:])
+            out = _lz4_block_decompress(data[4:], chunk_size)
             if len(out) == chunk_size:
                 return out
         raise
 
 
-def _aff4_inflate(data):
+def _aff4_inflate(data, limit):
     """An AFF4 zlib or deflate chunk. c-aff4 writes a zlib stream, header and all,
     for both (deflateInit and compress2 in aff4/aff4_image.cc) and leaves spare bytes
     after a deflate one; the header decides which is tried first, and bytes after the
-    end of the stream are ignored."""
+    end of the stream are ignored. A stream that inflates past ``limit`` is refused."""
     zlib_header = len(data) >= 2 and data[0] & 0x0F == 8 and (data[0] << 8 | data[1]) % 31 == 0
     for wbits in ((15, -15) if zlib_header else (-15, 15)):
         d = zlib.decompressobj(wbits)
         try:
-            out = d.decompress(data)
+            out = d.decompress(data, limit + 1)
         except zlib.error:
             continue
+        if len(out) > limit:
+            raise EwfFormatError(f"the chunk inflates to more than {limit:,} bytes")
         if d.eof:
             return out
     raise EwfFormatError("the chunk is neither a zlib nor a raw deflate stream")
@@ -2720,10 +3409,10 @@ class _Aff4ImageStream:
             return stored                         # AFF4 Standard 3.2: a stored chunk
         try:
             if self.codec in ("snappy", "snappy-always"):
-                return _snappy_decompress(stored)
+                return _snappy_decompress(stored, self.chunk_size)
             if self.codec == "lz4":
                 return _aff4_lz4(stored, self.chunk_size)
-            return _aff4_inflate(stored)
+            return _aff4_inflate(stored, self.chunk_size)
         except (IndexError, EwfFormatError) as exc:
             if self.codec == "snappy-always" and len(stored) == self.chunk_size:
                 return stored                     # not Snappy after all: stored
@@ -2906,6 +3595,37 @@ def _ad1_time(text):
     return when.timestamp() + (int(frac.ljust(6, "0")) / 1e6 if frac else 0)
 
 
+# verify() joins the spans of an AD1 it has reached whenever it holds this many, so a
+# tree of millions of items costs a few joined spans and not a list of all of them.
+_AD1_SPANS_HELD = 1 << 16
+
+
+def _joined_spans(spans):
+    """(start, end) spans, sorted, with those that touch or overlap made one."""
+    out = []
+    for low, high in sorted(spans):
+        if out and low <= out[-1][1]:
+            if high > out[-1][1]:
+                out[-1] = (out[-1][0], high)
+        elif high > low:
+            out.append((low, high))
+    return out
+
+
+def _spans_missing(spans, total):
+    """The (offset, length) runs of [0, total) that ``spans`` leave out."""
+    missing, at = [], 0
+    for low, high in _joined_spans(spans):
+        if low > at:
+            missing.append((at, min(low, total) - at))
+        at = max(at, high)
+        if at >= total:
+            break
+    if at < total:
+        missing.append((at, total - at))
+    return [(offset, length) for offset, length in missing if length > 0]
+
+
 class Ad1Entry:
     """One item of an AD1's file tree.
 
@@ -2922,13 +3642,16 @@ class Ad1Entry:
     as more than one entry.
     """
 
-    __slots__ = ("names", "parent", "children", "address", "header_length",
+    __slots__ = ("_names", "_name", "parent", "children", "address", "header_length",
                  "item_type", "size", "chunk_table", "metadata_address", "md5", "sha1",
                  "type_code", "times", "_image")
 
     def __init__(self, names, parent, address=0, header_length=0, item_type=None,
-                 size=0, chunk_table=0, kept=None, metadata_address=0, image=None):
-        self.names = names
+                 size=0, chunk_table=0, kept=None, metadata_address=0, image=None,
+                 name=None):
+        # ``names`` None: this entry is ``name`` under ``parent``
+        self._names = names
+        self._name = name
         self.parent = parent
         self.children = []
         self.address = address
@@ -2965,8 +3688,14 @@ class Ad1Entry:
         return self.metadata
 
     @property
+    def names(self):
+        return self._names if self._names is not None else _names_through_parents(self)
+
+    @property
     def name(self):
-        return self.names[-1] if self.names else ""
+        if self._names is None:
+            return self._name
+        return self._names[-1] if self._names else ""
 
     @property
     def path(self):
@@ -3027,8 +3756,8 @@ class _Ad1File(io.RawIOBase):
             a, b = self._addresses[k], self._addresses[k + 1]
             want = min(self._chunk_size, self._size - k * self._chunk_size)
             try:
-                data = zlib.decompress(self._image._ad1_read(a, b - a))
-            except zlib.error as exc:
+                data = _decompress_bounded("zlib", self._image._ad1_read(a, b - a), want)
+            except EwfFormatError as exc:
                 raise EwfFormatError(f"AD1 entry {self._entry.path}: chunk {k} does not "
                                      f"inflate ({exc})") from None
             if len(data) != want:
@@ -3043,7 +3772,12 @@ class _Ad1File(io.RawIOBase):
         done = 0
         while done < len(view) and self._pos < self._size:
             k, within = divmod(self._pos, self._chunk_size)
-            data = self._piece(k)
+            try:
+                data = self._piece(k)
+            except EwfError:
+                if done:            # hand over what was read before the damage
+                    return done
+                raise
             take = min(len(view) - done, len(data) - within)
             view[done:done + take] = data[within:within + take]
             done += take
@@ -3216,19 +3950,34 @@ def _zstd_decompressor():
     backports.zstd or zstandard package; None when none is installed."""
     try:
         from compression import zstd                    # Python 3.14
-        return lambda: zstd.ZstdDecompressor()
+        return lambda blob, most: zstd.ZstdDecompressor().decompress(blob, most)
     except ImportError:
         pass
     try:
         from backports import zstd as backport          # type: ignore
-        return lambda: backport.ZstdDecompressor()
+        return lambda blob, most: backport.ZstdDecompressor().decompress(blob, most)
     except ImportError:
         pass
     try:
         import zstandard                                # type: ignore
-        return lambda: zstandard.ZstdDecompressor().decompressobj()
     except ImportError:
         return None
+
+    def bounded(blob, most):
+        # One frame, as the other two decode: the reader goes on into a frame that
+        # follows (the start of the next QCOW cluster, packed after this one) unless
+        # told not to, and even then a second read starts the next frame, so a read
+        # that comes back short ends it.
+        reader = zstandard.ZstdDecompressor().stream_reader(blob, read_across_frames=False)
+        out = bytearray()
+        while len(out) < most:
+            want = most - len(out)
+            piece = reader.read(want)
+            out += piece
+            if len(piece) < want:
+                break
+        return bytes(out)
+    return bounded
 
 
 class _RawParent:
@@ -3295,7 +4044,7 @@ def _uuid_text(raw):
 
 class EwfImage:
     """An EWF-E01, EWF-S01, EWF2-Ex01, AFF or AFD acquisition, read as one seekable stream,
-    or an EWF-L01, read as its media data with its entries in ``logical_entries``.
+    or an EWF-L01 or EWF2-Lx01, read as its media data with its entries in ``logical_entries``.
 
     ``media_size`` is the size of the disk that was acquired, which is what
     ``seek`` and ``read`` address. The segment files themselves are an
@@ -3348,6 +4097,20 @@ class EwfImage:
         self.metadata: dict[str, str] = {}
         self.stored_hashes: dict[str, str] = {}
         self.checksum_errors: list[int] = []
+        # Chunks, grains and clusters read with zeros put where their data ran out,
+        # keyed by (unit, index); see padded_chunks and _note_padded.
+        self._padded: dict[tuple[str, int], dict] = {}
+        # Where on the disk those zeros sit, as sorted (start, end) byte ranges, and
+        # how many of them read() has handed out; see padded_zeros_read.
+        self._padded_zeros: list[tuple[int, int]] = []
+        self._padded_zeros_read = 0
+        # E01/L01 chunk tables that failed their Adler-32, and whether the table2
+        # copy was read in their place; see _add_table.
+        self.table_errors: list[dict] = []
+        # The chunks of the tables above with no copy that passes, (first, count).
+        self._unproven_tables: list[tuple[int, int]] = []
+        # L01 segments whose set GUID differs from the first segment's that has one.
+        self.segment_set_errors: list[dict] = []
         self.chunk_size = 0
         self.media_size = 0
         self.size = 0
@@ -3388,9 +4151,11 @@ class EwfImage:
         self.vhdx = None
         self._vhdx_bat: list[int] = []
         self._vhdx_overlay: dict[int, bytes | None] = {}
+        self._vhdx_extent = 0                      # the file's size once its log is replayed
         self.vmdk = None
         self._vmdk_extents: list[dict] = []
         self.qcow = None
+        self.asif = None
         # AD1: what the image records about itself, and how its logical space maps
         # onto its files.
         self.ad1 = None
@@ -3447,6 +4212,9 @@ class EwfImage:
         if kind == FORMAT_SPARSEIMAGE:
             self._index_sparseimage()
             return
+        if kind == FORMAT_ASIF:
+            self._index_asif()
+            return
         if kind == FORMAT_UDIF:
             self._index_udif()
             return
@@ -3470,13 +4238,9 @@ class EwfImage:
         if magic == AD1_SIGNATURE[:8]:
             self._index_ad1()
             return
-        if magic == LEF2_SIGNATURE:
-            raise EwfFormatError(
-                f"{os.path.basename(self.paths[0])} is Lx01 logical evidence, which "
-                f"ewfprobe does not read")
         logical = magic == LVF_SIGNATURE
-        if magic == SIGNATURE_V2:
-            self._index_v2()
+        if magic in (SIGNATURE_V2, LEF2_SIGNATURE):
+            self._index_v2(magic)
             return
         if magic == AF_HEADER or (magic[:4] == b"AFF\x00" and _is_aff(self.paths[0])):
             self._index_aff()
@@ -3487,20 +4251,35 @@ class EwfImage:
         chunks = 0
         volume_seen = False
         last_name = None
+        set_guids, set_file = None, None
         for i, path in enumerate(self.paths):
             fh = self._handle(i)
             size_on_disk = (os.path.getsize(path) if self.encryption is None
                             else self._content_size(path))
             expect_segment = i + 1
+            # A table is indexed once the section after it is known: a table2
+            # there is its copy, read only when the table fails a checksum.
+            pending = None
+            guids = set()
             for segno, name, offset, size, _next in _sections(fh, path):
                 if segno != expect_segment:
                     raise EwfFormatError(
                         f"{os.path.basename(path)} says it is segment {segno}, "
                         f"but it sits at position {expect_segment} of the set")
                 last_name = name
+                if logical and name in ("volume", "disk", "data") and size >= 80:
+                    fh.seek(offset + 64)
+                    guid = _read_exactly(fh, 16)
+                    if any(guid):               # an all-zero value is not compared
+                        guids.add(guid)
+                if pending is not None:
+                    copy = (self._read_table(fh, name, offset, size)
+                            if name == "table2" and pending["failed"] else None)
+                    chunks += self._add_table(i, pending, chunks, size_on_disk, copy)
+                    pending = None
                 if name in ("header", "header2") and not self.metadata:
                     fh.seek(offset)
-                    raw = _inflate(_read_exactly(fh, size))
+                    raw = _inflate(_read_exactly(fh, size), _SECTION_TEXT_MAX)
                     if name == "header2":
                         text = raw.decode("utf-16-le", "replace")
                     else:
@@ -3511,13 +4290,22 @@ class EwfImage:
                     self._parse_volume(_read_exactly(fh, min(size, 1052)))
                     volume_seen = True
                 elif name == "table":
-                    chunks += self._parse_table(fh, i, offset, size, chunks, size_on_disk)
+                    pending = self._read_table(fh, name, offset, size)
                 elif name in ("hash", "digest"):
                     fh.seek(offset)
                     self._parse_hashes(name, _read_exactly(fh, size))
                 elif name == "ltree" and logical and self.logical_root is None:
                     fh.seek(offset)
                     self._parse_ltree(_read_exactly(fh, size))
+            if pending is not None:
+                chunks += self._add_table(i, pending, chunks, size_on_disk)
+            # Recorded and not refused: no real multi-segment L01 was available to show
+            # that every writer keeps this value the same across a set.
+            if guids and set_guids is None:
+                set_guids, set_file = guids, os.path.basename(path)
+            elif guids and not guids & set_guids:
+                self.segment_set_errors.append({"file": os.path.basename(path),
+                                                "expected_file": set_file})
 
             if last_name == "next" and i == len(self.paths) - 1:
                 raise EwfIncompleteSetError(
@@ -3545,9 +4333,10 @@ class EwfImage:
 
     def _finish_index(self, chunks):
         self.chunk_size = self.sectors_per_chunk * self.sector_size
-        if self.format == FORMAT_L01:
+        if self.format in _EWF_LOGICAL_FORMATS:
             # An L01's volume section does not describe its data: the sector count
-            # times the sector size is not the content's size, the ltree's tb is.
+            # times the sector size is not the content's size, the ltree's tb is. An
+            # Lx01's device information leaves the sector count empty.
             self.media_size = self._l01_media_size
         else:
             self.media_size = self.sector_count * self.sector_size
@@ -3566,16 +4355,18 @@ class EwfImage:
                 f"the chunk tables cover {chunks} chunks but the volume section "
                 f"describes {self._needed_chunks()}; the segment set is incomplete")
 
-    def _index_v2(self):
-        """The EWF2 counterpart of ``_index``."""
-        self.format = FORMAT_EX01
+    def _index_v2(self, signature=SIGNATURE_V2):
+        """The EWF2 counterpart of ``_index``, for an Ex01 or an Lx01."""
+        logical = signature == LEF2_SIGNATURE
+        kind = "Lx01" if logical else "Ex01"
+        self.format = FORMAT_LX01 if logical else FORMAT_EX01
         device, case = None, None
         set_id = None
         chunks = 0
         for i, path in enumerate(self.paths):
             fh = self._handle(i)
             name = os.path.basename(path)
-            segno, method, this_set, sections = _sections_v2(fh, path)
+            segno, method, this_set, sections = _sections_v2(fh, path, signature)
             if segno != i + 1:
                 raise EwfFormatError(f"{name} says it is segment {segno}, but it sits "
                                      f"at position {i + 1} of the set")
@@ -3587,14 +4378,14 @@ class EwfImage:
             if method == 2:
                 raise EwfFormatError(
                     f"{name} is compressed with bzip2. ewfprobe does not read bzip2 "
-                    f"Ex01 images: no sample was available to validate a reader against")
+                    f"{kind} images: no sample was available to validate a reader against")
             if method not in (0, 1):
                 raise EwfFormatError(f"{name} names compression method {method}")
             self.compression_level = V2_COMPRESSION_METHODS[method]
-            for stype, flags, offset, size in sections:
+            for stype, flags, offset, size, padding, digest in sections:
                 if flags & V2_SECTION_ENCRYPTED or stype == V2_ENCRYPTION_KEYS:
                     raise EwfFormatError(
-                        f"{name} is encrypted. Ex01 encryption is not publicly "
+                        f"{name} is encrypted. {kind} encryption is not publicly "
                         f"documented, so ewfprobe cannot read it")
                 if stype in (V2_DEVICE_INFORMATION, V2_CASE_DATA):
                     parsed = None
@@ -3611,6 +4402,9 @@ class EwfImage:
                 elif stype in (V2_MD5, V2_SHA1):
                     fh.seek(offset)
                     self._parse_hashes_v2(stype, _read_exactly(fh, size))
+                elif stype == V2_SINGLE_FILES and logical and self.logical_root is None:
+                    fh.seek(offset)
+                    self._parse_single_files(_read_exactly(fh, size), flags, padding, digest)
             if sections and sections[-1][0] == V2_NEXT and i == len(self.paths) - 1:
                 raise EwfIncompleteSetError(
                     f"{name} ends with a 'next' section, so the acquisition continues "
@@ -3620,15 +4414,22 @@ class EwfImage:
 
         if not device or not case:
             raise EwfFormatError("the image carries no device information or case data")
+        if logical and self.logical_root is None:
+            raise EwfFormatError("the Lx01 carries no single files section, which is "
+                                 "where its files are described")
         try:
-            self.sector_count = int(device["ts"])
             self.sector_size = int(device["bp"])
             self.sectors_per_chunk = int(case["sb"])
+            if not logical:
+                self.sector_count = int(device["ts"])
         except (KeyError, ValueError) as exc:
             raise EwfFormatError(f"the image does not record its geometry: {exc}") from exc
-        if not self.sector_count or not self.sector_size or not self.sectors_per_chunk:
-            raise EwfFormatError(
-                "the image gives a zero sector size, chunk size or sector count")
+        if not self.sector_size or not self.sectors_per_chunk:
+            raise EwfFormatError("the image gives a zero sector size or chunk size")
+        if logical:
+            self.sector_count = -(-self._l01_media_size // self.sector_size)
+        elif not self.sector_count:
+            raise EwfFormatError("the image gives a zero sector count")
         try:
             self.chunk_count = int(case.get("tb") or 0)
         except ValueError:
@@ -3660,6 +4461,27 @@ class EwfImage:
         if hashlib.md5(text).digest() != digest:
             raise EwfFormatError("the L01 ltree text does not match the MD5 its header "
                                  "records")
+        self._set_logical_tree(text)
+
+    def _parse_single_files(self, data, flags, padding, digest):
+        """An Lx01's single files section. Measured on EnCase Imager 7.10 output: a
+        byte-order mark and the same UTF-16 text as an L01's ltree, with no ltree
+        header, then an Adler-32 of that text, then the padding. The section
+        descriptor's MD5 covers all of it."""
+        if flags & V2_SECTION_HASHED and hashlib.md5(data).digest() != digest:
+            raise EwfFormatError("the Lx01 single files section does not match the MD5 "
+                                 "its descriptor records")
+        end = len(data) - padding
+        if end < 6 or (end - 4) % 2:
+            raise EwfFormatError("the Lx01 single files section is too short or does not "
+                                 "hold whole UTF-16 characters")
+        text = data[:end - 4]
+        if zlib.adler32(text) & 0xFFFFFFFF != struct.unpack_from("<I", data, end - 4)[0]:
+            raise EwfFormatError("the Lx01 single files text does not match its Adler-32")
+        self._set_logical_tree(text)
+
+    def _set_logical_tree(self, text):
+        """Read the file tree from an L01's or Lx01's UTF-16 text."""
         # The specification notes names can hold unpaired surrogates, which a strict
         # decoder refuses; they are kept as they are.
         self._l01_media_size, root = _parse_ltree_text(
@@ -3677,10 +4499,26 @@ class EwfImage:
         """Where an L01 entry's content lies in the media data, as (offset, length,
         fill) runs covering its size."""
         where = entry.path or "the root entry"
+        kind = "Lx01" if self.format == FORMAT_LX01 else "L01"
         if entry.extent_types:
-            raise EwfFormatError(f"L01 entry {where}: its extents carry the type "
+            raise EwfFormatError(f"{kind} entry {where}: its extents carry the type "
                                  f"{entry.extent_types[0]!r}, which ewfprobe does not read")
+        if not entry.content_collected:
+            raise EwfFormatError(f"{kind} entry {where} is a folder whose content the "
+                                 f"acquisition did not collect")
         size = entry.size
+        if size < 0:
+            raise EwfFormatError(f"{kind} entry {where}: its stored size, "
+                                 f"{entry.values.get('ls')!r}, is negative")
+        if any(offset < 0 or length < 0 for offset, length in entry.extents):
+            raise EwfFormatError(f"{kind} entry {where}: its extents "
+                                 f"{entry.values.get('be')!r} hold a negative offset "
+                                 f"or size")
+        # EnCase stores an empty file or folder as no size and one placeholder byte.
+        if not entry.values.get("ls") and (entry.duplicate_offset is not None or sum(
+                length for _offset, length in entry.extents) > 1):
+            raise EwfFormatError(f"{kind} entry {where}: it has stored data and no "
+                                 f"size, so how much of it is the entry's is not known")
         if entry.flags & L01_FLAG_SPARSE:
             # The data is one stored byte, repeated, unless a duplicate data offset
             # says where the full content is stored instead.
@@ -3690,14 +4528,14 @@ class EwfImage:
                 self.seek(entry.extents[0][0])
                 byte = self.read(1)
                 if len(byte) != 1:
-                    raise EwfFormatError(f"L01 entry {where}: its data lies past the media "
+                    raise EwfFormatError(f"{kind} entry {where}: its data lies past the media "
                                          f"data")
                 return [(None, size, byte[0])] if size else []
             else:
-                raise EwfFormatError(f"L01 entry {where}: it is marked sparse and stores "
+                raise EwfFormatError(f"{kind} entry {where}: it is marked sparse and stores "
                                      f"no data")
         elif entry.duplicate_offset is not None:
-            raise EwfFormatError(f"L01 entry {where}: it has a duplicate data offset "
+            raise EwfFormatError(f"{kind} entry {where}: it has a duplicate data offset "
                                  f"without the sparse flag, which ewfprobe does not read")
         else:
             runs, need = [], size
@@ -3707,37 +4545,37 @@ class EwfImage:
                 runs.append((offset, min(length, need), 0))
                 need -= length
             if need > 0:
-                raise EwfFormatError(f"L01 entry {where}: its extents hold "
+                raise EwfFormatError(f"{kind} entry {where}: its extents hold "
                                      f"{size - need:,} of its {size:,} bytes")
         for offset, length, _fill in runs:
             if offset < 0 or offset + length > self.media_size:
-                raise EwfFormatError(f"L01 entry {where}: its data lies past the media "
+                raise EwfFormatError(f"{kind} entry {where}: its data lies past the media "
                                      f"data")
         return runs
 
     def open_entry(self, entry):
-        """An L01 or AD1 entry's content as a seekable, read-only file object."""
+        """An L01, Lx01 or AD1 entry's content as a seekable, read-only file object."""
         if self.format == FORMAT_AD1:
             return io.BufferedReader(_Ad1File(self, entry, self._ad1_chunks(entry)),
                                      buffer_size=1 << 16)
-        if self.format != FORMAT_L01:
-            raise EwfFormatError("only an L01 or AD1 holds entries")
+        if self.format not in _EWF_LOGICAL_FORMATS:
+            raise EwfFormatError("only an L01, Lx01 or AD1 holds entries")
         return io.BufferedReader(_LogicalFile(self, self._entry_runs(entry), entry.size),
                                  buffer_size=1 << 16)
 
     def read_entry(self, entry):
-        """An L01 or AD1 entry's content, whole."""
+        """An L01, Lx01 or AD1 entry's content, whole."""
         with self.open_entry(entry) as fh:
             return fh.read()
 
     def find_entry(self, path):
-        """The first L01 or AD1 entry, in tree order, whose path (its names joined by
+        """The first L01, Lx01 or AD1 entry, in tree order, whose path (its names joined by
         "/") is ``path``."""
         path = path.strip("/")
         for entry in self.logical_entries:
             if entry.path == path:
                 return entry
-        kind = "AD1" if self.format == FORMAT_AD1 else "L01"
+        kind = {FORMAT_AD1: "AD1", FORMAT_LX01: "Lx01"}.get(self.format, "L01")
         raise EwfFormatError(f"no {kind} entry has the path {path!r}")
 
     def _walk_aff(self, i):
@@ -4051,18 +4889,23 @@ class EwfImage:
             return b"\x00" * min(struct.unpack(">I", raw)[0], self.chunk_size)
         if algorithm == AF_PAGE_COMP_ALG_ZLIB:
             try:
-                return zlib.decompressobj().decompress(raw, self.chunk_size)
-            except zlib.error as exc:
+                return _inflate(raw, self.chunk_size)
+            except EwfFormatError as exc:
                 raise EwfFormatError(f"cannot inflate page {n}: {exc}") from exc
         if algorithm == AF_PAGE_COMP_ALG_LZMA:
             if lzma is None:
                 raise EwfFormatError(
                     f"page {n} is LZMA-compressed and this Python has no lzma module")
             try:
-                decoder = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE)
-                return decoder.decompress(raw, max_length=self.chunk_size)
+                decoder = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE,
+                                                memlimit=_LZMA_MEMLIMIT)
+                out = decoder.decompress(raw, max_length=self.chunk_size + 1)
             except lzma.LZMAError as exc:
                 raise EwfFormatError(f"cannot decompress LZMA page {n}: {exc}") from exc
+            if len(out) > self.chunk_size:
+                raise EwfFormatError(f"LZMA page {n} decompresses to more than the "
+                                     f"{self.chunk_size:,} bytes of a page")
+            return out
         raise EwfFormatError(f"page {n} uses compression algorithm {algorithm:#06x}, "
                              f"which ewfprobe does not read")
 
@@ -4324,8 +5167,8 @@ class EwfImage:
 
     def _index_encrypted(self):
         """Unlock an encrypted Apple disk image and index what it decrypts to: a UDIF
-        image, a sparse image, or the disk itself (an encrypted read-write image), or,
-        for a sparse bundle, what its bands decrypt to."""
+        image, a sparse image, an ASIF, or the disk itself (an encrypted read-write
+        image), or, for a sparse bundle, what its bands decrypt to."""
         path = self.paths[0]
         name = os.path.basename(path)
         if os.path.isdir(path):
@@ -4344,13 +5187,15 @@ class EwfImage:
         fh, size = self._content(path)
         self._note_encryption(self._keys[path])
         with fh:
-            head = fh.read(4)
+            head = fh.read(8)
             tail = b""
             if size >= UDIF_TRAILER_SIZE:
                 fh.seek(size - UDIF_TRAILER_SIZE)
                 tail = fh.read(4)
-        if head == SPARSEIMAGE_SIGNATURE:
+        if head[:4] == SPARSEIMAGE_SIGNATURE:
             self._index_sparseimage()
+        elif _is_asif_head(head):
+            self._index_asif()
         elif tail == UDIF_TRAILER_SIGNATURE:
             self._index_udif()
         else:
@@ -4654,8 +5499,7 @@ class EwfImage:
         tail = self._ad1_read(addr + _AD1_ITEM.size, name_length + 8)
         name = tail[:name_length].decode("utf-8", "surrogateescape")
         parent_addr = struct.unpack_from("<Q", tail, name_length)[0]
-        names = parent.names + (name,)
-        where = f"AD1 entry {'/'.join(names)}"
+        where = _Lazy(lambda: "AD1 entry " + "/".join((*parent.names, name)))
         if parent_addr != parent.address:
             raise EwfFormatError(f"{where} names its parent at logical offset "
                                  f"{parent_addr:,} but sits under the one at "
@@ -4669,15 +5513,15 @@ class EwfImage:
                                                                        _AD1_KEPT):
             if value is not None:
                 kept.setdefault((category, key), value)
-        entry = Ad1Entry(names, parent, addr, _AD1_ITEM.size + name_length + 8,
-                         item_type, size, table, kept, meta, self)
+        entry = Ad1Entry(None, parent, addr, _AD1_ITEM.size + name_length + 8,
+                         item_type, size, table, kept, meta, self, name=name)
         return entry, next_item, child
 
     def _ad1_chunks(self, entry):
         """The addresses bounding an AD1 entry's compressed chunks, in order."""
         if not entry.chunk_table:
             return [0]
-        where = f"AD1 entry {entry.path}"
+        where = _Lazy(lambda: f"AD1 entry {entry.path}")
         count = struct.unpack("<Q", self._ad1_read(entry.chunk_table, 8))[0]
         need = -(-entry.size // self.ad1["chunk_size"])
         if count != need:
@@ -4744,11 +5588,29 @@ class EwfImage:
         done = 0
         checked = {"md5": 0, "sha1": 0}
         mismatched = {"md5": [], "sha1": []}
+        unreadable = []
+        no_hash = 0
+        reached = self._ad1_fixed_spans()
         for entry in sorted(self.logical_entries, key=lambda e: e.address):
             item = self._ad1_read(entry.address, entry.header_length)
             for h in image.values():
                 h.update(item)
+            reached.append((entry.address, entry.address + entry.header_length))
+            if entry.chunk_table:
+                try:
+                    bounds = self._ad1_chunks(entry)
+                except EwfError:
+                    pass                    # its bytes stay unreached; the read reports it
+                else:
+                    reached.append((entry.chunk_table,
+                                    entry.chunk_table + 8 + 8 * len(bounds)))
+                    reached.append((bounds[0], bounds[-1]))
+            if len(reached) > _AD1_SPANS_HELD:
+                reached = _joined_spans(reached)
             own = {"md5": hashlib.md5(), "sha1": hashlib.sha1()}
+            failed = False
+            if entry.size and entry.md5 is None and entry.sha1 is None:
+                no_hash += 1
             if entry.size:
                 try:
                     with self.open_entry(entry) as fh:
@@ -4761,23 +5623,42 @@ class EwfImage:
                             done += len(piece)
                             if progress:
                                 progress(done, wanted)
-                except EwfFormatError:
-                    # A chunk that does not inflate: what was read of the entry fails
-                    # its stored hashes, and the image hash fails with it.
-                    pass
-            for addr, length, *_rest in self._ad1_records(entry.metadata_address,
-                                                          entry.path, keep=()):
+                except EwfError as exc:
+                    # A chunk that does not inflate: the entry fails its stored hashes,
+                    # the image hash fails with it, and an entry with no stored hash
+                    # is reported here or nothing would show it.
+                    failed = True
+                    unreadable.append({"path": entry.path, "error": str(exc)})
+            for addr, length, *_rest in self._ad1_records(
+                    entry.metadata_address, _Lazy(lambda: entry.path), keep=()):
                 data = self._ad1_read(addr, length)
+                reached.append((addr, addr + length))
                 for h in image.values():
                     h.update(data)
             for algo, stored in (("md5", entry.md5), ("sha1", entry.sha1)):
                 if stored is not None:
                     checked[algo] += 1
-                    if own[algo].hexdigest() != stored:
+                    if failed or own[algo].hexdigest() != stored:
                         mismatched[algo].append(entry.path)
         for algo in algos:
             image[algo].update(content[algo].digest())
-        return ({a: h.hexdigest() for a, h in image.items()}, done, checked, mismatched)
+        return ({a: h.hexdigest() for a, h in image.items()}, done, checked, mismatched,
+                unreadable, no_hash, _spans_missing(reached, total))
+
+    def _ad1_fixed_spans(self):
+        """The parts of an AD1's logical space that no item names: its header with the
+        eight bytes after it, its source name, its image metadata and its footer, as
+        (start, end). The header stops at the source name and not at the first item,
+        so that a first-item address moved forward does not count what it skips."""
+        (_sig, _version, _one, _chunk, meta_addr, first_item, name_length, _tag, name_addr,
+         footer, _zero, _footer2) = _AD1_HEADER.unpack(self._ad1_read(0, _AD1_HEADER.size))
+        spans = [(0, max(_AD1_HEADER.size, min(first_item, name_addr))),
+                 (name_addr, name_addr + name_length)]
+        spans += [(addr, addr + length) for addr, length, *_rest in
+                  self._ad1_records(meta_addr, "the image", keep=())]
+        if footer:
+            spans.append((footer, self.ad1["logical_size"]))
+        return spans
 
     def _note_encryption(self, key):
         if key.rounds is None:                  # opened with a certificate's private key
@@ -4961,11 +5842,6 @@ class EwfImage:
             raise EwfFormatError(
                 f"{name}: the block tables cover {expected} sectors and the trailer "
                 f"says the disk is {sectors}")
-        if "LZFSE" in codecs and liblzfse is None:
-            raise EwfFormatError(
-                f"{name} is compressed with LZFSE (an ULFO image), which needs the "
-                f"pyliblzfse package; install it, or convert the image with "
-                f"hdiutil convert -format UDZO")
         self._runs = runs
         self._run_starts = [r[0] for r in runs]
         self.compression_level = ", ".join(sorted(codecs)) if codecs else "none"
@@ -5015,13 +5891,13 @@ class EwfImage:
                                  f"sector {start // 512:,} needs")
         try:
             if codec == "zlib":
-                data = zlib.decompress(blob)
+                data = _decompress_bounded("zlib", blob, length)
             elif codec == "bzip2":
-                data = bz2.decompress(blob)
+                data = _decompress_bounded("bzip2", blob, length)
             elif codec == "LZMA":
-                data = lzma.decompress(blob)
+                data = _decompress_bounded("lzma", blob, length)
             elif codec == "LZFSE":
-                data = liblzfse.decompress(blob)
+                data = lzfse_decompress(blob, length)
             else:
                 data = _adc_decompress(blob, length)
         except Exception as exc:                # pylint: disable=broad-except
@@ -5400,7 +6276,7 @@ class EwfImage:
         self.qcow = {"version": version, "cluster_size": cluster, "disk_size": disk,
                      "features": features, "snapshots": snapshots,
                      "backing_file": None, "backing_format": None, "backing_opened": None,
-                     "external_data_file": None, "compression": compression_name,
+                     "backing_outside": None, "external_data_file": None, "compression": compression_name,
                      "modified": (datetime.datetime.fromtimestamp(
                          mtime, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
                          if mtime else None)}
@@ -5447,17 +6323,22 @@ class EwfImage:
         self.chunk_count = self._indexed_chunks = self._needed_chunks()
 
     def _qcow_open_backing(self, name, here, backing, fmt):
-        """Open a QCOW's backing file by its recorded name, relative to this file or
-        (when absolute and present) where it names, then by file name beside it. QCOW
-        records no identity for its backing file, so only the name ties them."""
+        """Open a QCOW's backing file by its recorded name: relative to this file, then
+        by file name beside it, and only then, when the name is absolute, where it
+        points. QCOW records no identity for its backing file, so only the name ties
+        them, and a file of that name elsewhere on the examiner's machine would be read
+        as the evidence's own; the evidence's folder is looked in first, and a backing
+        file found outside it is said in ``backing_outside``."""
         parts = [part for part in re.split(r"[\\/]", backing) if part not in ("", ".")]
         candidates = []
-        if os.path.isabs(backing):
-            candidates.append(backing)
-        elif not re.match(r"^[A-Za-z]:", backing) and not re.match(r"^[a-z]+:", backing):
+        absolute = os.path.isabs(backing)
+        if (not absolute and not re.match(r"^[A-Za-z]:", backing)
+                and not re.match(r"^[a-z]+:", backing)):
             candidates.append(os.path.join(here, *parts))
         if parts:
             candidates.append(os.path.join(here, parts[-1]))
+        if absolute:
+            candidates.append(backing)
         if len(_opening_parents) >= _VIRTUAL_MAX_PARENTS:
             raise EwfFormatError(f"{name} is more than {_VIRTUAL_MAX_PARENTS} backing files "
                                  f"deep")
@@ -5477,6 +6358,8 @@ class EwfImage:
                 else:
                     self.parent = EwfImage(real)
                 self.qcow["backing_opened"] = os.path.basename(real)
+                if path == backing and absolute:
+                    self.qcow["backing_outside"] = real
                 return
         finally:
             _opening_parents.pop()
@@ -5521,13 +6404,23 @@ class EwfImage:
         fh.seek(offset)
         blob = fh.read(length)
         try:
+            ended = None                                    # zstd: not reported
             if self._qcow_zstd is not None:
-                data = self._qcow_zstd().decompress(blob)
+                data = self._qcow_zstd(blob, cluster + 1)
             else:
-                data = zlib.decompressobj(-15).decompress(blob, cluster)
+                d = zlib.decompressobj(-15)
+                data = d.decompress(blob, cluster + 1)
+                ended = d.eof
+            if len(data) > cluster:
+                raise EwfFormatError(f"it decompresses to more than the {cluster:,} "
+                                     f"bytes of a cluster")
         except Exception as exc:                            # zlib.error, zstd errors
             raise EwfFormatError(f"{os.path.basename(self.paths[0])}: cluster "
                                  f"{cluster_index:,} does not decompress ({exc})") from None
+        covers = max(0, min(cluster, self.media_size - cluster_index * cluster))
+        if ended is False or len(data) < covers:
+            self._note_padded("cluster", cluster_index, cluster_index * cluster, covers,
+                              len(data), ended is False)
         data = data[:cluster] + bytes(max(0, cluster - len(data)))
         if len(self._qcow_clusters) >= 32:
             self._qcow_clusters.popitem(last=False)
@@ -5955,14 +6848,21 @@ class EwfImage:
                                  f"{entry:,} records sector {lba:,}, not the start of grain "
                                  f"{g:,}")
         blob = _read_exactly(fh, size)
+        ended = True
         try:
-            data = zlib.decompress(blob)
-        except zlib.error:
+            data = _decompress_bounded("zlib", blob, extent["grain"])
+        except EwfFormatError:
             try:
-                data = zlib.decompressobj(-15).decompress(blob)
-            except zlib.error as exc:
+                data, ended = _decompress_bounded("zlib", blob, extent["grain"], wbits=-15,
+                                                  require_end=False, report_end=True)
+            except EwfFormatError as exc:
                 raise EwfFormatError(f"{_shown(extent['file'])}: grain {g:,} does not "
                                      f"decompress ({exc})") from None
+        at = extent["start"] + g * extent["grain"]
+        covers = max(0, min(extent["grain"], extent["start"] + extent["length"] - at))
+        if not ended or len(data) < covers:
+            self._note_padded("grain", g, at, covers, len(data), not ended,
+                              _shown(extent["file"]))
         if len(data) < extent["grain"]:
             data += bytes(extent["grain"] - len(data))
         if len(self._vmdk_grain_cache) >= 32:
@@ -6068,7 +6968,11 @@ class EwfImage:
                                         f"it was at least {head_entry[3]:,}; the file is "
                                         f"cut short")
         start = next(i for i, (at, _f) in enumerate(best) if at == head_entry[1])
-        for _at, (_seq, _tail, _len, _flushed, _last, updates) in best[start:]:
+        for _at, (_seq, _tail, _len, _flushed, last, updates) in best[start:]:
+            # Replay extends the file to the entry's LastFileOffset (MS-VHDX 2.3.3), so
+            # a block the log places there is in the file, read as zeros where nothing
+            # was written to it.
+            self._vhdx_extent = max(self._vhdx_extent, last)
             for file_off, length, content in updates:
                 for k in range(0, length, 4096):
                     self._vhdx_overlay[file_off + k] = (
@@ -6198,7 +7102,7 @@ class EwfImage:
                 if at < _MIB:
                     raise EwfFormatError(f"{name} places block {i:,} inside its header "
                                          f"section")
-                if at + want > size:
+                if at + want > max(size, self._vhdx_extent):
                     raise EwfIncompleteSetError(f"{name} ends inside block {i:,}; the "
                                                 f"file is cut short")
         self._vhdx_bat = bat
@@ -6310,10 +7214,8 @@ class EwfImage:
         entry = self._vhdx_bat[i + i // ratio]
         state = entry & 7
         if state == _VHDX_FULLY_PRESENT or state == _VHDX_PARTIALLY_PRESENT:
-            fh = self._handle(0)
-            fh.seek((entry >> 20) * _MIB + within)
-            data = fh.read(want)
-            data += bytes(want - len(data))
+            # through the replayed log, which can update payload as well as metadata
+            data = self._vhdx_read((entry >> 20) * _MIB + within, want)
             if state == _VHDX_FULLY_PRESENT:
                 return data
             return self._vhdx_merge(start, want, data)
@@ -6423,6 +7325,206 @@ class EwfImage:
         self.compression_level = "none"
         self.chunk_size = band
         self._apple_finish(sectors, FORMAT_SPARSEIMAGE)
+
+    def _index_asif(self):
+        """Read an ASIF header and choose its current directory. Tables are read
+        when a chunk needs them: the directory can address petabytes."""
+        path = self.paths[0]
+        name = os.path.basename(path)
+        fh = self._handle(0)
+        size = self._content_size(path)
+        fh.seek(0)
+        raw = fh.read(_ASIF_HEADER.size)
+        if len(raw) != _ASIF_HEADER.size:
+            raise EwfIncompleteSetError(f"{name} ends inside its ASIF header")
+        (_magic, version, header_size, flags, first, second, image_id, sectors, maximum,
+         chunk, block, segments, metadata) = _ASIF_HEADER.unpack(raw)
+        if version != 1:
+            # hdiutil's -shadow files start with the same four bytes (version 4 seen)
+            raise EwfFormatError(f"{name} starts with the signature ASIF and hdiutil "
+                                 f"shadow files share, at header version {version}; "
+                                 f"only ASIF version 1 is read")
+        if header_size < _ASIF_HEADER.size or flags or segments:
+            raise EwfFormatError(
+                f"{name}: unsupported ASIF header (size {header_size}, flags "
+                f"{flags:#x}, segments {segments})")
+        if not block or block % 512 or not chunk or chunk % block:
+            raise EwfFormatError(f"{name}: the ASIF header gives a chunk size of {chunk} "
+                                 f"and a block size of {block}")
+        if chunk > _ASIF_MAX_CHUNK:
+            raise EwfFormatError(f"{name}: the ASIF header gives a chunk size of {chunk:,} "
+                                 f"bytes, past the {_ASIF_MAX_CHUNK:,} this reader holds "
+                                 f"in memory")
+        per_group = 4 * block
+        groups = chunk // (8 * (per_group + 1))
+        if not groups:
+            raise EwfFormatError(f"{name}: an ASIF chunk of {chunk} bytes cannot hold "
+                                 f"a chunk group")
+        if sectors > maximum:
+            raise EwfFormatError(f"{name}: the ASIF header gives {sectors} sectors, past "
+                                 f"its maximum of {maximum}")
+        per_table = groups * per_group * chunk
+        tables = -(-maximum * block // per_table)
+        length = 8 + tables * 8
+        versions = []
+        for offset in (first, second):
+            if offset < header_size or offset + length > size:
+                raise EwfIncompleteSetError(
+                    f"{name}: an ASIF directory at offset {offset} does not fit in "
+                    f"the file")
+            fh.seek(offset)
+            versions.append(struct.unpack(">Q", _read_exactly(fh, 8))[0])
+        if versions[0] == versions[1] and first != second:
+            # the header sets this length, so the two are compared a block at a time
+            for at in range(0, length, 1 << 20):
+                want = min(1 << 20, length - at)
+                fh.seek(first + at)
+                one = _read_exactly(fh, want)
+                fh.seek(second + at)
+                if one != _read_exactly(fh, want):
+                    raise EwfFormatError(f"{name}: its two ASIF directories have the same "
+                                         f"version, {versions[0]}, and different contents")
+        current = first if versions[0] >= versions[1] else second
+        self.asif = {
+            "version": version, "uuid": str(uuid.UUID(bytes=image_id)),
+            "chunk_size": chunk, "block_size": block, "max_sectors": maximum,
+            "directory_offset": current, "directory_version": max(versions),
+            "metadata_chunk": metadata,
+        }
+        self._asif = {"chunk": chunk, "block": block, "per_group": per_group,
+                      "groups": groups, "directory": current, "tables": tables,
+                      "file_size": size, "bitmap_chunk": None, "bitmap": b""}
+        self.compression_level = "none"
+        self.chunk_size = chunk
+        if sectors * block % 512:
+            raise EwfFormatError(f"{name}: the ASIF disk is not whole 512-byte sectors")
+        self._apple_finish(sectors * block // 512, FORMAT_ASIF)
+
+    def _asif_stored(self, fh, chunk_number, offset, want, read=True):
+        """``want`` bytes at ``offset`` into a stored physical chunk. With ``read``
+        False, only that the file holds them is checked."""
+        a = self._asif
+        start = chunk_number * a["chunk"] + offset
+        if start + want > a["file_size"]:
+            raise EwfIncompleteSetError(
+                f"{os.path.basename(self.paths[0])} ends inside ASIF chunk "
+                f"{chunk_number}; the file is cut short")
+        if not read:
+            return b""
+        fh.seek(start)
+        return _read_exactly(fh, want)
+
+    def _chunk_data_asif(self, n, check_only=False):
+        """A chunk's bytes. With ``check_only``, its table entry and bitmap are checked,
+        and that the file holds the blocks it names, and its data is not read, for a
+        stored chunk already read through another entry."""
+        a = self._asif
+        name = os.path.basename(self.paths[0])
+        chunk, block, per_group = a["chunk"], a["block"], a["per_group"]
+        want = min(chunk, self.media_size - n * chunk)
+        fh = self._handle(0)
+        table, within = divmod(n, a["groups"] * per_group)
+        fh.seek(a["directory"] + 8 + table * 8)
+        table_chunk = struct.unpack(">Q", _read_exactly(fh, 8))[0]
+        if not table_chunk:
+            return bytes(want)
+        group, slot = divmod(within, per_group)
+        base = group * 8 * (per_group + 1)
+        entry = struct.unpack(">Q", self._asif_stored(fh, table_chunk, base + slot * 8, 8))[0]
+        state, physical = entry >> 62, entry & _ASIF_CHUNK_MASK
+        if state in (_ASIF_UNINITIALIZED, _ASIF_UNMAPPED):
+            if physical:
+                raise EwfFormatError(f"{name}: ASIF chunk {n} has state {state} and a "
+                                     f"physical chunk, which is not a documented state")
+            return bytes(want)
+        if not physical:
+            raise EwfFormatError(f"{name}: ASIF chunk {n} is stored but names chunk 0, "
+                                 f"which holds the header")
+        if state == _ASIF_FULL:
+            return self._asif_stored(fh, physical, 0, want, read=not check_only)
+        bitmap_entry = struct.unpack(
+            ">Q", self._asif_stored(fh, table_chunk, base + per_group * 8, 8))[0]
+        bitmap_chunk = bitmap_entry & _ASIF_CHUNK_MASK
+        if not bitmap_chunk:
+            raise EwfFormatError(f"{name}: ASIF chunk {n} uses a bitmap its group "
+                                 f"does not have")
+        if a["bitmap_chunk"] != bitmap_chunk:
+            a["bitmap"] = self._asif_stored(fh, bitmap_chunk, 0, chunk)
+            a["bitmap_chunk"] = bitmap_chunk
+        bitmap = a["bitmap"]
+        first = slot * (chunk // block)
+        blocks = want // block
+        out = bytearray(want)
+        run = None
+        for index in range(blocks + 1):
+            written = False
+            if index < blocks:
+                sector = first + index
+                value = (bitmap[sector // 4] >> ((sector % 4) * 2)) & 3
+                if value == 3:
+                    raise EwfFormatError(f"{name}: ASIF chunk {n} has an invalid bitmap "
+                                         f"state at block {index}")
+                written = value == 1
+            if written and run is None:
+                run = index
+            elif not written and run is not None:
+                stored = self._asif_stored(fh, physical, run * block, (index - run) * block,
+                                           read=not check_only)
+                if not check_only:
+                    out[run * block:index * block] = stored
+                run = None
+        return bytes(out)
+
+    def _verify_asif(self, progress):
+        """Read every allocated chunk of an ASIF, and nothing else: the format stores
+        no hash to compare, and its header can declare far more disk than the file
+        holds. Returns the bytes read and the chunks that could not be.
+
+        Each table and each stored chunk is read once, however many entries name it,
+        so the time follows the size of the file and not the size it declares."""
+        a = self._asif
+        fh = self._handle(0)
+        per_table = a["groups"] * a["per_group"]
+        group_bytes = 8 * (a["per_group"] + 1)
+        needed = self._needed_chunks()
+        tables = min(a["tables"], -(-needed // per_table))
+        fh.seek(a["directory"] + 8)
+        directory = struct.unpack(f">{tables}Q", _read_exactly(fh, tables * 8))
+        done = 0
+        unreadable = []
+        seen_tables, seen_stored = set(), set()
+
+        def fail(n, exc):
+            unreadable.append({"chunk": n, "offset": n * a["chunk"], "error": str(exc)})
+
+        for t, table_chunk in enumerate(directory):
+            if not table_chunk or table_chunk in seen_tables:
+                continue
+            seen_tables.add(table_chunk)
+            first = t * per_table
+            try:
+                raw = self._asif_stored(fh, table_chunk, 0, a["groups"] * group_bytes)
+            except EwfError as exc:
+                fail(first, exc)
+                continue
+            for k in range(min(per_table, needed - first)):
+                group, slot = divmod(k, a["per_group"])
+                entry = struct.unpack_from(">Q", raw, group * group_bytes + slot * 8)[0]
+                stored = (entry >> 62, entry & _ASIF_CHUNK_MASK)
+                if stored[0] in (_ASIF_UNINITIALIZED, _ASIF_UNMAPPED) and not stored[1]:
+                    continue                # nothing stored: it reads as zeros
+                n = first + k
+                try:
+                    if stored in seen_stored:
+                        self._chunk_data_asif(n, check_only=True)
+                    else:
+                        done += len(self._chunk(n))
+                        seen_stored.add(stored)
+                except EwfError as exc:
+                    fail(n, exc)
+            if progress:
+                progress(done, a["file_size"])
+        return done, unreadable
 
     def _index_sparsebundle(self):
         """Read a sparse bundle's Info.plist and list its band files."""
@@ -6647,8 +7749,19 @@ class EwfImage:
         fh.seek(offset)
         raw = _read_exactly(fh, size)
         if flags & V2_CHUNK_COMPRESSED:
-            return _inflate(raw)
+            try:
+                data, ended = _inflate(raw, self.chunk_size, report_end=True)
+            except EwfFormatError as exc:
+                raise EwfFormatError(f"chunk {n:,}: {exc}") from None
+            if not ended:
+                self._note_padded("chunk", n, n * self.chunk_size,
+                                  min(self.chunk_size, self.media_size - n * self.chunk_size),
+                                  len(data), True)
+            return data
         if flags & V2_CHUNK_CHECKSUMED:
+            if len(raw) < 4:
+                raise EwfFormatError(f"chunk {n:,} stores {len(raw)} bytes, too few to "
+                                     f"hold its 4-byte checksum")
             data, stored = raw[:-4], struct.unpack("<I", raw[-4:])[0]
             if zlib.adler32(data) & 0xFFFFFFFF != stored and n not in self.checksum_errors:
                 self.checksum_errors.append(n)
@@ -6686,21 +7799,61 @@ class EwfImage:
         self.sector_size = bytes_per_sector
         self.sector_count = sector_count
 
-    def _parse_table(self, fh, segment_index, offset, size, first_chunk, size_on_disk):
+    def _read_table(self, fh, name, offset, size):
+        """One table or table2 section: its count, base offset and raw entries, and
+        which of its checksums failed ("header", "entries" or None).
+
+        The header's Adler-32 covers its first 20 bytes in every writer measured
+        (EnCase 1 to 7, FTK, Linen, EWFX, SMART, as libewf and the fixtures write
+        them). The entries' own Adler-32 follows them in a section that holds
+        nothing else; in one that goes on with chunk data (EnCase 1, libewf's
+        "ewf", SMART) the bytes after the entries are not one, so it is not read."""
         fh.seek(offset)
         header = _read_exactly(fh, TABLE_HEADER_SIZE)
-        count, _pad1, base, _pad2, _checksum = _TABLE_HEADER.unpack(header)
+        count, _pad1, base, _pad2, checksum = _TABLE_HEADER.unpack(header)
         if self.format == FORMAT_S01:
             # The original table header is a count and 16 bytes of padding, with
             # no base offset: the entries count from the start of the file.
             base = 0
-        if count == 0:
+        failed = None if zlib.adler32(header[:20]) == checksum else "header"
+        if failed and count * 4 > size - TABLE_HEADER_SIZE:
+            # a damaged count that runs past its own section: nothing to read
+            return {"name": name, "offset": offset, "count": count, "base": base,
+                    "raw": None, "failed": failed}
+        raw = _read_exactly(fh, count * 4) if count else b""
+        if failed is None and count and size == TABLE_HEADER_SIZE + count * 4 + 4:
+            if struct.unpack("<I", _read_exactly(fh, 4))[0] != zlib.adler32(raw):
+                failed = "entries"
+        return {"name": name, "offset": offset, "count": count, "base": base, "raw": raw,
+                "failed": failed}
+
+    def _add_table(self, segment_index, table, first_chunk, size_on_disk, copy=None):
+        """Index one segment's chunk table, from its table2 ``copy`` when the table
+        fails a checksum and the copy passes. A failure is recorded in
+        ``table_errors`` either way. Returns the chunks it covers."""
+        used = table
+        if table["failed"]:
+            good = copy is not None and copy["failed"] is None
+            if good:
+                used = copy
+            self.table_errors.append({
+                "file": os.path.basename(self.paths[segment_index]),
+                "section": table["name"], "offset": table["offset"],
+                "failed": table["failed"],
+                "used": "table2" if good else "table as stored"})
+            if used["raw"] is None:
+                raise EwfFormatError(
+                    f"{os.path.basename(self.paths[segment_index])}: its chunk table "
+                    f"fails its checksum, counts {used['count']:,} entries, more than "
+                    f"its section holds, and has no table2 copy that passes")
+            if not good and used["count"]:
+                self._unproven_tables.append((first_chunk, used["count"]))
+        if used["count"] == 0:
             return 0
-        raw = _read_exactly(fh, count * 4)
-        table = _Table(segment_index, base, raw, first_chunk, size_on_disk)
         self._table_starts.append(first_chunk)
-        self._tables.append(table)
-        return count
+        self._tables.append(_Table(segment_index, used["base"], used["raw"], first_chunk,
+                                   size_on_disk))
+        return used["count"]
 
     def _parse_hashes(self, name, data):
         if name == "hash" and len(data) >= 16:
@@ -6754,11 +7907,16 @@ class EwfImage:
             if tail:
                 want = tail
 
-        if self.format == FORMAT_EX01:
+        if self.format in _EWF2_FORMATS:
             data = self._chunk_data_v2(n)
+            if len(data) < want:
+                self._note_padded("chunk", n, n * self.chunk_size, want, len(data), False)
             return self._keep(n, data, want)
         if self.format in (FORMAT_AFF, FORMAT_AFD):
             data = self._chunk_data_aff(n)
+            if len(data) < want:
+                # a stored page cut short, or one that inflates or counts short
+                self._note_padded("page", n, n * self.chunk_size, want, len(data), False)
             return self._keep(n, data, want)
         if self.format == FORMAT_AFM:
             return self._keep(n, self._chunk_data_afm(n), want)
@@ -6766,6 +7924,8 @@ class EwfImage:
             return self._keep(n, self._chunk_data_udif(n), want)
         if self.format == FORMAT_SPARSEIMAGE:
             return self._keep(n, self._chunk_data_sparse(n), want)
+        if self.format == FORMAT_ASIF:
+            return self._keep(n, self._chunk_data_asif(n), want)
         if self.format == FORMAT_SPARSEBUNDLE:
             return self._keep(n, self._chunk_data_bundle(n), want)
         if self.format == FORMAT_UDRW:
@@ -6792,15 +7952,137 @@ class EwfImage:
             # zlib stops at the end of its own stream, so the slice only has to
             # be long enough, which sidesteps the format not recording sizes.
             raw = fh.read(max(0, end - start))
-            data = _inflate(raw)
+            try:
+                data, ended = _inflate(raw, self.chunk_size, report_end=True)
+            except EwfFormatError as exc:
+                raise EwfFormatError(f"chunk {n:,}: {exc}") from None
+            if not ended or len(data) < want:
+                self._note_padded("chunk", n, n * self.chunk_size, want, len(data),
+                                  not ended)
+        elif self.format == FORMAT_L01 and want < self.chunk_size:
+            # An L01 writer fills the last chunk up to a whole sector and takes the
+            # Adler-32 over the filled bytes. A tail stored with its Adler-32 straight
+            # after it is also accepted. The first ``want`` bytes are the data in both.
+            filled = -(-want // self.sector_size) * self.sector_size
+            raw = fh.read(filled + 4)
+            data = raw[:want]
+            if len(data) < want:
+                self._note_padded("chunk", n, n * self.chunk_size, want, len(data), False)
+            if len(raw) >= want + 4 and not any(
+                    len(raw) >= size + 4 and zlib.adler32(raw[:size]) & 0xFFFFFFFF
+                    == struct.unpack_from("<I", raw, size)[0] for size in (filled, want)):
+                if n not in self.checksum_errors:
+                    self.checksum_errors.append(n)
         else:
             data = fh.read(want)
+            if len(data) < want:
+                self._note_padded("chunk", n, n * self.chunk_size, want, len(data), False)
             stored = fh.read(4)
             if len(stored) == 4:
                 if zlib.adler32(data) & 0xFFFFFFFF != struct.unpack("<I", stored)[0]:
                     if n not in self.checksum_errors:
                         self.checksum_errors.append(n)
         return self._keep(n, data, want)
+
+    def _note_padded(self, unit, index, offset, covers, decoded, cut, file=None):
+        """Record a chunk, grain or cluster whose data ran out before the bytes it
+        covers did, or whose compressed stream stopped before its end marker. It is
+        still read as before, with zeros where its data ran out; this only makes
+        that visible. Recorded once per unit, however often it is read.
+
+        The zeros' place on the disk is kept apart, by offset rather than by
+        ``(unit, index)``, for padded_zeros_read."""
+        span = (offset + decoded, offset + covers)
+        if span[1] > span[0]:
+            at = bisect.bisect_left(self._padded_zeros, span)
+            if at == len(self._padded_zeros) or self._padded_zeros[at] != span:
+                self._padded_zeros.insert(at, span)
+        key = (unit, index)
+        if key not in self._padded:
+            entry = {"unit": unit, "index": index, "offset": offset, "length": covers,
+                     "decoded": decoded, "zeros": max(0, covers - decoded), "cut": cut}
+            if file is not None:
+                entry["file"] = file
+            self._padded[key] = entry
+
+    @property
+    def padded_chunks(self):
+        """The chunks (E01, SMART, Ex01), grains (VMDK), clusters (QCOW) and pages
+        (AFF, AFD) read so far whose stored data ran out before the bytes they cover,
+        so that zeros were read in its place, or whose compressed stream stopped
+        before its end marker. A list of dicts in disk order: ``unit`` ("chunk",
+        "grain", "cluster" or "page"),
+        ``index``, ``offset`` (the byte on the disk where the unit starts),
+        ``length`` (the bytes of the disk it covers), ``decoded`` (the bytes its data
+        gave), ``zeros`` (the zeros put after them), ``cut`` (True when the stream
+        stopped before its end marker), and ``file`` for a VMDK extent. The last
+        chunk of an image whose size is not a whole number of chunks covers only the
+        bytes up to the end of the disk, so it is not counted for being short.
+        Only the units read are known: ``verify()`` reads them all."""
+        return sorted((dict(v) for v in self._padded.values()),
+                      key=lambda e: (e["offset"], e["unit"], e["index"]))
+
+    def _damage_in(self, spans):
+        """The damaged units read so far that overlap ``spans``, (offset, length) in
+        the media, as text in disk order. A chunk's checksum covers the whole chunk,
+        so an entry sharing a damaged chunk with another counts as damaged."""
+        spans = sorted((o, o + n) for o, n in spans if n > 0)
+        reach, merged = 0, []
+        for low, high in spans:     # the furthest end so far, for overlapping spans
+            reach = max(reach, high)
+            merged.append((low, reach))
+        lows = [low for low, _high in merged]
+
+        def hit(offset, length):
+            at = bisect.bisect_left(lows, offset + length) - 1
+            return at >= 0 and merged[at][1] > offset
+
+        found = [(n * self.chunk_size, f"chunk {n:,} at byte {n * self.chunk_size:,} "
+                                       f"fails its checksum")
+                 for n in self.checksum_errors if hit(n * self.chunk_size, self.chunk_size)]
+        found += [(p["offset"], f"{p['unit']} {p['index']:,} at byte {p['offset']:,} "
+                                f"gave {p['decoded']:,} of {p['length']:,} bytes"
+                   + (", its stream cut" if p["cut"] else ""))
+                  for p in self._padded.values() if hit(p["offset"], p["length"])]
+        found += [(first * self.chunk_size,
+                   f"the chunk table of chunks {first:,} to {first + count - 1:,} fails its "
+                   f"checksum and has no copy that passes")
+                  for first, count in self._unproven_tables
+                  if hit(first * self.chunk_size, count * self.chunk_size)]
+        if merged:      # which segment is the foreign one is not known, so any read counts
+            found += [(0, f"{e['file']} records a different acquisition than "
+                          f"{e['expected_file']}") for e in self.segment_set_errors]
+        return [text for _offset, text in sorted(found)]
+
+    def _entry_damage(self, entry):
+        """The damaged chunks behind an L01 or Lx01 entry, of those read so far."""
+        if self.format not in _EWF_LOGICAL_FORMATS:
+            return []
+        spans = [(o, n) for o, n, _fill in self._entry_runs(entry) if o is not None]
+        if entry.flags & L01_FLAG_SPARSE and entry.duplicate_offset is None:
+            spans.append((entry.extents[0][0], 1))  # the one byte it repeats
+        return self._damage_in(spans)
+
+    @property
+    def padded_zeros_read(self):
+        """The bytes read() has handed out that are zeros put where a unit's data
+        ran out, counted on every read, a unit read again from a cache included,
+        where ``padded_chunks`` lists each unit once. A caller that reads a file out
+        of the disk can take the count before and after and know, per file, whether
+        what it read holds such zeros. A differencing disk's count includes what it
+        read from its parent."""
+        return self._padded_zeros_read + getattr(self.parent, "padded_zeros_read", 0)
+
+    def _count_padded_zeros(self, start, end):
+        """Add the bytes of [start, end) that are zeros put where a unit's data ran
+        out to padded_zeros_read."""
+        zeros = self._padded_zeros
+        at = max(bisect.bisect_right(zeros, (start, float("inf"))) - 1, 0)
+        while at < len(zeros) and zeros[at][0] < end:
+            low, high = max(start, zeros[at][0]), min(end, zeros[at][1])
+            if high > low:
+                self._padded_zeros_read += high - low
+            at += 1
 
     def _keep(self, n, data, want):
         """Fit a decoded chunk to the size it covers and cache it."""
@@ -6860,6 +8142,9 @@ class EwfImage:
                          else chunk)
             pos += take
             n -= take
+        if self._padded_zeros:
+            # after the reads, so a unit first decoded by this read is counted too
+            self._count_padded_zeros(self._pos, pos)
         self._pos = pos
         return b"".join(parts)
 
@@ -6901,12 +8186,25 @@ class EwfImage:
 
     # -- verification ------------------------------------------------------
 
-    def verify(self, progress=None, block=1 << 22):
+    def verify(self, progress=None, block=1 << 22, keep_going=False):
         """Recompute the media hashes and compare them with the stored ones.
 
         Returns a dict with the computed digests, the stored digests, and a
         ``match`` value that is True, False, or None when the acquisition
         recorded no hash to compare against.
+
+        Every entry is tried and every failure is listed in ``unreadable_chunks`` and
+        ``entry_unreadable``. An unreadable entry that stores a hash also counts as a
+        mismatch of it. Damage no older key can show (a chunk that cannot be read, an
+        entry with no stored hash that cannot be read, AD1 bytes the item tree does not
+        reach, an L01 segment naming another acquisition, a chunk table that fails its
+        checksum with no copy that passes) raises EwfFormatError once the whole image
+        has been tried, with this dict as the error's ``result``, so that a caller
+        reading only the older keys cannot take it for a pass. The last three do not
+        raise when a stored hash of the whole matches, which proves what was read.
+        With ``keep_going`` the dict is returned instead. This holds for L01, Lx01, AD1
+        and ASIF. Another format raises at the first chunk it cannot read, with no
+        ``result``, with or without ``keep_going``.
         """
         names = ["MD5", "SHA1"] + [n for n in ("SHA256", "SHA512", "BLAKE2B")
                                    if n in self.stored_hashes]
@@ -6917,6 +8215,11 @@ class EwfImage:
         # space would take long and compare with nothing.
         if self.format == FORMAT_AFF4 and not self.stored_hashes:
             hashers = {}
+        # An ASIF stores no hash, and its header can declare a disk far larger than
+        # the file: only what it holds is read, so an unreadable chunk still shows.
+        asif = self.format == FORMAT_ASIF and not self.stored_hashes
+        if asif:
+            hashers = {}
         # An AD1's hash is FTK Imager's, taken over its structure and its entries'
         # content rather than over its data as stored; its entries are checked in the
         # same pass.
@@ -6924,8 +8227,28 @@ class EwfImage:
         if ad1:
             hashers = {}
         self.seek(0)
-        while hashers:
-            data = self.read(block)
+        # An L01 or Lx01 goes on past a chunk it cannot read, so that every entry still
+        # gets its own result. No hash of the whole can be given after one.
+        logical = self.format in _EWF_LOGICAL_FORMATS
+        unreadable_chunks = []
+        narrow = False
+        while hashers or logical:
+            pos = self._pos
+            room = self.chunk_size - pos % self.chunk_size if logical else block
+            try:
+                data = self.read(room if narrow else block)
+            except EwfError as exc:
+                if not logical:
+                    raise
+                if not narrow:
+                    narrow = True       # find the chunk, keeping those before it
+                    continue
+                unreadable_chunks.append({"chunk": pos // self.chunk_size, "offset": pos,
+                                          "error": str(exc)})
+                hashers = {}
+                narrow = False
+                self.seek(pos + room)
+                continue
             if not data:
                 break
             for h in hashers.values():
@@ -6933,6 +8256,8 @@ class EwfImage:
             done += len(data)
             if progress:
                 progress(done, self.media_size)
+        if asif:
+            done, unreadable_chunks = self._verify_asif(progress)
         computed = {n: h.hexdigest() for n, h in hashers.items()}
         if ad1:
             computed, done = ad1[0], ad1[1]
@@ -6940,44 +8265,107 @@ class EwfImage:
         for name, value in self.stored_hashes.items():
             if name in computed:
                 match = (computed[name] == value) if match in (None, True) else False
+        if unreadable_chunks and self.stored_hashes:
+            match = False
         checked, mismatched = 0, []
         sha1_checked, sha1_mismatched = 0, []
+        not_collected = []
+        unreadable, no_hash, unreached = [], 0, []
         if ad1:
             checked, mismatched = ad1[2]["md5"], ad1[3]["md5"]
             sha1_checked, sha1_mismatched = ad1[2]["sha1"], ad1[3]["sha1"]
+            unreadable, no_hash, unreached = ad1[4], ad1[5], ad1[6]
         for entry in [] if ad1 else self.logical_entries:
-            if entry.md5 is None:
+            if not entry.content_collected:
+                not_collected.append(entry.path)
                 continue
-            digest = hashlib.md5()
-            with self.open_entry(entry) as fh:
-                while True:
-                    piece = fh.read(block)
-                    if not piece:
-                        break
-                    digest.update(piece)
-            checked += 1
-            if digest.hexdigest() != entry.md5:
-                mismatched.append(entry.path)
+            own = {}
+            if entry.md5 is not None:
+                own["md5"] = hashlib.md5()
+            if entry.sha1 is not None:
+                own["sha1"] = hashlib.sha1()
+            if not own and (entry.size or any(n for _o, n in entry.extents)):
+                no_hash += 1
+            failed = False
+            try:
+                with self.open_entry(entry) as fh:
+                    while True:
+                        piece = fh.read(block)
+                        if not piece:
+                            break
+                        for h in own.values():
+                            h.update(piece)
+            except EwfError as exc:
+                failed = True
+                unreadable.append({"path": entry.path, "error": str(exc)})
+            # An entry that could not be read counts as failing every hash it stores,
+            # so a caller that reads only the mismatch lists still sees it.
+            if "md5" in own:
+                checked += 1
+                if failed or own["md5"].hexdigest() != entry.md5:
+                    mismatched.append(entry.path)
+            if "sha1" in own:
+                sha1_checked += 1
+                if failed or own["sha1"].hexdigest() != entry.sha1:
+                    sha1_mismatched.append(entry.path)
         container = (self._verify_udif(block, None) if self.format == FORMAT_UDIF else
                      self._verify_aff4(progress) if self.format == FORMAT_AFF4 else [])
-        return {
+        result = {
             "computed": computed,
             "stored": dict(self.stored_hashes),
             "match": match,
             "bytes": done,
             "checksum_errors": list(self.checksum_errors),
+            "table_errors": [dict(e) for e in self.table_errors],
+            "padded_chunks": self.padded_chunks,
             "missing_page_count": self.missing_page_count,
             "missing_page_ranges": list(self.missing_page_ranges),
             "entry_md5_checked": checked,
             "entry_md5_mismatched": mismatched,
             "entry_sha1_checked": sha1_checked,
             "entry_sha1_mismatched": sha1_mismatched,
+            "entry_content_not_collected": not_collected,
+            "entry_unreadable": unreadable,
+            "entry_no_stored_hash": no_hash,
+            "unreadable_chunks": unreadable_chunks,
             "container_checks": container,
+            "logical_unreached_bytes": sum(length for _offset, length in unreached),
+            "logical_unreached_spans": [{"offset": offset, "length": length}
+                                        for offset, length in unreached[:5]],
+            "segment_set_errors": [dict(e) for e in self.segment_set_errors],
         }
+        shown = {*mismatched, *sha1_mismatched}
+        hidden = [e for e in unreadable if e["path"] not in shown]
+        # A stored hash of the whole that matches proves what was read, so these two
+        # are damage only without one.
+        structure = [] if match is True else [
+            *([f"{result['logical_unreached_bytes']:,} bytes of the AD1's logical space "
+               f"were not reached from its item tree"] if unreached else []),
+            *[f"{e['file']} records a different acquisition than {e['expected_file']}"
+              for e in self.segment_set_errors],
+            # the same test the verify command applies, a table of no entries included
+            *[f"the chunk table at byte {e['offset']:,} of {e['file']} fails its checksum "
+              f"and has no copy that passes"
+              for e in self.table_errors if e["used"] != "table2"]]
+        if (unreadable_chunks or hidden or structure) and not keep_going:
+            if unreadable_chunks or hidden:
+                first = (unreadable_chunks or hidden)[0]["error"]
+                text = (f"{len(unreadable_chunks):,} chunks and {len(unreadable):,} "
+                        f"entries could not be read; the first: {first}")
+            else:
+                text = structure[0]
+            error = EwfFormatError(text)
+            error.result = result
+            raise error
+        return result
 
     def info(self):
         """Everything worth printing about the acquisition, as a dict."""
         return {
+            # only what has been read so far; verify() reads every chunk
+            "padded_chunks": self.padded_chunks,
+            "table_errors": [dict(e) for e in self.table_errors],
+            "segment_set_errors": [dict(e) for e in self.segment_set_errors],
             "segments": [os.path.basename(p) for p in self.paths],
             "segment_count": len(self.paths),
             "format": self.format,
@@ -7011,6 +8399,7 @@ class EwfImage:
             "vhdx": None if self.vhdx is None else dict(self.vhdx),
             "vmdk": None if self.vmdk is None else dict(self.vmdk),
             "qcow": None if self.qcow is None else dict(self.qcow),
+            "asif": None if self.asif is None else dict(self.asif),
             "ad1": None if self.ad1 is None else {
                 key: value for key, value in self.ad1.items()
                 if key not in ("first_item", "footer")},
@@ -7018,7 +8407,7 @@ class EwfImage:
 
 
 def open_ewf(path, segments=None, password=None, private_key=None) -> EwfImage:
-    """Open an acquisition ewfprobe reads: an EWF, EWF2 or L01 set from any path in
+    """Open an acquisition ewfprobe reads: an EWF, EWF2, L01 or Lx01 set from any path in
     it, an AFF file, an AFM from its .afm with its raw files beside it, an AFD
     directory from the directory or any file in it, an AFF4
     container (a striped one from any of its files), an Apple
@@ -7119,7 +8508,7 @@ def _cmd_info(args):
             if a["log"]:
                 print(f"log             {_shown(a['log'])}, FTK Imager's, which holds the "
                       f"stored hashes below")
-        elif d["format"] == FORMAT_L01:
+        elif d["format"] in _EWF_LOGICAL_FORMATS:
             print(f"media data      {d['media_size']:,} bytes ({_size(d['media_size'])}), "
                   f"the content of its entries")
             print(f"entries         {d['entry_count']:,}, {d['entry_md5_count']:,} with a "
@@ -7127,7 +8516,7 @@ def _cmd_info(args):
             print(f"chunk size      {d['chunk_size']:,} bytes")
         else:
             print(f"media size      {d['media_size']:,} bytes ({_size(d['media_size'])})")
-        if d["format"] == FORMAT_L01:
+        if d["format"] in _EWF_LOGICAL_FORMATS:
             # An L01's volume section declares no chunks; its tables list them.
             print(f"chunks          {d['indexed_chunks']:,}")
         elif d["format"] == FORMAT_AD1:
@@ -7154,6 +8543,11 @@ def _cmd_info(args):
             elif d["format"] == FORMAT_SPARSEIMAGE:
                 print(f"band size       {d['chunk_size']:,} bytes")
                 print(f"bands stored    {d['stored_bands']:,} of {d['chunk_count']:,}")
+            elif d["format"] == FORMAT_ASIF:
+                a = d["asif"]
+                print(f"chunk size      {a['chunk_size']:,} bytes")
+                print(f"block size      {a['block_size']:,} bytes")
+                print(f"image uuid      {a['uuid']}")
             elif d["format"] == FORMAT_SPARSEBUNDLE:
                 b = d["sparsebundle"]
                 print(f"band size       {b['band_size']:,} bytes")
@@ -7203,6 +8597,9 @@ def _cmd_info(args):
                           f"{' (' + _shown(q['backing_format']) + ')' if q['backing_format'] else ''}"
                           f", opened as {_shown(q['backing_opened'])}; qcow records no "
                           f"identity for it, so only its name ties them")
+                if q.get("backing_outside"):
+                    print(f"                not beside the image: read from "
+                          f"{_shown(q['backing_outside'])}, where its absolute name points")
                 if q["external_data_file"]:
                     print(f"external data   {_shown(q['external_data_file'])}")
                 for snap in q["snapshots"]:
@@ -7332,7 +8729,7 @@ def _progress(done, total):
 
 def _cmd_verify(args):
     with _open_cli(args) as img:
-        result = img.verify(progress=None if args.quiet else _progress)
+        result = img.verify(progress=None if args.quiet else _progress, keep_going=True)
         if not args.quiet:
             sys.stderr.write("\r" + " " * 48 + "\r")
         if img.format == FORMAT_AD1:
@@ -7350,17 +8747,67 @@ def _cmd_verify(args):
                 print(f"{name:<6}{value}   DOES NOT MATCH stored {stored}")
         if result["checksum_errors"]:
             print(f"chunk checksum mismatches: {len(result['checksum_errors'])}")
+        tables = result["table_errors"]
+        if tables:
+            print(f"chunk tables that fail their checksum: {len(tables):,}")
+            for t in tables[:5]:
+                how = ("read from its table2 copy" if t["used"] == "table2" else
+                       "read as stored: no table2 copy passes")
+                print(f"  {t['file']} at byte {t['offset']:,} ({t['failed']}): {how}")
+            if len(tables) > 5:
+                print(f"  and {len(tables) - 5:,} more")
+        padded = result["padded_chunks"]
+        if padded:
+            zeros = sum(p["zeros"] for p in padded)
+            cut = sum(1 for p in padded if p["cut"])
+            print(f"{padded[0]['unit']}s whose data ran out, read with zeros in its place: "
+                  f"{len(padded):,} ({zeros:,} zero bytes; {cut:,} with a stream cut "
+                  f"before its end)")
+            for p in padded[:5]:
+                where = f" of {p['file']}" if "file" in p else ""
+                print(f"  {p['unit']} {p['index']:,}{where} at byte {p['offset']:,}: "
+                      f"{p['decoded']:,} of {p['length']:,} bytes"
+                      + (", stream cut" if p["cut"] else ""))
+            if len(padded) > 5:
+                print(f"  and {len(padded) - 5:,} more")
         if result["missing_page_count"]:
             print(f"pages not in the file, read as the bad-sector marker: "
                   f"{result['missing_page_count']:,}")
+        for c in result["unreadable_chunks"]:
+            print(f"chunk {c['chunk']:,} at byte {c['offset']:,} COULD NOT BE READ: "
+                  f"{_shown(c['error'])}")
+        if img.format == FORMAT_ASIF and not result["stored"]:
+            print(f"an ASIF stores no hash; {result['bytes']:,} bytes of allocated chunks "
+                  f"were read, {len(result['unreadable_chunks']):,} chunks could not be")
+        unreached = result["logical_unreached_bytes"]
+        if unreached:
+            print(f"bytes of the AD1's logical space not reached from its item tree, so "
+                  f"entries may be missing: {unreached:,}")
+            for s in result["logical_unreached_spans"]:
+                print(f"  {s['length']:,} bytes at logical offset {s['offset']:,}")
+        for e in result["segment_set_errors"]:
+            print(f"{_shown(e['file'])} records a different acquisition than "
+                  f"{_shown(e['expected_file'])}")
+        # padded_zeros_read also counts zeros read from a differencing disk's parent
+        damaged = bool(result["checksum_errors"] or padded or result["unreadable_chunks"]
+                       or result["entry_unreadable"] or img.padded_zeros_read)
+        # A stored hash of the whole that matches proves what these could have changed.
+        if result["match"] is not True and (
+                unreached or result["segment_set_errors"]
+                or any(t["used"] != "table2" for t in tables)):
+            damaged = True
         failed = [c for c in result["container_checks"] if not c["match"]]
         for c in result["container_checks"]:
             verdict = "matches" if c["match"] else f"DOES NOT MATCH stored {c['stored']}"
             algo = c["algorithm"] if len(c["algorithm"]) < 6 else c["algorithm"] + " "
             print(f"{algo:<6}{c['computed']}   {verdict}  ({_shown(c['what'])})")
+        for e in result["entry_unreadable"]:
+            print(f"unreadable    {_shown(e['path'])}: {_shown(e['error'])}")
+        if result["entry_unreadable"]:
+            print(f"entries that could not be read: {len(result['entry_unreadable']):,}")
         if failed:
             return 1
-        any_bad = False
+        any_bad = damaged
         for label, key in (("entry MD5s", "md5"), ("entry SHA-1s", "sha1")):
             if not result[f"entry_{key}_checked"]:
                 continue
@@ -7371,6 +8818,12 @@ def _cmd_verify(args):
             for path in bad:
                 print(f"  mismatch      {_shown(path)}")
             any_bad = any_bad or bool(bad)
+        if result["entry_content_not_collected"]:
+            print(f"folders whose content was not collected, so their stored MD5 could "
+                  f"not be checked: {len(result['entry_content_not_collected']):,}")
+        if result["entry_no_stored_hash"]:
+            print(f"entries holding data with no stored hash, so nothing to compare them "
+                  f"with: {result['entry_no_stored_hash']:,}")
         if any_bad:
             return 1
         if result["match"] is None:
@@ -7390,7 +8843,7 @@ def _shown(text):
 
 def _cmd_files(args):
     with _open_cli(args) as img:
-        if img.format not in (FORMAT_L01, FORMAT_AD1):
+        if img.format not in (*_EWF_LOGICAL_FORMATS, FORMAT_AD1):
             raise EwfFormatError(f"{os.path.basename(args.image)} is a disk image, not "
                                  f"logical evidence; it holds no entry list")
         # The listing is data, so it is UTF-8 wherever it goes; on Windows a pipe or
@@ -7414,6 +8867,18 @@ def _cmd_files(args):
     return 0
 
 
+def _warn_damage(what, damage):
+    """Say on stderr that output was written from damaged data. Returns the exit code."""
+    print(f"ewfprobe: WARNING: {what} was written, but {len(damage):,} stored units it "
+          f"was read from are damaged, so it may not hold the original bytes:",
+          file=sys.stderr)
+    for text in damage[:5]:
+        print(f"  {text}", file=sys.stderr)
+    if len(damage) > 5:
+        print(f"  and {len(damage) - 5:,} more", file=sys.stderr)
+    return 1
+
+
 def _cmd_export(args):
     if args.entry is not None:
         return _export_entry(args)
@@ -7422,10 +8887,23 @@ def _cmd_export(args):
         img.seek(args.offset)
         remaining = total - args.offset if args.length is None else args.length
         out = sys.stdout.buffer if args.output == "-" else open(args.output, "wb")
+        narrow = False
+        zeros_before = img.padded_zeros_read
         try:
             done = 0
             while remaining > 0:
-                data = img.read(min(1 << 22, remaining))
+                step = min(1 << 22, remaining)
+                if narrow:              # up to the chunk that failed, one at a time
+                    step = min(step, img.chunk_size - img.tell() % img.chunk_size)
+                try:
+                    data = img.read(step)
+                except EwfError:
+                    if narrow or not img.chunk_size:
+                        print(f"ewfprobe: WARNING: the output stops after {done:,} bytes, "
+                              f"at a chunk that could not be read", file=sys.stderr)
+                        raise
+                    narrow = True
+                    continue
                 if not data:
                     break
                 out.write(data)
@@ -7438,22 +8916,42 @@ def _cmd_export(args):
                 out.close()
         if not args.quiet and args.output != "-":
             sys.stderr.write("\r" + " " * 48 + "\r")
+        damage = img._damage_in([(args.offset, done)])
+        if not damage and img.padded_zeros_read != zeros_before:
+            damage = ["zeros were read in place of data missing from a parent disk"]
+        if damage:
+            return _warn_damage("the export", damage)
     return 0
 
 
 def _export_entry(args):
+    if args.offset or args.length is not None:
+        raise EwfError("--offset and --length apply to an export of the whole image; "
+                       "--entry writes the whole entry, so use one or the other")
     with _open_cli(args) as img:
-        with img.open_entry(img.find_entry(args.entry)) as fh:
+        entry = img.find_entry(args.entry)
+        with img.open_entry(entry) as fh:
             out = sys.stdout.buffer if args.output == "-" else open(args.output, "wb")
+            done = 0
             try:
                 while True:
-                    data = fh.read(1 << 22)
+                    # read1 hands over what precedes a chunk that cannot be read
+                    data = fh.read1(1 << 22)
                     if not data:
                         break
                     out.write(data)
+                    done += len(data)
+            except EwfError:
+                print(f"ewfprobe: WARNING: the output stops after {done:,} of "
+                      f"{entry.size:,} bytes, at a chunk that could not be read",
+                      file=sys.stderr)
+                raise
             finally:
                 if out is not sys.stdout.buffer:
                     out.close()
+        damage = img._entry_damage(entry)
+        if damage:
+            return _warn_damage(f"entry {_shown(entry.path)}", damage)
     return 0
 
 
@@ -7462,9 +8960,9 @@ def main(argv=None):
         prog="ewfprobe",
         description="Read an EnCase/EWF (.E01, .Ex01), SMART (.s01), AFF (.aff, "
                     ".afd) or AFF4 (.aff4) forensic image, an Apple disk image (.dmg, .sparseimage, "
-                    ".sparsebundle), a virtual machine disk (.vhd, .vhdx, .vmdk, .qcow2), "
+                    ".asif, .sparsebundle), a virtual machine disk (.vhd, .vhdx, .vmdk, .qcow2), "
                     "an E01, SMART or raw set FTK Imager encrypted "
-                    "with AD encryption, or logical evidence: EnCase's (.L01) or "
+                    "with AD encryption, or logical evidence: EnCase's (.L01, .Lx01) or "
                     "FTK Imager's (.ad1). Read only.")
     ap.add_argument("--version", action="version", version=f"ewfprobe {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -7480,19 +8978,21 @@ def main(argv=None):
     s.add_argument("-q", "--quiet", action="store_true", help="no progress output")
     s.set_defaults(func=_cmd_verify)
 
-    s = sub.add_parser("files", help="list the entries of an L01 or AD1, tab separated")
+    s = sub.add_parser("files", help="list the entries of an L01, Lx01 or AD1, tab separated")
     s.add_argument("image")
     s.set_defaults(func=_cmd_files)
 
     s = sub.add_parser("export", help="write the acquired disk out as a raw image, or "
-                                      "one L01 or AD1 entry's content with --entry")
+                                      "one L01, Lx01 or AD1 entry's content with --entry")
     s.add_argument("image")
     s.add_argument("--entry", default=None,
-                   help="the path of an L01 or AD1 entry, as the files command "
+                   help="the path of an L01, Lx01 or AD1 entry, as the files command "
                         "lists it")
     s.add_argument("-o", "--output", default="-", help="output file, or - for stdout")
-    s.add_argument("--offset", type=int, default=0, help="start at this byte offset")
-    s.add_argument("--length", type=int, default=None, help="write this many bytes")
+    s.add_argument("--offset", type=int, default=0,
+                   help="start at this byte offset (not with --entry)")
+    s.add_argument("--length", type=int, default=None,
+                   help="write this many bytes (not with --entry)")
     s.add_argument("-q", "--quiet", action="store_true", help="no progress output")
     s.set_defaults(func=_cmd_export)
 

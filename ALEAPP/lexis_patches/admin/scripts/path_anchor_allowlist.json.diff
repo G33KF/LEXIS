@@ -1,0 +1,21 @@
+diff --git a/base/admin/scripts/path_anchor_allowlist.json b/local/admin/scripts/path_anchor_allowlist.json
+index c942cb2..acb949e 100644
+--- a/base/admin/scripts/path_anchor_allowlist.json
++++ b/local/admin/scripts/path_anchor_allowlist.json
+@@ -225,6 +225,7 @@
+   "*/cached_content_index.exi*": "cross-app by design: rows attribute the owning app; matched 5 package(s), measured 2026-09-26 on pixel7a_a14, samsunga53_a14, pixel3_a12",
+   "*.uid": "cross-app by design: rows attribute the owning app; matched 16 package(s), measured 2026-09-26 on pixel7a_a14, samsunga53_a14, pixel3_a12",
+   "*/exoplayer_internal.db*": "cross-app by design: rows attribute the owning app; matched 9 package(s), measured 2026-09-26 on pixel7a_a14, samsunga53_a14, pixel3_a12",
++  "*/app_opera/Preferences": "cross-app by design: rows attribute the owning app or browser",
+   "*/system_ce/*/shortcut_service/shortcuts.xml*": "Android system-owned shortcut storage outside app containers; legacy XML contains multiple packages, attributed by package name and Android user in output.",
+   "*/system_ce/*/shortcut_service/packages/*.xml*": "Android system-owned per-package shortcut storage outside app containers; package name, Android user and source file are attributed in output.",
+   "*/system_ce/*/shortcut_service/bitmaps/*": "Android system-owned shortcut icon storage outside app containers; images are matched to stored bitmap paths within the same extraction, Android user and package.",
+@@ -328,6 +329,8 @@
+   "*/content_provider_*/call_log/call_log_calls.txt": "not an app container: output folder of the ALEX extraction tool, content_provider_<serial>/<provider>/, whose structure content_query_reader.layout_of checks before a file is read; no corpus holds this output, tested on synthetic cases only (2026-11-25)",
+   "*/content_provider_*/media/media_external_file.txt": "not an app container: output folder of the ALEX extraction tool, content_provider_<serial>/<provider>/, whose structure content_query_reader.layout_of checks before a file is read; no corpus holds this output, tested on synthetic cases only (2026-11-25)",
+   "*/content_provider_*/mms/mms_addr.txt": "not an app container: output folder of the ALEX extraction tool, content_provider_<serial>/<provider>/, whose structure content_query_reader.layout_of checks before a file is read; no corpus holds this output, tested on synthetic cases only (2026-11-25)",
++  "*/apps/*/_manifest": "Android backup layout, not an app data container: a backup opened with input type ab keeps each app under apps/<package>/, and every row names that package",
++  "*/shared_prefs/*.xml": "cross-app by design: EncryptedSharedPreferences files can sit in any app's shared_prefs; rows attribute the owning package, the folder above shared_prefs",
+   "*/extra/content_provider/*.txt": "not an app container: content provider folder of an ALEX PRFS zip, extra/content_provider/<provider>/ (prosch88/ALEX ed3d41eb, query_content), whose structure content_query_reader.layout_of checks before a file is read; tested on synthetic cases only (2026-11-27)",
+   "*/extra/content_provider/*.status.json": "not an app container: content provider folder of an ALEX PRFS zip, extra/content_provider/<provider>/ (prosch88/ALEX ed3d41eb, query_content), whose structure content_query_reader.layout_of checks before a file is read; tested on synthetic cases only (2026-11-27)",
+   "*/extra/content_provider/sms/sms.txt": "not an app container: content provider folder of an ALEX PRFS zip, extra/content_provider/<provider>/ (prosch88/ALEX ed3d41eb, query_content), whose structure content_query_reader.layout_of checks before a file is read; tested on synthetic cases only (2026-11-27)",

@@ -6,7 +6,9 @@ public sealed record ZoneVisit(int Device, long From, long To, int Positions);
 
 /// <summary>A period in which two or more devices were recorded in the same zone: from the later start to the earlier
 /// end of their visits (or, for visits within the tolerance of each other, the span between them).</summary>
-public sealed record ZoneOverlap(IReadOnlyList<int> Devices, long From, long To);
+/// <param name="Near">The visits did not overlap, only came within the tolerance: From..To is the gap in which neither
+/// device was recorded there, no time together.</param>
+public sealed record ZoneOverlap(IReadOnlyList<int> Devices, long From, long To, bool Near = false);
 
 /// <param name="Lat">The zone's centre: the first position that fell in no earlier zone.</param>
 public sealed record Zone(int Number, double Lat, double Lon, IReadOnlyList<ZoneVisit> Visits, IReadOnlyList<ZoneOverlap> Overlaps)
@@ -18,14 +20,15 @@ public sealed record Zone(int Number, double Lat, double Lon, IReadOnlyList<Zone
 /// <summary>
 /// Zones of interest: the dated positions of one or more devices, within a period, gathered into circles of a radius the
 /// examiner sets. Each position joins the zone of the nearest centre within the radius, else starts a zone of its own.
-/// A zone lists every visit of every device, and the periods in which more than one device was there.
+/// A zone lists every visit of every device, and the periods in which more than one device was there. A position the
+/// record only names (<see cref="GeoPoint.Cited"/>) is no visit of the device.
 /// </summary>
 public static class Zones
 {
     public static IReadOnlyList<Zone> Find(IReadOnlyList<IReadOnlyList<GeoPoint>> perDevice, double radius, TimeSpan maxGap,
         TimeSpan together, long? from = null, long? to = null, CancellationToken ct = default)
     {
-        var pts = perDevice.SelectMany((list, d) => list.Where(p => p.Epoch is { } e && e >= (from ?? long.MinValue) && e <= (to ?? long.MaxValue))
+        var pts = perDevice.SelectMany((list, d) => list.Where(p => !p.Cited && p.Epoch is { } e && e >= (from ?? long.MinValue) && e <= (to ?? long.MaxValue))
                 .Select(p => (Device: d, p.Lat, p.Lon, Epoch: p.Epoch!.Value)))
             .OrderBy(p => p.Epoch).ThenBy(p => p.Device).ToList();
 
@@ -99,13 +102,14 @@ public static class Zones
             {
                 if (v[j].Device == v[i].Device || v[i].From > v[j].To + tol) continue;
                 var (a, b) = (Math.Max(v[i].From, v[j].From), Math.Min(v[i].To, v[j].To));
-                pairs.Add(new ZoneOverlap([.. new[] { v[i].Device, v[j].Device }.Order()], Math.Min(a, b), Math.Max(a, b)));
+                pairs.Add(new ZoneOverlap([.. new[] { v[i].Device, v[j].Device }.Order()], Math.Min(a, b), Math.Max(a, b), a > b));
             }
-        // overlapping periods merge into one, with every device in them
+        // overlapping periods merge into one, with every device in them; near only while none of them is a real overlap
         var merged = new List<ZoneOverlap>();
         foreach (var p in pairs.OrderBy(p => p.From))
             if (merged.Count > 0 && p.From <= merged[^1].To)
-                merged[^1] = new ZoneOverlap([.. merged[^1].Devices.Union(p.Devices).Order()], merged[^1].From, Math.Max(merged[^1].To, p.To));
+                merged[^1] = new ZoneOverlap([.. merged[^1].Devices.Union(p.Devices).Order()], merged[^1].From, Math.Max(merged[^1].To, p.To),
+                    merged[^1].Near && p.Near);
             else merged.Add(p);
         return merged;
     }

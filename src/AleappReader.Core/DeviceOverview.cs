@@ -14,9 +14,8 @@ public sealed record AndroidUser(string Id, string Name, string Type, string Cre
 /// and the dates of the device's wipes, setups, activations and restores, in plain words. Values as stored.</summary>
 public static class DeviceOverview
 {
-    static readonly Regex SimColumn = new(@"number|msisdn|mdn|imsi|icc|carrier|operator|display name|iso|slot", RegexOptions.IgnoreCase);
-    static readonly Regex LifecycleFact = new(@"wipe|obliterat|bootstrap|setup|factory|reset|restore|activation|migrat|first boot", RegexOptions.IgnoreCase);
-    static readonly Regex LifecycleArtifact = new(@"factory reset|setup wizard|wipe|restore|migration|activation", RegexOptions.IgnoreCase);
+    static readonly Regex SimColumn = new(@"number|msisdn|mdn|imsi|icc|subscriber|carrier|operator|display name|iso|slot", RegexOptions.IgnoreCase);
+    static readonly Regex LifecycleFact = new(@"wipe|obliterat|bootstrap|setup|factory|restore|activation|first boot|backup", RegexOptions.IgnoreCase);
 
     /// <summary>
     /// The last SIM card the device recorded. From the device information: of the SIM records ("Slot 1 -> ICCID: … |
@@ -47,7 +46,7 @@ public static class DeviceOverview
                 try
                 {
                     var cols = ArtifactQuery.ExistingColumns(con, a).ToList();
-                    if (!cols.Any(c => Regex.IsMatch(c.Display, iccid ? @"\bicc" : @"imsi|msisdn|number", RegexOptions.IgnoreCase))) continue;
+                    if (!cols.Any(c => Regex.IsMatch(c.Display, iccid ? @"\bicc" : @"imsi|msisdn|mdn|number", RegexOptions.IgnoreCase))) continue;
                     var t = cols.FindIndex(c => c.IsDateTime);
                     var rows = ArtifactQuery.All(con, a).ToList();
                     // ponytail: dates compared as stored text, which orders one artifact's dates since they are all written alike
@@ -60,62 +59,112 @@ public static class DeviceOverview
         return [];
     }
 
-    // what a fact or an artifact about the device's life records, in plain words; the first that matches
-    static readonly (Regex Pattern, string Label)[] Meanings =
-    [
-        (new(@"wipe|obliterat|erase|factory", RegexOptions.IgnoreCase), "Wiped (factory reset)"),
-        (new(@"activation", RegexOptions.IgnoreCase), "Activated"),
-        (new(@"restore", RegexOptions.IgnoreCase), "Restored from a backup"),
-        (new(@"migrat", RegexOptions.IgnoreCase), "Data migrated (after an update or a restore)"),
-        (new(@"setup|bootstrap|first boot", RegexOptions.IgnoreCase), "Set up"),
-        (new(@"reset", RegexOptions.IgnoreCase), "Reset"),
-    ];
-    static readonly Regex WipeReason = new(@"factory|wipe|reset|recovery", RegexOptions.IgnoreCase);
+    /// <summary>One event of the device's life: its kind (one of <see cref="LifeKinds"/>), when (as shown; "" when the
+    /// record has no date), the artifact or the device information group that records it, and what the record says.</summary>
+    public sealed record LifeEvent(string Kind, string When, string Source, string Event);
 
-    /// <summary>The plain words for what a text about the device's life says happened, or null.</summary>
-    public static string? Meaning(string text) => Meanings.FirstOrDefault(m => m.Pattern.IsMatch(text)).Label;
+    /// <summary>The kinds of the device's life events, in the order shown.</summary>
+    public static readonly string[] LifeKinds = ["Wiped (factory reset)", "Set up", "Backup restored", "Backup made"];
+
+    static readonly Regex WipeArtifact = new(@"factory reset|wipe|obliterat|erase", RegexOptions.IgnoreCase);
+    static readonly Regex SetupArtifact = new(@"setup|set up|bootstrap|first boot|provision|activation", RegexOptions.IgnoreCase);
+    // "SMS Backup and Restore" is an app, not a restore of the device
+    static readonly Regex RestoreArtifact = new(@"(?<!backup and )restore|smart switch - transfer sessions", RegexOptions.IgnoreCase);
+    static readonly Regex BackupArtifact = new(@"backup sets|backup state", RegexOptions.IgnoreCase);
+    // read only for their rows that say a wipe or a restore, with the other artifacts of the wipe category (Errp, the recovery history)
+    static readonly Regex RowsArtifact = new(@"boot reason|persistent properties|migrat", RegexOptions.IgnoreCase);
+    static readonly Regex WipeRow = new(@"--wipe_data|\bWipe: Yes\b|factory[ _-]?reset|obliterat", RegexOptions.IgnoreCase);
+    static readonly Regex RestoreRow = new(@"\brestor", RegexOptions.IgnoreCase);
+    // the columns that say what a record is: the first with a value
+    static readonly string[] EventColumns = ["event", "activity", "action", "setting", "kind", "reason", "type", "name", "file name", "result", "status"];
+    static readonly Regex TimeColumn = new(@"timestamp|\btime\b|\bdate\b", RegexOptions.IgnoreCase);
+
+    static string? FactKind(string text) =>
+        Regex.IsMatch(text, "wipe|obliterat|erase|factory", RegexOptions.IgnoreCase) ? LifeKinds[0]
+        : Regex.IsMatch(text, "restore", RegexOptions.IgnoreCase) ? LifeKinds[2]
+        : Regex.IsMatch(text, "backup", RegexOptions.IgnoreCase) ? LifeKinds[3]
+        : Regex.IsMatch(text, "setup|bootstrap|first boot|activation", RegexOptions.IgnoreCase) ? LifeKinds[1] : null;
+
+    static string KindLabel(string kind) => kind switch
+    {
+        "Set up" => Loc.T("Set up"), "Backup restored" => Loc.T("Backup restored"), "Backup made" => Loc.T("Backup made"), _ => Loc.T("Wiped (factory reset)"),
+    };
 
     /// <summary>
-    /// When the device was wiped, set up, activated or restored, each said in plain words with when and where it is
-    /// recorded: the device information's facts about it, then the artifacts about factory resets, setup wizards, wipes,
-    /// restores, migrations or activations (each date when there are up to three, else the first and the last). A boot
-    /// reason history counts only for its restarts after a factory reset, a wipe or a recovery: a plain restart is not one; its reason is said with each date.
+    /// The device's wipes, setups, restored backups and backups made, one event per record: the device information's facts
+    /// about them, every row of the artifacts named for factory resets and wipes, setups and activations, restores, backup
+    /// sets or the backup state; of a boot reason history, the persistent properties, a migration and the other artifacts
+    /// of the wipe category (Errp, the recovery history) only the rows that say a factory reset, a wipe (--wipe_data) or a
+    /// restore: a plain restart, an update or a start of the recovery is none of them.
     /// </summary>
-    public static IReadOnlyList<(string Label, string Value)> Lifecycle(IReadOnlyList<DeviceFact> facts, SqliteConnection con, IEnumerable<ArtifactInfo> artifacts)
+    public static IReadOnlyList<LifeEvent> LifeEvents(IReadOnlyList<DeviceFact> facts, SqliteConnection con, IEnumerable<ArtifactInfo> artifacts)
     {
         var list = facts.Where(f => LifecycleFact.IsMatch(f.Category) || LifecycleFact.IsMatch(f.Label))
-            .Select(f => (Label: Meaning(f.Label) ?? Meaning(f.Category) ?? f.Label, Value: $"{Dated(f.Value)}  ({(f.Label.StartsWith('.') ? $"{f.Category} {f.Label}" : f.Label)})")).ToList();
-        foreach (var a in artifacts.Where(a => a.RecordCount is > 0 and <= 1_000_000 && !a.Name.Contains("FSEvents", StringComparison.OrdinalIgnoreCase)
-                     && (LifecycleArtifact.IsMatch(a.Name) || a.Category.Contains("wipe", StringComparison.OrdinalIgnoreCase))))
+            .Select(f => (Kind: FactKind(f.Label) ?? FactKind(f.Category), f)).Where(x => x.Kind is not null)
+            .Select(x => new LifeEvent(x.Kind!, Dated(x.f.Value), x.f.Category, x.f.Label.TrimStart('.'))).ToList();
+        foreach (var a in artifacts.Where(a => a.RecordCount is > 0 and <= 1_000_000 && !a.Name.Contains("FSEvents", StringComparison.OrdinalIgnoreCase)))
         {
+            var kind = BackupArtifact.IsMatch(a.Name) ? LifeKinds[3] : WipeArtifact.IsMatch(a.Name) ? LifeKinds[0]
+                : SetupArtifact.IsMatch(a.Name) ? LifeKinds[1] : RestoreArtifact.IsMatch(a.Name) ? LifeKinds[2] : null;
+            if (kind is null && !RowsArtifact.IsMatch(a.Name) && !a.Category.Contains("wipe", StringComparison.OrdinalIgnoreCase)) continue;
             try
             {
                 var cols = ArtifactQuery.ExistingColumns(con, a).ToList();
-                if (cols.FindIndex(c => c.IsDateTime) is var t && t < 0) continue;
-                var dates = new List<(string When, string Text)>();
-                // the boot reason history and the persistent properties' matched lines: only their factory resets, wipes and recoveries,
-                // none when the reason is not found (a plain restart is not a wipe)
-                var reason = -1;
-                if (a.Name.Contains("boot reason", StringComparison.OrdinalIgnoreCase) || a.Name.Contains("persistent properties", StringComparison.OrdinalIgnoreCase))
-                    if ((reason = cols.FindIndex(c => !c.IsDateTime && Regex.IsMatch(c.Display, @"\breason\b|^event$", RegexOptions.IgnoreCase))) < 0) continue;
+                var t = cols.FindIndex(c => c.IsDateTime);
+                if (t < 0) t = cols.FindIndex(c => TimeColumn.IsMatch(c.Display));
+                var ev = EventColumns.Select(n => cols.FindIndex(c => string.Equals(c.Display, n, StringComparison.OrdinalIgnoreCase))).Where(i => i >= 0).ToList();
+                var value = cols.FindIndex(c => string.Equals(c.Display, "value", StringComparison.OrdinalIgnoreCase));
                 foreach (var r in ArtifactQuery.All(con, a).Take(100_000))
                 {
-                    var when = ValueFormatter.Format(r.Values[t], cols[t]).Trim();
-                    if (when == "") continue;
-                    if (reason < 0) dates.Add((when, ""));
-                    else if (ValueFormatter.Format(r.Values[reason], cols[reason]).Trim() is var why && WipeReason.IsMatch(why)) dates.Add((when, why));
+                    string V(int i) => i < 0 ? "" : ValueFormatter.Format(r.Values[i], cols[i]).Trim();
+                    var k = kind;
+                    if (k is null)
+                    {
+                        var text = RowText(r, cols);
+                        k = WipeRow.IsMatch(text) ? LifeKinds[0] : RestoreRow.IsMatch(text) ? LifeKinds[2] : null;
+                        if (k is null) continue;
+                    }
+                    var e = ev.FirstOrDefault(i => V(i) != "", -1);
+                    var what = e < 0 ? a.Name : V(e) + (cols[e].Display.Equals("setting", StringComparison.OrdinalIgnoreCase) && V(value) != "" ? " = " + V(value) : "");
+                    list.Add(new LifeEvent(k, V(t), a.Name, what.Length > 80 ? what[..80] + "…" : what));
                 }
-                if (dates.Count == 0) continue;
-                dates.Sort((x, y) => string.CompareOrdinal(x.When, y.When));
-                var label = reason >= 0 ? dates.Any(d => Meanings[0].Pattern.IsMatch(d.Text)) ? "Wiped (factory reset)" : "Restarted into recovery" : Meaning(a.Name) ?? Meaning(a.Category) ?? a.Name;
-                var shown = dates.Count <= 3 ? string.Join("\n", dates.Select(d => d.Text == "" ? d.When : $"{d.When} ({d.Text})"))
-                    : $"{dates[0].When}  →  {dates[^1].When}  ({dates.Count:N0} entries)";
-                list.Add((label, $"{shown}\n  in {a.Name}"));
             }
             catch (SqliteException) { }
         }
         return list;
     }
+
+    /// <summary>
+    /// <see cref="LifeEvents"/> in short, one entry per kind in the order of <see cref="LifeKinds"/>: a line per event,
+    /// "when · where · what", by date (no date last); of a setup only the first of each record, so a setting written again
+    /// keeps its first date; the latest five, after how many more there are. A kind with no event is left out.
+    /// </summary>
+    public static IReadOnlyList<(string Label, string Value)> Lifecycle(IReadOnlyList<DeviceFact> facts, SqliteConnection con, IEnumerable<ArtifactInfo> artifacts)
+    {
+        var events = LifeEvents(facts, con, artifacts);
+        var list = new List<(string, string)>();
+        foreach (var kind in LifeKinds)
+        {
+            var ordered = events.Where(e => e.Kind == kind).OrderBy(e => e.When == "" ? 1 : 0).ThenBy(e => e.When, StringComparer.Ordinal);
+            var ev = (kind == LifeKinds[1] ? ordered.DistinctBy(e => (e.Source, e.Event)) : ordered.DistinctBy(e => (e.When, e.Source, e.Event))).ToList();
+            if (ev.Count == 0) continue;
+            var lines = ev.TakeLast(5).Select(e => $"{(e.When == "" ? Loc.T("no date") : e.When)} · {e.Source} · {e.Event}").ToList();
+            if (ev.Count > 5) lines.Insert(0, Loc.T("+{0:N0} more", ev.Count - 5));
+            list.Add((KindLabel(kind), string.Join("\n", lines)));
+        }
+        return list;
+    }
+
+    static readonly Regex SourceColumn = new(@"^source( file| path)?$", RegexOptions.IgnoreCase);
+
+    /// <summary>A row in plain text: its dates first, then each other value with its column's name, values as stored; the
+    /// source file is left out (the artifact names it).</summary>
+    static readonly Regex Negative = new(@"^(?:no|false|0|none)$", RegexOptions.IgnoreCase);
+    static string RowText(RecordRow r, IReadOnlyList<ColumnInfo> cols) => string.Join(" · ", cols
+        .Select((c, i) => (c, v: ValueFormatter.Format(r.Values[i], c).Trim()))
+        .Where(x => x.v != "" && !SourceColumn.IsMatch(x.c.Display) && !Negative.IsMatch(x.v)) // "Factory Reset Reason Present: no" says none
+        .OrderBy(x => x.c.IsDateTime ? 0 : 1)
+        .Select(x => x.c.IsDateTime ? x.v : $"{x.c.Display}: {x.v}"));
 
     /// <summary>
     /// The device's Android users and profiles (the owner, a Secure Folder, a work profile…), one entry per user id, from
@@ -164,7 +213,7 @@ public static class DeviceOverview
         ("Common info", "Build", null, null, false),
         ("Common info", "Security patch", null, null, false),
         ("Common info", "Android ID", "settingsSecure", "android_id", false),
-        ("Common info", "Time zone", "Persistent Properties", "persist.sys.timezone", false),
+        ("Common info", "Time zone", "Persistent Properties - Store Records", "persist.sys.timezone", false),
         ("Device", "Manufacturer", "Build", "Manufacturer", false),
         ("Device", "Brand", "Build", "Brand", false),
         ("Device", "Model", "Build", "Model", false),
@@ -197,7 +246,7 @@ public static class DeviceOverview
             {
                 var cols = ArtifactQuery.ExistingColumns(con, a).ToList();
                 int Col(params string[] headers) => cols.FindIndex(c => headers.Contains(c.Display.Trim(), StringComparer.OrdinalIgnoreCase));
-                var (k, v, u) = (Col("Key", "Name", "Property"), Col("Value"), Col("User"));
+                var (k, v, u) = (Col("Key", "Name", "Property", "Label"), Col("Value"), Col("User"));
                 if (k < 0 || v < 0) continue;
                 string S(RecordRow r, int i) => i < 0 ? "" : ValueFormatter.Format(r.Values[i], cols[i]).Trim();
                 rows[name] = ArtifactQuery.All(con, a).Select(r => (S(r, k), S(r, u), S(r, v))).ToList();

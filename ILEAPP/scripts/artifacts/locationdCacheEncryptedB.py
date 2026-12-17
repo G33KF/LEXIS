@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-29',
         'last_update_date': '2026-08-21',
         'requirements': 'none',
-        'category': 'Locations',
+        'category': 'Locations & Maps',
         'notes': ("Each row pairs a BSSID with coordinates in the WifiLocation table; the table "
                   "and column names are the only labels used here. Apple states that Location "
                   "Services uses crowd-sourced Wi-Fi hotspot locations (Reference: Apple, "
@@ -39,7 +39,7 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-29',
         'last_update_date': '2026-08-21',
         'requirements': 'none',
-        'category': 'Locations',
+        'category': 'Locations & Maps',
         'notes': ('The source table is named WifiAssociatedApWifiHarvestTable. The name points to '
                   'access points the device associated with, but what causes a row to be written '
                   'is not established here, so a row is not by itself proof of a connection. '
@@ -55,7 +55,7 @@ __artifacts_v2__ = {
         'output_types': 'all',
         'artifact_icon': 'router',
         'sample_data': {
-            'magnet_ios16': 'iOS 16.1.1 | table absent on this schema',
+            'magnet_ios16': 'iOS 16.1.1 | 0 rows (table absent on this schema)',
             'iphone11_ios17': 'iOS 17.3 | 0 rows; case data not committed, see the case note',
             'hc_ios18_7': '122 rows',
             'hc_ios26': '148 rows; schema unchanged',
@@ -67,11 +67,11 @@ __artifacts_v2__ = {
                        'cache, across the eight cell tables this parser reads (CellLocation, '
                        'LteCellLocation, NrCellLocation, ScdmaCellLocation, CdmaCellLocation and '
                        'the Local variants of three of them)',
-        'author': '@AlexisBrignoni',
+        'author': '@AlexisBrignoni, Codex',
         'creation_date': '2026-07-29',
-        'last_update_date': '2026-08-21',
+        'last_update_date': '2026-10-09',
         'requirements': 'none',
-        'category': 'Locations',
+        'category': 'Locations & Maps',
         'notes': ("As with the Wi-Fi table, a row pairs cell identifiers with coordinates as the "
                   "cache stores them; the table and column names are the only labels used here. "
                   "Apple states that Location Services uses crowd-sourced cell tower locations "
@@ -93,8 +93,8 @@ __artifacts_v2__ = {
         'sample_data': {
             'iphone11_ios17': 'iOS 17.3 | 2060 rows, all LTE; case data not committed, see '
                               'the case note',
-            'magnet_ios16': 'iOS 16.1.1 | 0 rows across all nine tables',
-            'hc_ios18_7': '1090 rows, all LTE; the other eight tables were empty',
+            'magnet_ios16': 'iOS 16.1.1 | 0 rows',
+            'hc_ios18_7': '1090 rows, all LTE',
             'hc_ios26': '450 rows, all LTE; schema unchanged',
         },
     },
@@ -106,7 +106,7 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-29',
         'last_update_date': '2026-08-21',
         'requirements': 'none',
-        'category': 'Locations',
+        'category': 'Locations & Maps',
         'notes': ("Each row is a row of the WifiTileHeader table; the column names are the only "
                   "labels used here. Access Timestamp and Generation Timestamp are the "
                   "AccessTimestamp and GenerationTimestamp columns read as seconds since 2001 in "

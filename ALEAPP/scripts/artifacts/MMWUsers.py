@@ -4,10 +4,12 @@ __artifacts_v2__ = {
         "description": "Get Information related to the user from the Map My Walk app",
         "author": "Fabian Nunes {fabiannunes12@gmail.com}",
         "creation_date": "2023-03-25",
-        "last_update_date": "2023-03-25",
+        "last_update_date": "2026-12-08",
         "requirements": "Python 3.7 or higher",
-        "category": "Map-My-Walk",
-        "notes": "",
+        "category": "Health & Fitness",
+        "notes": "Last Login and Date Joined are the last_login and date_joined values read as Unix "
+                 "milliseconds and shown in UTC; no source for that unit is recorded here. Birthdate "
+                 "is reported as stored.",
         "paths": ('*com.mapmywalk.android2/databases/mmdk_user*',),
         "output_types": "standard",
         "artifact_icon": "map-pin",
@@ -18,7 +20,7 @@ __artifacts_v2__ = {
 import datetime
 
 from scripts.html_safe import esc
-from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly
+from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly, is_sqlite_sidecar
 
 
 def _ms_to_utc(value):
@@ -31,7 +33,7 @@ def _ms_to_utc(value):
 def get_map_users(context):
     files_found = context.get_files_found()
 
-    files_found = [x for x in files_found if not str(x).endswith('-journal')
+    files_found = [x for x in files_found if not is_sqlite_sidecar(x)
                    and not str(x).endswith('_gear') and not str(x).endswith('_gear-journal')]
     source_path = str(files_found[0])
     db = open_sqlite_db_readonly(source_path)
@@ -56,8 +58,9 @@ def get_map_users(context):
             image = esc(row[12])
         else:
             image = 'N/A'
-        data_list.append((row[0], row[1], row[2], row[3], row[4], row[5], height, weight, row[8],
-                          _ms_to_utc(row[9]), _ms_to_utc(row[10]), row[11], image))
+        data_list.append((_ms_to_utc(row[10]), row[4], _ms_to_utc(row[9]), row[0], row[1], row[2],
+                          row[3], row[5], height,
+                          weight, row[8], row[11], image))
 
-    data_headers = ('ID', 'Username', 'Email', 'Name', 'Birthdate', 'Gender', 'Height', 'Weight', 'Timezone', ('Date Joined', 'datetime'), ('Last Login', 'datetime'), 'Location Country', 'Profile Image URL')
+    data_headers = (('Last Login', 'datetime'), 'Birthdate', ('Date Joined', 'datetime'), 'ID', 'Username', 'Email', 'Name', 'Gender', 'Height', 'Weight', 'Timezone', 'Location Country', 'Profile Image URL')
     return data_headers, data_list, source_path

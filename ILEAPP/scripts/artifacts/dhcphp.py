@@ -7,10 +7,10 @@ __artifacts_v2__ = {
         "creation_date": "2024-10-29",
         "last_update_date": "2026-07-31",
         "requirements": "none",
-        "category": "DHCP",
+        "category": "Network & Connectivity",
         "notes": "",
         "paths": ('*/db/dhcpd_leases*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "wifi",
         "sample_data": {
             "dexter_ios18": "iOS 18.3.2 | 15 rows",
@@ -41,4 +41,4 @@ def dhcpHotspotClients(context):
                     data_list.append((splitline[0], splitline[1], rel))
         sources.append(rel)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

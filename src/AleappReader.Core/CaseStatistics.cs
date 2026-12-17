@@ -11,9 +11,6 @@ public sealed record Interaction(string Kind, string Key, string Contact, string
     public string Display => Name != "" && !string.Equals(Name, Contact, StringComparison.OrdinalIgnoreCase) ? $"{Name}  ({Contact})" : Contact;
 }
 
-/// <summary>A name with a number: positions of an artifact, events of a type of data.</summary>
-public sealed record Tally(string Name, long Count);
-
 /// <summary>An album of the gallery in one artifact: its pictures and videos, and the filter that opens them.</summary>
 public sealed record Album(string Name, long Count, ArtifactInfo Artifact, ColumnFilter Filter);
 
@@ -32,12 +29,11 @@ public sealed record ActivityMap(IReadOnlyDictionary<DateOnly, int> Days, int[] 
     public int At(DayOfWeek d, int hour) => WeekHours[((int)d + 6) % 7 * 24 + hour];
 }
 
-/// <summary>The figures of the Statistics view, read from the artifacts: values as stored, nothing inferred.</summary>
+/// <summary>The figures of the Statistics view, read from every record of the artifacts: values as stored, nothing inferred.</summary>
 public sealed record CaseStatistics(IReadOnlyList<Interaction> Interactions, IReadOnlyList<PositionSource> Positions);
 
 public static class Statistics
 {
-    const int MaxRows = 500_000; // ponytail: an artifact bigger than this is read no further; SQL GROUP BY if cases need it
 
     // a call log's columns, each role by the first pattern a column matches: the other party's number or id, its name, the direction
     static readonly Regex[] PartyColumns = [.. new[] { @"^(phone ?number|number|partner|talker|remote ?(party|number|handle|id)?|other party|caller|callee)$",
@@ -52,8 +48,17 @@ public static class Statistics
 
     static readonly ConditionalWeakTable<CaseSession, Task<CaseStatistics>> Cache = new();
 
-    /// <summary>The figures of a report, worked out once in the background (the Statistics view and the overview share them).</summary>
-    public static Task<CaseStatistics> Of(CaseSession s) => Cache.GetValue(s, x => Task.Run(() => Compute(x)));
+    /// <summary>The figures of a report, worked out once over every record and kept with the report (<see cref="ReportCache"/>):
+    /// the next opening reads them back. In the background; the Statistics view and the overview share them.</summary>
+    public static Task<CaseStatistics> Of(CaseSession s) => Cache.GetValue(s, x => Task.Run(() =>
+        ReportCache.Read(x, "stats", ReportCache.ReadJson<CaseStatistics>) ?? Kept(x, "stats", ReportCache.Key(x), () => Compute(x, x.Closing))));
+
+    static T Kept<T>(CaseSession s, string id, string key, Func<T> work)
+    {
+        var value = work();
+        ReportCache.Write(s, id, key, w => ReportCache.WriteJson(w, value));
+        return value;
+    }
 
     /// <summary>The parties and the positions; the user's activity is <see cref="UserEvents"/>.</summary>
     public static CaseStatistics Compute(CaseSession s, CancellationToken ct = default)
@@ -105,7 +110,7 @@ public static class Statistics
         {
             var cols = ArtifactQuery.ExistingColumns(con, a).ToList();
             var each = make(cols);
-            foreach (var r in ArtifactQuery.All(con, a).Take(MaxRows)) each(r.Values);
+            foreach (var r in ArtifactQuery.All(con, a)) each(r.Values);
         }
         catch (SqliteException) { } // an unreadable artifact counts nothing
     }
@@ -114,33 +119,37 @@ public static class Statistics
     /// The one-to-one exchanges per means and party. Calls: each call log row, the party from its number column (else its
     /// name), outgoing when its direction or type says so. Messages: each chat of an artifact with a conversation view
     /// that has one party besides the device (a chat with more, or a WhatsApp/WeChat group id, is a group). A phone number
-    /// is one party whatever its prefix (its last nine digits); a name is found in the contacts when the record has none.
+    /// with its country code is one party with every digit equal; one without joins the only international number it
+    /// ends with (<see cref="CrossDevice.PhoneAliases"/>); a name is found in the contacts when the record has none.
     /// </summary>
     public static IReadOnlyList<Interaction> Interactions(SqliteConnection con, CaseSession s, IReadOnlyList<ArtifactInfo> arts, CancellationToken ct = default)
     {
         var acc = new Dictionary<(string Kind, string Key), (string Contact, string Name, int Count, int Sent, long Last, bool LastSent)>();
-        void Add(string kind, string contact, string name, bool sent, long epoch)
+        void Add(string kind, string contact, string name, bool sent, long epoch) => AddMany(kind, contact, name, 1, sent ? 1 : 0, epoch, sent);
+        void AddMany(string kind, string contact, string name, int count, int sentCount, long epoch, bool sent)
         {
             contact = contact.Trim();
             if (contact == "" || Group.IsMatch(contact)) return;
             if (Jid.IsMatch(contact)) contact = "+" + contact.Split('@')[0].Split(':')[0]; // a WhatsApp JID is the number of the account
-            var key = ContactDirectory.TelKey(contact) ?? contact.ToLowerInvariant();
+            var key = (ContactDirectory.TelKey(contact) is null ? null : CrossDevice.PhoneKey(contact, true)) ?? contact.ToLowerInvariant();
             if (!acc.TryGetValue((kind, key), out var e)) e = (contact, "", 0, 0, long.MinValue, false);
             if (e.Name == "" && name.Trim() != contact) e.Name = name.Trim();
-            e.Count++;
-            if (sent) e.Sent++;
+            e.Count += count;
+            e.Sent += sentCount;
             if (epoch >= e.Last) (e.Last, e.LastSent) = (epoch, sent);
             acc[(kind, key)] = e;
         }
 
         var calls = new List<(string Kind, ArtifactInfo A)>();
-        foreach (var a in arts.Where(a => a.RecordCount <= MaxRows))
+        var repeated = Repeated(arts);
+        foreach (var a in arts.Where(a => !repeated.Contains(a)))
         {
             ct.ThrowIfCancellationRequested();
             var (macro, type) = MacroCategories.Classify(a);
             var app = CrossDevice.AppOf(a);
+            if (s.PartsByApp(a) is [var only] && AppCatalog.LabelOf(only.App) is { } one) app = one; // a WhatsApp table of Business rows only
             if (a.Conversation is { } cv && macro == MacroCategories.Messages && type != "Emails")
-                Chats(con, a, cv, app ?? (type == "SMS / MMS" ? "SMS / MMS" : a.Category), Add);
+                Chats(con, a, cv, app ?? (type == "SMS / MMS" ? "SMS / MMS" : a.Category), AddMany);
             else if (macro == MacroCategories.Calls && type == "Call Log")
                 calls.Add((app is null ? "Calls" : $"{app} calls", a));
         }
@@ -148,6 +157,19 @@ public static class Statistics
         // Siri, Biome): of each kind's logs the biggest with a party column is read, so a call counts once
         foreach (var kind in calls.GroupBy(c => c.Kind))
             kind.Select(c => c.A).OrderByDescending(a => a.RecordCount).FirstOrDefault(a => Calls(con, a, kind.Key, Add));
+
+        // a number without its country code is the party of the only international number it ends with, else its own
+        var alias = CrossDevice.PhoneAliases(acc.Keys.Select(k => k.Key));
+        foreach (var (kind, nat) in acc.Keys.Where(k => alias.ContainsKey(k.Key)).ToList())
+        {
+            var n = acc[(kind, nat)];
+            acc.Remove((kind, nat));
+            if (!acc.TryGetValue((kind, alias[nat]), out var e)) { acc[(kind, alias[nat])] = n; continue; }
+            if (e.Name == "") e.Name = n.Name;
+            (e.Count, e.Sent) = (e.Count + n.Count, e.Sent + n.Sent);
+            if (n.Last > e.Last) (e.Last, e.LastSent) = (n.Last, n.LastSent);
+            acc[(kind, alias[nat])] = e;
+        }
 
         ContactDirectory? dir = null;
         var list = new List<Interaction>();
@@ -174,11 +196,12 @@ public static class Statistics
             // the party: the first of its columns the row fills (WhatsApp leaves the number empty and keeps the contact's id)
             var parties = PartyColumns.Select(rx => Pick(cols, [rx])).Where(i => i >= 0).ToList();
             var (iName, iDir, iTime) = (Pick(cols, NameColumns), Pick(cols, DirectionColumns), cols.FindIndex(c => c.IsDateTime));
+            var iApp = AppCatalog.RowAppColumn(a) is { } ac ? cols.IndexOf(ac) : -1; // the app of each row (LEXIS WhatsApp)
             return v =>
             {
                 string F(int i) => i < 0 ? "" : ValueFormatter.Format(v[i], cols[i]).Trim();
                 var party = parties.Select(F).FirstOrDefault(x => x != "") ?? F(iName);
-                add(kind, party, F(iName), Outgoing.IsMatch(F(iDir)) || F(iDir).StartsWith("out", StringComparison.OrdinalIgnoreCase),
+                add(AppCatalog.LabelOf(F(iApp)) is { } app ? $"{app} calls" : kind, party, F(iName), Outgoing.IsMatch(F(iDir)) || F(iDir).StartsWith("out", StringComparison.OrdinalIgnoreCase),
                     iTime >= 0 && ValueFormatter.TryEpoch(v[iTime], out var t) ? t.ToUnixTimeSeconds() : long.MinValue);
             };
         });
@@ -188,44 +211,90 @@ public static class Statistics
     static int Pick(List<ColumnInfo> cols, Regex[] roles) =>
         roles.Select(rx => cols.FindIndex(c => !c.IsDateTime && !c.IsMedia && rx.IsMatch(c.Display.Trim()))).FirstOrDefault(i => i >= 0, -1);
 
-    static void Chats(SqliteConnection con, ArtifactInfo a, ConversationView cv, string kind, Action<string, string, string, bool, long> add)
+    /// <summary>A chat as its rows are read: what deciding its type and party needs, and its counts.</summary>
+    sealed class ChatSum
     {
-        var rows = new List<(string Key, string Label, string Sender, bool Sent, long Epoch)>();
+        public readonly HashSet<string> Senders = new(StringComparer.OrdinalIgnoreCase);
+        public string Label = "", Stated = "", SentTo = "";
+        public int Count, Sent;
+        public long Last = long.MinValue;
+        public bool LastSent;
+    }
+
+    delegate void ChatAdd(string kind, string contact, string name, int count, int sent, long last, bool lastSent);
+
+    static void Chats(SqliteConnection con, ArtifactInfo a, ConversationView cv, string kind, ChatAdd add)
+    {
+        // each chat summed as its rows are read: every record counts, none is kept in memory
+        var chats = new Dictionary<(string Kind, string Key), ChatSum>();
         Rows(con, a, cols =>
         {
             int Ix(string? name) => a.Column(name) is { } c ? cols.IndexOf(c) : -1;
             var (iKey, iLabel, iSender, iDir, iTime) = (Ix(cv.Discriminator), Ix(cv.LabelColumn), Ix(cv.Sender), Ix(cv.Direction), Ix(cv.Time));
+            var iStated = cols.FindIndex(c => ConversationItem.ChatTypeColumn.IsMatch(c.Display));
+            var iApp = AppCatalog.RowAppColumn(a) is { } ac ? cols.IndexOf(ac) : -1; // the app of each row (LEXIS WhatsApp)
+            var kindOf = ConversationBuilder.RecoveryReader(cols);
             return v =>
             {
                 string F(int i) => i < 0 ? "" : ValueFormatter.Format(v[i], cols[i]).Trim();
-                rows.Add((F(iKey), F(iLabel), F(iSender), iDir >= 0 && cv.IsSent(F(iDir)),
-                    iTime >= 0 && ValueFormatter.TryEpoch(v[iTime], out var t) ? t.ToUnixTimeSeconds() : long.MinValue));
+                // a keyless recovered row is not in any chat: never a chat partner
+                if (F(iKey) == "" && kindOf is not null && ConversationBuilder.IsRecoveredKind(kindOf(v).Kind)) return;
+                var (sent, sender) = (iDir >= 0 && cv.IsSent(F(iDir)), F(iSender));
+                var epoch = iTime >= 0 && ValueFormatter.TryEpoch(v[iTime], out var t) ? t.ToUnixTimeSeconds() : long.MinValue;
+                var key = (AppCatalog.LabelOf(F(iApp)) ?? kind, F(iKey));
+                if (!chats.TryGetValue(key, out var c)) chats[key] = c = new ChatSum();
+                c.Count++;
+                if (sent) c.Sent++;
+                if (epoch >= c.Last) (c.Last, c.LastSent) = (epoch, sent);
+                if (!sent && sender != "") c.Senders.Add(sender);
+                if (sent && sender != "" && c.SentTo == "") c.SentTo = sender;
+                if (c.Label == "") c.Label = F(iLabel);
+                if (string.CompareOrdinal(F(iStated), c.Stated) > 0) c.Stated = F(iStated); // as Groups: MAX
             };
         });
-        foreach (var chat in rows.GroupBy(r => r.Key))
+        foreach (var ((chatKind, chatKey), c) in chats)
         {
-            var senders = chat.Where(r => !r.Sent && r.Sender != "").Select(r => r.Sender).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (senders.Count > 1 || Group.IsMatch(chat.Key)) continue; // a group chat
-            var label = chat.Select(r => r.Label).FirstOrDefault(l => l != "") ?? "";
-            // the party: its number when the chat names one (the thread id of an SMS, a WhatsApp JID), else the chat's name
-            var party = new[] { chat.Key, label, senders.FirstOrDefault() ?? "" }.FirstOrDefault(x => ContactDirectory.TelKey(x.Split('@')[0]) is not null) is { } num
-                ? num.Split('@')[0] : label != "" ? label : senders.FirstOrDefault() ?? chat.Key;
+            var senders = c.Senders.ToList();
+            if (ConversationItem.TypeOf(a, chatKey, senders.Count, keyWrote: c.Senders.Contains(chatKey), stated: c.Stated) != "Private")
+                continue; // a group, a channel or the status thread
+            var label = c.Label;
+            // the party: its number when the chat names one (the thread id of an SMS, a WhatsApp JID), else the chat's name.
+            // A JID goes whole, so its number keeps the country code; a WhatsApp LID is an identifier, never a number. Where the
+            // sender column of a sent row holds the other party (SMS: its address), a chat of sent messages only has it there.
+            static string? Number(string x) => x.EndsWith("@lid", StringComparison.OrdinalIgnoreCase) ? null : Jid.IsMatch(x) ? x
+                : ContactDirectory.TelKey(x.Split('@')[0]) is not null ? x.Split('@')[0] : null;
+            var sentTo = string.IsNullOrEmpty(cv.SentStaticLabel) ? "" : c.SentTo;
+            var party = new[] { chatKey, label, senders.FirstOrDefault() ?? "", sentTo }.Select(Number).FirstOrDefault(n => n is not null)
+                ?? (label != "" ? label : senders.FirstOrDefault() ?? chatKey);
             var name = label != party ? label : senders.FirstOrDefault(x => x != party) ?? "";
-            foreach (var r in chat) add(kind, party, name, r.Sent, r.Epoch);
+            add(chatKind, party, name, c.Count, c.Sent, c.Last, c.LastSent);
         }
     }
 
     static readonly ConditionalWeakTable<CaseSession, Task<IReadOnlyList<ActivitySource>>> Events = new();
 
-    /// <summary>The user's records per type of data (<see cref="IsUserActivity"/>), each at its first date, read once in the background.</summary>
-    public static Task<IReadOnlyList<ActivitySource>> UserEvents(CaseSession s) => Events.GetValue(s, x => Task.Run(() => ReadUserEvents(x)));
+    /// <summary>The chat artifacts whose messages another one already holds (a backup's copy, the lists a combined artifact
+    /// unites, the recovered records their host carries): counted, each message would count twice.</summary>
+    static HashSet<ArtifactInfo> Repeated(IEnumerable<ArtifactInfo> arts)
+    {
+        var chats = arts.Where(a => a.Conversation is not null).ToList();
+        return [.. chats.Except(ChatTree.Live(chats))];
+    }
 
-    static IReadOnlyList<ActivitySource> ReadUserEvents(CaseSession s)
+    /// <summary>The user's records per type of data (<see cref="IsUserActivity"/>), each at its first date: read once in the
+    /// background over every record and kept with the report (<see cref="ReportCache"/>).</summary>
+    public static Task<IReadOnlyList<ActivitySource>> UserEvents(CaseSession s) => Events.GetValue(s, x => Task.Run(() =>
+        (IReadOnlyList<ActivitySource>?)ReportCache.Read(x, "activity", ReportCache.ReadJson<List<ActivitySource>>)
+            ?? Kept(x, "activity", ReportCache.Key(x), () => ReadUserEvents(x, x.Closing))));
+
+    static IReadOnlyList<ActivitySource> ReadUserEvents(CaseSession s, CancellationToken ct)
     {
         using var con = s.OpenDb();
         var byType = new Dictionary<string, List<long>>();
-        foreach (var a in s.Manifest.Artifacts.Where(a => a.RecordCount > 0 && IsUserActivity(a)))
+        var repeated = Repeated(s.Manifest.Artifacts);
+        foreach (var a in s.Manifest.Artifacts.Where(a => a.RecordCount > 0 && IsUserActivity(a) && !repeated.Contains(a)))
         {
+            ct.ThrowIfCancellationRequested();
             var type = MacroCategories.Classify(a).Type;
             if (!byType.TryGetValue(type, out var list)) byType[type] = list = [];
             Rows(con, a, cols =>

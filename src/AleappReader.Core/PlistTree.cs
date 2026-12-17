@@ -331,7 +331,7 @@ public static class PlistTree
         const long From = 946_684_800, To = 2_208_988_800; // 2000-01-01, 2040-01-01 in seconds
         foreach (var (div, unit) in new[] { (1L, "s"), (1_000L, "ms"), (1_000_000L, "µs"), (1_000_000_000L, "ns") })
             if (v / div is >= From and < To) // the ranges of the units do not overlap: at most one reading
-                return $" · if a time: {ValueFormatter.FormatTime(DateTimeOffset.FromUnixTimeSeconds(v / div))} (Unix {unit})";
+                return $" · if a time: {ValueFormatter.ShowTime(DateTimeOffset.FromUnixTimeSeconds(v / div))} (Unix {unit})";
         return "";
     }
 }

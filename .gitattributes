@@ -1,0 +1,4 @@
+# vendored map libraries, kept byte for byte as published (their SHA-256 in src/AleappReader.App/Map/SOURCES.txt)
+src/AleappReader.App/Map/** -text
+# sealed LE modules: ciphertext, never converted
+*.lxp binary

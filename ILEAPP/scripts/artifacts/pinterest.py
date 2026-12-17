@@ -4,9 +4,9 @@ __artifacts_v2__ = {
         "description": "Parses the account record in Documents/activeUser* files.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-24",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Pinterest",
+        "category": "Social Media",
         "notes": "Read from the activeUser file in the app's Documents directory, an "
                  "NSKeyedArchiver archive of the account record. In both tested samples the "
                  "record was present twice, once as activeUser and once as activeUser "
@@ -20,13 +20,17 @@ __artifacts_v2__ = {
                  "extraction. The record's key set differs between app versions, so every "
                  "column is read by key with an empty value when the key is absent, and "
                  "absence of a key is not evidence the setting was off. The file name is not "
-                 "specific to Pinterest and no container check is applied to this artifact, "
-                 "so confirm the container holds Library/Preferences/pinterest.plist before "
-                 "attributing a row to Pinterest. Field mapping was done against private "
-                 "samples; no sample data is recorded for them.",
+                 "specific to Pinterest, so an activeUser file is read only when its container "
+                 "also holds Library/Preferences/pinterest.plist or "
+                 "Library/Preferences/com.pinterest.applicationhealthmonitor.plist. An "
+                 "activeUser file in any other container is skipped with a log line, so no "
+                 "rows is not evidence that no such file exists. The container check was "
+                 "added on 2026-10-09 and has not been run on a sample. Field mapping was "
+                 "done against private samples; no sample data is recorded for them.",
         "paths": (
             '*/mobile/Containers/Data/Application/*/Documents/activeUser*',
             '*/mobile/Containers/Data/Application/*/Library/Preferences/pinterest.plist',
+            '*/mobile/Containers/Data/Application/*/Library/Preferences/com.pinterest.applicationhealthmonitor.plist',
         ),
         "output_types": "standard",
         "artifact_icon": "user"
@@ -38,7 +42,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Pinterest",
+        "category": "Social Media",
         "notes": "Read from the app's PINRemoteModelCache, where each file is an "
                  "NSKeyedArchiver archive of one cached API response and the file name is the "
                  "percent encoded request path. Files whose decoded path begins with "
@@ -108,7 +112,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Pinterest",
+        "category": "Social Media",
         "notes": "One row per file in the app's PINRemoteModelCache. The file name is the "
                  "percent encoded path and query of the API request whose response it holds, "
                  "so the decoded name states what the app asked the server for; any run of 16 to "
@@ -140,12 +144,13 @@ __artifacts_v2__ = {
         "description": "Parses and renders the PINRemoteImage disk cache of the Pinterest iOS app.",
         "author": "@AlexisBrignoni, @mattiaepi (Mattia Epifani), Claude",
         "creation_date": "2026-08-19",
-        "last_update_date": "2026-08-19",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Pinterest",
+        "category": "Social Media",
         "notes": "In the tested samples each file in this cache was named for the URL it was "
-                 "fetched from, percent encoded, so the Source URL column is the decoded file "
-                 "name. The library names a file by an MD5 hash instead when the URL key is "
+                 "fetched from, percent encoded. The Cache File Name (decoded) column is the "
+                 "file name with the percent encoding removed, and Host is the host part of "
+                 "that name when it reads as a URL. The library names a file by an MD5 hash instead when the URL key is "
                  "longer than 200 characters, and adds a suffix for processed images "
                  "(https://github.com/pinterest/PINRemoteImage/blob/f16af5e8bbb7541e7faeb741e09bc548a663f2b4/Source/Classes/PINRemoteImageManager.m#L1558-L1591); "
                  "for such a file the column holds the decoded name as found, not a URL. "
@@ -186,7 +191,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Pinterest",
+        "category": "Social Media",
         "notes": "This store holds suggestions the app downloaded, not terms the user "
                  "searched for, and the suggestion text is therefore not reported. A list of "
                  "server supplied phrases printed beside a Pinterest account reads as a search "
@@ -231,7 +236,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-19",
         "last_update_date": "2026-08-19",
         "requirements": "none",
-        "category": "Pinterest",
+        "category": "Social Media",
         "notes": "One row per preference key, with the value as stored. The preference file "
                  "holds more keys than are reported: only keys whose names start with one of "
                  "a fixed list of prefixes set in this module are reported, and every other "
@@ -269,7 +274,7 @@ from plistlib import UID
 
 from scripts.ilapfuncs import artifact_processor, check_in_media, \
     convert_cocoa_core_data_ts_to_utc, convert_plist_date_to_utc, \
-    get_plist_content, logfunc
+    get_plist_content, get_sqlite_db_path, logfunc
 
 # Files only the Pinterest application writes. Its bundle identifier is the bare
 # word "pinterest", read from MCMMetadataIdentifier in the container metadata of
@@ -396,6 +401,23 @@ def _containers(files_found):
     return roots
 
 
+def _preference_containers(files_found):
+    '''Container directories holding one of the two Pinterest preference files.
+
+    Documents/activeUser is left out here: it is the file the account artifact
+    reads, so it cannot also be the evidence that its container is Pinterest's.
+    '''
+    roots = set()
+    for path in _paths(files_found):
+        normalized = path.replace('\\', '/')
+        for marker in CONTAINER_MARKERS[:2]:
+            index = normalized.rfind('/' + marker)
+            if index > 0:
+                roots.add(normalized[:index])
+                break
+    return roots
+
+
 def _container_of(path, roots):
     '''The Pinterest container a path sits under, or '' when it is outside them.
 
@@ -472,13 +494,14 @@ def _image_type(path):
     return '', ''
 
 
-def _account_records(files_found, roots=(), container=None):
+def _account_records(files_found, roots=(), container=None, sources=None):
     '''{account id: (record, [file names])} from the activeUser files matched.
 
     The app writes the record twice under two names. They were byte identical in
     both tested samples, so the id keys the row and both names are reported. When
     container is given, only that container's files are read, so an extraction
-    holding more than one container does not merge their accounts.
+    holding more than one container does not merge their accounts. When sources
+    is given, the path of each file a record was read from is added to it.
     '''
     accounts = {}
     for path in _paths(files_found):
@@ -494,6 +517,8 @@ def _account_records(files_found, roots=(), container=None):
             continue
         if not isinstance(record, dict):
             continue
+        if sources is not None:
+            sources.add(path)
         account_id = record.get('id') or name
         existing = accounts.setdefault(account_id, (record, []))
         existing[1].append(_source_label(path, roots) if roots else name)
@@ -580,11 +605,22 @@ def pinterestAccount(context):
         'Connected To YouTube', 'Connected To Etsy', 'Profile Image URL',
         'Account Type', 'Source File')
     data_list = []
-    source_path = ''
+    source_paths = set()
 
-    roots = _containers(files_found)
-    for account_id, (record, names) in sorted(_account_records(files_found, roots).items()):
-        source_path = source_path or 'activeUser'
+    roots = _preference_containers(files_found)
+    kept, skipped = [], 0
+    for path in _paths(files_found):
+        if not os.path.basename(path).startswith('activeUser') or not os.path.isfile(path):
+            continue
+        if _in_container(path, roots):
+            kept.append(path)
+        else:
+            skipped += 1
+    if skipped:
+        logfunc(f'Pinterest: skipped {skipped} activeUser file(s) in a container that holds '
+                f'no Pinterest preference file; the file name is not specific to Pinterest.')
+    records = _account_records(kept, roots, sources=source_paths)
+    for account_id, (record, names) in sorted(records.items()):
         data_list.append((
             _rfc2822(record.get('created_at')),
             _rfc2822(record.get('last_board_created_at')),
@@ -623,7 +659,7 @@ def pinterestAccount(context):
             ', '.join(sorted(set(names))),
         ))
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(sorted(source_paths))
 
 
 def _image_index(files_found, roots):
@@ -634,12 +670,17 @@ def _image_index(files_found, roots):
     return index
 
 
-def _pin_image(pin, index):
-    '''(media ref, URL, rendition) for the largest cached rendition of a pin.'''
+def _pin_image(pin, index, used=None):
+    '''(media ref, URL, rendition) for the largest cached rendition of a pin.
+
+    When used is given, the path of the cached file whose media is returned is
+    added to it.
+    '''
     images = pin.get('images') if isinstance(pin, dict) else None
     if not isinstance(images, dict):
         return None, '', ''
     best = (None, '', '')
+    best_path = None
     best_width = -1
     for rendition, details in images.items():
         url = details.get('url') if isinstance(details, dict) else None
@@ -652,7 +693,10 @@ def _pin_image(pin, index):
             extension = _image_type(path)[1]
             best = (check_in_media(path, os.path.basename(path),
                                    force_extension=extension or None), url, str(rendition))
+            best_path = path
             best_width = width
+    if best[0] is not None and used is not None:
+        used.add(best_path)
     if best[0] is None:
         # Nothing on disk: report the largest rendition the record names.
         for rendition, details in sorted(images.items()):
@@ -675,13 +719,14 @@ def pinterestMessages(context):
         'Deleted By (as stored)', 'Message ID', 'Conversation ID', 'Cached Request',
         'Source File')
     data_list = []
-    source_path = ''
+    source_paths = set()
 
     roots = _containers(files_found)
     index = _image_index(files_found, roots)
     # The signed in account decides direction, so it is read from the container the
     # cached response belongs to rather than from any container in the extraction.
     accounts_by_container = {}
+    account_sources_by_container = {}
 
     for path in _cache_files(files_found, MODEL_CACHE_DIR, roots):
         request = _decoded_name(path)
@@ -689,8 +734,10 @@ def pinterestMessages(context):
             continue
         container = _container_of(path, roots)
         if container not in accounts_by_container:
+            account_sources_by_container[container] = set()
             accounts_by_container[container] = set(
-                _account_records(files_found, roots, container))
+                _account_records(files_found, roots, container,
+                                 sources=account_sources_by_container[container]))
         account_ids = accounts_by_container[container]
         try:
             with open(path, 'rb') as handle:
@@ -700,7 +747,7 @@ def pinterestMessages(context):
         models = cached.get('models') if isinstance(cached, dict) else None
         if not isinstance(models, list):
             continue
-        source_path = source_path or path
+        rows_before = len(data_list)
 
         for message in models:
             if not isinstance(message, dict):
@@ -728,7 +775,7 @@ def pinterestMessages(context):
                     participants.append(_text(user.get('username') or user.get('id')))
 
             pin = message.get('pin') if isinstance(message.get('pin'), dict) else {}
-            media, image_url, rendition = _pin_image(pin, index) if pin else (None, '', '')
+            media, image_url, rendition = _pin_image(pin, index, source_paths) if pin else (None, '', '')
 
             data_list.append((
                 message.get('created_at') or '',
@@ -759,8 +806,12 @@ def pinterestMessages(context):
                 request,
                 _source_label(path, roots),
             ))
+        if len(data_list) > rows_before:
+            # The activeUser file of the same container supplies From Me and Read At.
+            source_paths.add(path)
+            source_paths.update(account_sources_by_container[container])
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(sorted(source_paths))
 
 
 @artifact_processor
@@ -771,7 +822,7 @@ def pinterestCachedModelRequests(context):
         'Model Count', 'Model Class', 'Referenced Identifiers', 'File Size (bytes)',
         'Source File')
     data_list = []
-    source_path = ''
+    source_dirs = set()
 
     seeker = context.get_seeker()
     roots = _containers(files_found)
@@ -782,7 +833,6 @@ def pinterestCachedModelRequests(context):
                 cached = _unarchive(handle.read())
         except OSError:
             continue
-        source_path = source_path or os.path.dirname(path)
         models = cached.get('models') if isinstance(cached, dict) else None
         model_class = ''
         if isinstance(models, list) and models and isinstance(models[0], dict):
@@ -799,8 +849,10 @@ def pinterestCachedModelRequests(context):
             os.path.getsize(path),
             _source_label(path, roots),
         ))
+        # One row per file, named in Source File, so the cache folder is reported here.
+        source_dirs.add(os.path.dirname(path))
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(sorted(source_dirs))
 
 
 @artifact_processor
@@ -808,15 +860,14 @@ def pinterestCachedImages(context):
     files_found = context.get_files_found()
     data_headers = (
         ('Created', 'datetime'), ('Modified', 'datetime'), ('Image', 'media'),
-        'Source URL', 'Host', 'Image Type', 'File Size (bytes)', 'Source File')
+        'Cache File Name (decoded)', 'Host', 'Image Type', 'File Size (bytes)', 'Source File')
     data_list = []
-    source_path = ''
+    source_dirs = set()
 
     seeker = context.get_seeker()
     roots = _containers(files_found)
 
     for path in _cache_files(files_found, IMAGE_CACHE_DIR, roots):
-        source_path = source_path or os.path.dirname(path)
         url = _decoded_name(path)
         label, extension = _image_type(path)
         media = check_in_media(path, os.path.basename(path),
@@ -832,14 +883,16 @@ def pinterestCachedImages(context):
             os.path.getsize(path),
             _source_label(path, roots),
         ))
+        # One row per file, named in Source File, so the cache folder is reported here.
+        source_dirs.add(os.path.dirname(path))
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(sorted(source_dirs))
 
 
 def _autocomplete_rows(path):
     '''(row count, docid gaps, distinct queries) of an autocomplete database.'''
     try:
-        db = sqlite3.connect(f'file:{path}?immutable=1', uri=True)
+        db = sqlite3.connect(f'file:{get_sqlite_db_path(path)}?immutable=1', uri=True)
     except sqlite3.Error:
         return '', '', ''
     try:
@@ -866,7 +919,7 @@ def pinterestSearchAutocompleteCache(context):
         'Docid Gaps', 'Local File Prefix', 'Partition URLs', 'Cache State (as stored)',
         'File Size (bytes)', 'Source File')
     data_list = []
-    source_path = ''
+    source_paths = set()
 
     roots = _containers(files_found)
     preferences_by_container = _preferences_by_container(files_found, roots)
@@ -904,7 +957,10 @@ def pinterestSearchAutocompleteCache(context):
         total, gaps, distinct = _autocomplete_rows(path)
         is_current = 'Yes' if prefix and prefix == metadata.get('prefix') else 'No'
         current = is_current == 'Yes'
-        source_path = source_path or path
+        source_paths.add(path)
+        if current:
+            # The preference file supplies the metadata columns of the current cache.
+            source_paths.add(metadata['path'])
         data_list.append((
             metadata.get('downloaded', '') if current else '',
             metadata.get('last_checked', '') if current else '',
@@ -926,7 +982,7 @@ def pinterestSearchAutocompleteCache(context):
         prefix = metadata['prefix']
         if not prefix or prefix in metadata['seen']:
             continue
-        source_path = source_path or metadata['path']
+        source_paths.add(metadata['path'])
         data_list.append((
             metadata['downloaded'], metadata['last_checked'], 'Yes',
             _text(metadata['version']), '', '', '', prefix, metadata['urls'],
@@ -934,7 +990,7 @@ def pinterestSearchAutocompleteCache(context):
             _source_label(metadata['path'], roots) + ' (database not in extraction)',
         ))
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(sorted(source_paths))
 
 
 @artifact_processor
@@ -942,12 +998,12 @@ def pinterestAppState(context):
     files_found = context.get_files_found()
     data_headers = (('Date Value', 'datetime'), 'Key', 'Value', 'Value Type', 'Source File')
     data_list = []
-    source_path = ''
+    source_paths = set()
 
     roots = _containers(files_found)
     for preferences_path, preferences in sorted(
             _preferences_by_container(files_found, roots).values()):
-        source_path = source_path or preferences_path
+        rows_before = len(data_list)
         label = _source_label(preferences_path, roots)
         for key in sorted(preferences):
             if not key.startswith(APP_STATE_PREFIXES):
@@ -961,5 +1017,7 @@ def pinterestAppState(context):
             else:
                 text = _text(value)
             data_list.append((date_value, key, text, type(value).__name__, label))
+        if len(data_list) > rows_before:
+            source_paths.add(preferences_path)
 
-    return data_headers, data_list, source_path
+    return data_headers, data_list, '\n'.join(sorted(source_paths))

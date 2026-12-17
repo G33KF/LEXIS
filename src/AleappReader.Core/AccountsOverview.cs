@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
@@ -40,20 +40,21 @@ public static class AccountsOverview
     {
         ["apple id"] = "Apple", ["purchaser apple id"] = "Apple", ["account dsid"] = "Apple", ["purchaser id"] = "Apple",
     };
-    // the local account each row of a chat app belongs to (LEXIS WhatsApp and Telegram on iOS)
-    static readonly Regex OwnerId = new(@"^account (id|jid)$"), OwnerName = new(@"^account name$");
+    // the local account each row of a chat app belongs to (LEXIS WhatsApp and Telegram on iOS): the app's user id first,
+    // since Telegram's Account ID is the number of its account folder
+    static readonly Regex OwnerId = new(@"^account (user id|id|jid)$"), OwnerName = new(@"^account (name|username|phone)$");
     // what older reports put there when WhatsApp's own JID could not be read: its container, or the app
     static readonly Regex NoOwner = new(@"^([a-z]\w*(\.\w+)+|whatsapp( business)?)$", RegexOptions.IgnoreCase);
 
     // the field each column is, by its normalized name, in the order a card shows them; other columns are not shown
     static readonly (string Label, string[] Columns)[] Fields =
     [
-        ("Full name", ["full name", "display name", "holder name", "name", "peer name"]),
+        ("Full name", ["full name", "display name", "holder name", "name", "peer name", "display name appstorage", "display name prefs xml"]),
         ("Nickname", ["nickname"]),
-        ("Username", ["username", "user name", "handle", "alias", "last signed in username as stored"]),
+        ("Username", ["username", "user name", "handle", "alias", "last signed in username as stored", "username appstorage", "username prefs xml"]),
         ("Phone", ["phone", "phone number", "mobile number", "mobile", "msisdn", "registration screen phone number"]),
-        ("E-mail", ["email", "e mail", "email address", "google account email"]),
-        ("UID", ["uid", "user id", "gaia id"]),
+        ("E-mail", ["email", "e mail", "email address", "email addresses", "default email", "google account email"]),
+        ("UID", ["uid", "user id", "account uid", "gaia id", "user id appstorage", "user id prefs xml"]),
         ("DSID", ["account dsid", "purchaser id", "dsid"]),
         ("Account", ["account name", "account", "apple id", "purchaser apple id"]),
         ("Installation source", []),
@@ -80,25 +81,43 @@ public static class AccountsOverview
         public void Add(string label, string value, string from, bool derived = false)
         {
             if (value == "") return;
-            // a number built with its country code stays beside the one stored without it
+            // a number built with its country code stays beside the one stored without it until the card is done (OnePhonePerNumber)
             var i = Values.FindIndex(v => v.Label == label && (v.Derived == derived ? Same(label, v.Value, value) : string.Equals(v.Value, value, StringComparison.OrdinalIgnoreCase)));
             if (i < 0) { Values.Add((label, value, new(StringComparer.OrdinalIgnoreCase) { from }, derived)); return; }
             Values[i].From.Add(from);
             if (!derived && Values[i].Derived) Values[i] = (label, Values[i].Value, Values[i].From, false);
         }
 
+        // an id is the same under another label ("Account" 123 in the system accounts, "UID" 123 in the app), a number or an address only as one
         public bool Shares(IEnumerable<(string Label, string Value)> ids) =>
-            ids.Any(x => Values.Any(v => v.Label == x.Label && Identifiers.Contains(v.Label) && Same(x.Label, v.Value, x.Value)));
+            ids.Any(x => Values.Any(v => Identifiers.Contains(v.Label) && Identifiers.Contains(x.Label)
+                && (v.Label == x.Label || !Contact(v.Label) && !Contact(x.Label)) && Same(x.Label, v.Value, x.Value)));
+
+        /// <summary>A number with and without its country code once: the longer, with the sources of both.</summary>
+        public void OnePhonePerNumber()
+        {
+            var number = AccountRoster.PhoneGroups(Values.Where(v => v.Label == "Phone").Select(v => v.Value));
+            foreach (var p in Values.Where(v => v.Label == "Phone").ToList())
+            {
+                var i = Values.FindIndex(o => o.Label == "Phone" && AccountRoster.Digits(o.Value).Length > AccountRoster.Digits(p.Value).Length && number(o.Value) == number(p.Value));
+                if (i < 0) continue;
+                Values[i].From.UnionWith(p.From);
+                Values.Remove(p);
+            }
+        }
     }
 
-    static string Digits(string v) => new(v.Where(char.IsDigit).ToArray());
+    static bool Contact(string label) => label is "Phone" or "E-mail";
 
-    /// <summary>The same value: a phone number with or without its country code, any other value ignoring case.</summary>
+
+    /// <summary>The same value: a phone number with its country code by every digit, one without it ending the other
+    /// (<see cref="CrossDevice.SamePhone"/> on the pair alone; a whole card's numbers go by <see cref="AccountRoster.PhoneGroups"/>;
+    /// digits too few for a phone key: equal); any other value ignoring case.</summary>
     static bool Same(string label, string a, string b)
     {
         if (label != "Phone") return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        var (x, y) = (Digits(a), Digits(b));
-        return x.Length >= 7 && y.Length >= 7 && (x.EndsWith(y) || y.EndsWith(x));
+        var (x, y) = (AccountRoster.Digits(a), AccountRoster.Digits(b));
+        return x.Length >= 7 && y.Length >= 7 && (x == y || CrossDevice.SamePhone(a, b, []));
     }
 
     /// <summary>The Android user whose files a path is in, when not the first ("Android user 10"); else "".</summary>
@@ -151,7 +170,7 @@ public static class AccountsOverview
                     values.RemoveAll(owned.Contains);
                     if (onlyOwned || AccountRoster.Site.IsMatch(service) || !values.Any(x => Identifiers.Contains(x.Label))) continue;
                     var family = AccountRoster.Family(service, [a.Name]);
-                    values.RemoveAll(x => AccountRoster.NotAnId(x.Value, family));
+                    values.RemoveAll(x => AccountRoster.NotAnId(x.Value, family, service));
                     if (family == "" || !values.Any(x => Identifiers.Contains(x.Label))) continue;
                     // a WhatsApp number with its country code and the JID it is known by
                     string Of(string col) => norm.IndexOf(col) is var i and >= 0 ? V(i) : "";
@@ -159,8 +178,8 @@ public static class AccountsOverview
                         (Of("mobile number") is { Length: > 0 } n1 ? n1 : Of("registration screen phone number")) is { Length: > 0 } num && !num.StartsWith('+'))
                     {
                         var from = $"{a.Name} · Country Code, Phone Number";
-                        values.Add(("Phone", "+" + Digits(cc) + Digits(num), from, true, ""));
-                        values.Add(("UID", Digits(cc) + Digits(num) + "@s.whatsapp.net", from, true, ""));
+                        values.Add(("Phone", "+" + AccountRoster.Digits(cc) + AccountRoster.Digits(num), from, true, ""));
+                        values.Add(("UID", AccountRoster.Digits(cc) + AccountRoster.Digits(num) + "@s.whatsapp.net", from, true, ""));
                     }
                     var card = Join(cards, family, UserOf(path), values.Where(x => Identifiers.Contains(x.Label)).Select(x => (x.Label, x.Value)));
                     foreach (var x in values) card.Add(x.Label, x.Value, x.From, x.Derived);
@@ -178,6 +197,7 @@ public static class AccountsOverview
         Peers(con, arts, cards);
         ChatOwners(con, arts, cards);
         Installers(con, arts, cards);
+        foreach (var c in cards) c.OnePhonePerNumber();
         return cards.OrderBy(c => Array.IndexOf(Leading, c.Service) is var i and >= 0 ? i : Leading.Length).ThenBy(c => c.Service, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.User)
             .Select(c => new AccountCard(c.Service, c.User,
                 c.Values.OrderBy(v => Array.FindIndex(Fields, f => f.Label == v.Label)).Select(v => new AccountValue(v.Label, v.Value, string.Join("; ", v.From), v.Derived)).ToList(),
@@ -242,36 +262,43 @@ public static class AccountsOverview
     }
 
     /// <summary>The local account a chat app's messages belong to (an Account ID or JID column, and the Account Name the app
-    /// shows): added to the card of that app holding that value, else a card of its own; a WhatsApp JID gives its number.</summary>
+    /// shows): added to the card of that app holding that value, else a card of its own; a WhatsApp JID gives its number.
+    /// An Account ID already on the card counts, since upstream Telegram's is the number of its account folder.</summary>
     static void ChatOwners(SqliteConnection con, List<ArtifactInfo> arts, List<Card> cards)
     {
         foreach (var a in arts.Where(a => a.RecordCount > 0 && a.Conversation is not null))
         {
-            if (a.Columns.FirstOrDefault(c => OwnerId.IsMatch(AccountRoster.Norm(c))) is not { } id) continue;
-            var name = a.Columns.FirstOrDefault(c => OwnerName.IsMatch(AccountRoster.Norm(c)));
+            if (a.Columns.Where(c => OwnerId.IsMatch(AccountRoster.Norm(c))).OrderBy(c => AccountRoster.Norm(c) == "account user id" ? 0 : 1)
+                    .FirstOrDefault() is not { } id) continue;
+            var names = a.Columns.Where(c => OwnerName.IsMatch(AccountRoster.Norm(c))).ToList();
             var app = a.Columns.FirstOrDefault(c => AccountRoster.Norm(c) == "app");
             try
             {
                 var existing = ArtifactQuery.ExistingColumns(con, a);
                 string Sql(ColumnInfo? c) => c is not null && existing.Contains(c) ? $"COALESCE(CAST({ArtifactQuery.Q(c.Sql)} AS TEXT), '')" : "''";
                 using var cmd = con.CreateCommand();
-                cmd.CommandText = $"SELECT {Sql(id)}, MAX({Sql(name)}), {Sql(app)} FROM {ArtifactQuery.Q(a.TableName)} GROUP BY 1, 3";
+                cmd.CommandText = $"SELECT {Sql(id)}, {Sql(app)}{string.Concat(names.Select(n => $", MAX({Sql(n)})"))} FROM {ArtifactQuery.Q(a.TableName)} GROUP BY 1, 2";
                 using var r = cmd.ExecuteReader();
                 while (r.Read())
                 {
-                    var (account, label) = (r.GetString(0).Trim(), r.GetString(1).Trim());
-                    var family = AccountRoster.Family(r.GetString(2), [a.Name]);
+                    var account = r.GetString(0).Trim();
+                    var family = AccountRoster.Family(r.GetString(1), [a.Name]);
                     if (account == "" || NoOwner.IsMatch(account) || family == "") continue;
-                    var card = cards.FirstOrDefault(c => c.Service == family && c.Values.Any(v => Identifiers.Contains(v.Label) && Same(v.Label, v.Value, account)));
+                    bool Holds((string Label, string Value, SortedSet<string> From, bool Derived) v) => (Identifiers.Contains(v.Label) || v.Label == "Account ID") && Same(v.Label, v.Value, account);
+                    var card = cards.FirstOrDefault(c => c.Service == family && c.Values.Any(Holds));
                     if (card is null) cards.Add(card = new Card(family, ""));
                     var from = $"{a.Name} · {id.Display}";
-                    card.Add(card.Values.FirstOrDefault(v => Identifiers.Contains(v.Label) && Same(v.Label, v.Value, account)).Label ?? "UID", account, from);
+                    card.Add(card.Values.FirstOrDefault(Holds).Label ?? "UID", account, from);
                     if (family.StartsWith("WhatsApp") && Regex.Match(account, @"^(\d{7,15})@s\.whatsapp\.net$") is { Success: true } jid)
                         card.Add("Phone", "+" + jid.Groups[1].Value, from, true);
-                    // the name it shows: a number, address or @username as what it is, else a name
-                    var kind = new AccountId("", label).IsEmail ? "E-mail" : Regex.IsMatch(label, @"^\+?\d{7,15}$") ? "Phone" : label.StartsWith('@') ? "Username" : "Full name";
-                    if (label != "" && !card.Values.Any(v => v.Label != kind && Same(v.Label, v.Value, label)))
-                        card.Add(kind, label, $"{a.Name} · {name!.Display}");
+                    for (var i = 0; i < names.Count; i++)
+                    {
+                        // the name it shows: a number, address or @username as what it is, else a name
+                        var label = r.GetString(2 + i).Trim();
+                        var kind = new AccountId("", label).IsEmail ? "E-mail" : Regex.IsMatch(label, @"^\+?\d{7,15}$") ? "Phone" : label.StartsWith('@') ? "Username" : "Full name";
+                        if (label != "" && !card.Values.Any(v => v.Label != kind && Same(v.Label, v.Value, label)))
+                            card.Add(kind, label, $"{a.Name} · {names[i].Display}");
+                    }
                     card.Sources.Add(a.Name);
                 }
             }

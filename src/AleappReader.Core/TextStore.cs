@@ -26,7 +26,8 @@ public sealed class TextStore(string path)
 {
     public const string FileName = "_reader_text.db";
     public const string HasText = "text", Scanned = "no text (scanned)", PartlyScanned = "text, some pages scanned", NoText = "no text",
-        NotSupported = "not supported", TooLarge = "too large", Unreadable = "unreadable";
+        NotSupported = "not supported", TooLarge = "too large", Unreadable = "unreadable",
+        PartlyRead = "text, part not read"; // the method says which part
     public string Path => path;
     bool _schema;
 
@@ -88,12 +89,13 @@ public sealed class TextStore(string path)
         }
     }
 
-    /// <summary>Records a file and replaces its text parts.</summary>
-    public void Save(TextFile f, IReadOnlyList<(string Part, string Text)> parts)
+    /// <summary>Records a file and replaces its text parts, enumerated once (a database's rows streamed); how many were written.</summary>
+    public int Save(TextFile f, IEnumerable<(string Part, string Text)> parts)
     {
         var own = _con is null;
         var con = _con ?? Open();
         var tx = _tx ?? con.BeginTransaction();
+        var count = 0;
         using (var cmd = con.CreateCommand())
         {
             cmd.CommandText = """
@@ -118,15 +120,48 @@ public sealed class TextStore(string path)
             var text = ins.Parameters.Add("@t", SqliteType.Text);
             ins.Parameters.AddWithValue("@p", f.Path);
             ins.Parameters.AddWithValue("@m", f.Method);
-            foreach (var (p, t) in parts)
+            try
             {
-                part.Value = p;
-                text.Value = t;
-                ins.ExecuteNonQuery();
+                foreach (var (p, t) in parts)
+                {
+                    part.Value = p;
+                    text.Value = t;
+                    ins.ExecuteNonQuery();
+                    count++;
+                }
+            }
+            catch
+            {
+                // stopped part way (cancelled, the source failing): the file is not recorded, so it is read again, never
+                // taken as searched with half its text
+                using var undo = con.CreateCommand();
+                undo.CommandText = "DELETE FROM parts WHERE path=@p; DELETE FROM files WHERE path=@p";
+                undo.Parameters.AddWithValue("@p", f.Path);
+                undo.ExecuteNonQuery();
+                if (own) { tx.Commit(); con.Dispose(); }
+                throw;
             }
         }
         if (own) { tx.Commit(); con.Dispose(); }
         else if (++_pending % 500 == 0) { tx.Commit(); tx.Dispose(); _tx = con.BeginTransaction(); }
+        return count;
+    }
+
+    /// <summary>Sets a recorded file's status and method, its text kept (e.g. a database read but for a damaged table).</summary>
+    public void Note(string file, string status, string method)
+    {
+        var own = _con is null;
+        var con = _con ?? Open();
+        using (var cmd = con.CreateCommand())
+        {
+            cmd.Transaction = _tx;
+            cmd.CommandText = "UPDATE files SET status=@st, method=@m WHERE path=@p";
+            cmd.Parameters.AddWithValue("@p", file);
+            cmd.Parameters.AddWithValue("@st", status);
+            cmd.Parameters.AddWithValue("@m", method);
+            cmd.ExecuteNonQuery();
+        }
+        if (own) con.Dispose();
     }
 
     /// <summary>The files recorded with a status, e.g. the PDFs whose pages are scanned images.</summary>
@@ -174,7 +209,7 @@ public sealed class TextStore(string path)
         })) + ")";
         cmd.CommandText = $"""
             SELECT * FROM (SELECT f.path,f.size,f.sha256,f.kind,f.type,f.status,f.pages,p.method,p.id,p.part,p.text
-              FROM parts p JOIN files f ON f.path=p.path) WHERE {where}{kindSql} LIMIT {max}
+              FROM parts p JOIN files f ON f.path=p.path) WHERE {where}{kindSql} ORDER BY path, id LIMIT {max}
             """;
         using var r = cmd.ExecuteReader();
         var list = new List<TextHit>();
@@ -195,11 +230,20 @@ public static partial class ContentIndex
     /// <summary>The kinds of file whose text can be read.</summary>
     public static readonly IReadOnlyList<string> Kinds = [RawFiles.Documents, RawFiles.Databases, RawFiles.Plists, RawFiles.Structured, RawFiles.PlainText];
     public const long MaxBytes = 200L << 20;
-    // ponytail: rows past this per database are not read; raise it, or read the database in the SQLite reader.
-    public const int MaxRowsPerDatabase = 200_000;
 
     /// <summary>Reads the files of <paramref name="kinds"/> not read yet. Files named like nothing (most Android databases)
     /// are sniffed by their first bytes. Returns how many files were read now.</summary>
+    /// <summary>A file held open by this process alone, removed when closed (or when the process ends); null when another holds it.</summary>
+    internal static FileStream? Exclusive(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!);
+            return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } // held, or being deleted by its holder
+    }
+
     public static int Build(TextStore store, ExtractionFiles x, IReadOnlyCollection<string> kinds,
                             IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
     {
@@ -211,11 +255,16 @@ public static partial class ContentIndex
                                   RawFiles.Category(f.Path, "") is var byName && (kinds.Contains(byName) || byName == RawFiles.Other))
                       .Select(f => f.Path).ToList();
         if (todo.Count == 0) return 0;
+        // one LEXIS reads a case's files at a time: a second one, on the same case, would wait on the first one's write
+        // transaction and fail; it says so instead, and searches what is already read
+        using var reading = Exclusive(store.Path + ".reading")
+            ?? throw new IOException(Loc.T("Another LEXIS is reading the text of this extraction's files now: search again when it is done."));
         var paths = todo.Concat(kinds.Contains(RawFiles.Databases)
             ? todo.SelectMany(p => new[] { p + "-wal", p + "-shm", p + "-journal" }).Where(sizes.ContainsKey) : []).ToList();
-        var temp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LEXIS-text", Guid.NewGuid().ToString("N"));
+        var temp = System.IO.Path.Combine(TempWork.Root, "LEXIS-text", Guid.NewGuid().ToString("N"));
         var databases = new List<(string Rel, string Copy)>();
         var sidecars = new Dictionary<string, string>(StringComparer.Ordinal);
+        var lostSides = new HashSet<string>(StringComparer.Ordinal); // sidecars the extraction could not give
         int done = 0, read = 0;
         using var batch = store.Batch();
         void Next() => progress?.Report((++done, todo.Count));
@@ -239,38 +288,69 @@ public static partial class ContentIndex
                 }
                 if (type == "SQLite database")
                 {
-                    databases.Add((rel, CopyTo(Prefixed(head, n, s), temp)));
+                    databases.Add((rel, CopyTo(s, temp, head.AsSpan(0, n))));
                     return; // read after the pass, with its -wal and -journal
                 }
-                if (size > MaxBytes) store.Save(new TextFile(rel, size, "", kind, type, TextStore.TooLarge, 0, ""), []);
+                using var ms = new MemoryStream();
+                ms.Write(head, 0, n);
+                // the limit holds on the bytes read, not on the size a compressed file declares
+                if (size > MaxBytes || !ExtractionFiles.CopyAtMost(s, ms, MaxBytes - n)) store.Save(new TextFile(rel, size, "", kind, type, TextStore.TooLarge, 0, ""), []);
                 else
                 {
-                    using var ms = new MemoryStream();
-                    Prefixed(head, n, s).CopyTo(ms);
                     var bytes = ms.ToArray();
                     var (status, pages, method, parts) = Read(rel, type, kind, bytes);
                     store.Save(new TextFile(rel, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)), kind, type, status, pages, method), parts);
                 }
                 read++;
                 Next();
-            }, ct, _ => Next());
+            }, ct, rel =>
+            {
+                if (Sidecar(rel)) { lostSides.Add(rel); return; } // its database is read without it, and says so
+                // a file that could not be read stays in the store as unreadable: never as if it had been searched
+                store.Save(new TextFile(rel, sizes.GetValueOrDefault(rel), "", RawFiles.Category(rel, ""), "", TextStore.Unreadable, 0, ""), []);
+                Next();
+            });
             foreach (var (rel, copy) in databases)
             {
                 ct.ThrowIfCancellationRequested();
                 string? Side(string suffix) => sidecars.GetValueOrDefault(rel + suffix);
-                TextFile f;
-                List<(string, string)> parts = [];
                 string sha;
                 using (var fs = File.OpenRead(copy)) sha = Convert.ToHexStringLower(SHA256.HashData(fs));
+                // only the evidence database's opening is caught here: an error of the text store itself is never taken
+                // for the evidence being unreadable
+                SqliteFile? db = null;
+                SqliteConnection? con = null;
+                List<SqliteObject> tables;
                 try
                 {
-                    using var db = SqliteFile.Open(copy, System.IO.Path.GetFileName(rel), Side("-wal"), Side("-shm"), Side("-journal"));
-                    parts = Rows(db, ct);
-                    f = new TextFile(rel, sizes.GetValueOrDefault(rel), sha, RawFiles.Databases, "SQLite database", parts.Count > 0 ? TextStore.HasText : TextStore.NoText,
-                                     0, "SQLite rows" + (db.HasWal ? " (with the -wal)" : ""));
+                    db = SqliteFile.Open(copy, System.IO.Path.GetFileName(rel), Side("-wal"), Side("-shm"), Side("-journal"));
+                    tables = [.. db.Objects(true).Where(o => o.Type == "table" && !o.Name.StartsWith("sqlite_", StringComparison.Ordinal))];
+                    con = db.Connect(true);
                 }
-                catch (SqliteException e) { f = new TextFile(rel, sizes.GetValueOrDefault(rel), sha, RawFiles.Databases, "SQLite database", TextStore.Unreadable + ": " + e.Message, 0, ""); }
-                store.Save(f, parts);
+                catch (SqliteException e)
+                {
+                    con?.Dispose();
+                    db?.Dispose();
+                    store.Save(new TextFile(rel, sizes.GetValueOrDefault(rel), sha, RawFiles.Databases, "SQLite database", TextStore.Unreadable + ": " + e.Message, 0, ""), []);
+                    read++;
+                    Next();
+                    continue;
+                }
+                using (db)
+                using (con)
+                {
+                    // every row, streamed into the store: none held in memory; what could not be read is said in the method
+                    var gaps = new[] { "-wal", "-journal" }.Where(s => lostSides.Contains(rel + s))
+                        .Select(s => $"the {s} (it could not be read from the extraction)").ToList();
+                    var method = "SQLite rows" + (db.HasWal ? " (with the -wal)" : "");
+                    var f = new TextFile(rel, sizes.GetValueOrDefault(rel), sha, RawFiles.Databases, "SQLite database", TextStore.HasText, 0, method);
+                    var sides = gaps.Count;
+                    var n = store.Save(f, Rows(con, tables, gaps, ct));
+                    // a lost -wal may hold every row: any gap is said, also when the main file has no text
+                    var status = gaps.Count == 0 ? (n > 0 ? TextStore.HasText : TextStore.NoText)
+                               : n == 0 && gaps.Count > sides ? TextStore.Unreadable : TextStore.PartlyRead;
+                    if (status != TextStore.HasText) store.Note(rel, status, gaps.Count == 0 ? method : method + "; NOT read: " + string.Join("; ", gaps));
+                }
                 read++;
                 Next();
             }
@@ -279,21 +359,14 @@ public static partial class ContentIndex
         return read;
     }
 
-    /// <summary>The stream with the head already read from it put back in front.</summary>
-    static Stream Prefixed(byte[] head, int n, Stream rest)
-    {
-        var ms = new MemoryStream();
-        ms.Write(head, 0, n);
-        rest.CopyTo(ms);
-        ms.Position = 0;
-        return ms;
-    }
-
-    static string CopyTo(Stream s, string dir)
+    /// <summary>Copies the stream to a new file of the folder, after the head already read from it: straight to disk, a
+    /// database of any size.</summary>
+    static string CopyTo(Stream s, string dir, ReadOnlySpan<byte> head = default)
     {
         Directory.CreateDirectory(dir);
         var to = System.IO.Path.Combine(dir, Guid.NewGuid().ToString("N"));
         using var o = File.Create(to);
+        o.Write(head);
         s.CopyTo(o);
         return to;
     }
@@ -310,6 +383,12 @@ public static partial class ContentIndex
                 parts = Office(bytes);
                 return (parts.Count > 0 ? TextStore.HasText : TextStore.NotSupported, 0, "document XML", parts);
             }
+            if (type.StartsWith("OLE compound") && kind == RawFiles.Documents)
+            {
+                if (WordDocuments.DocText(bytes) is not { } doc) return (TextStore.NotSupported, 0, "", parts); // legacy .xls/.ppt
+                if (doc != "") parts.Add(("", doc));
+                return (parts.Count > 0 ? TextStore.HasText : TextStore.NoText, 0, "Word 97-2003 text (piece table)", parts);
+            }
             if (type is "Binary plist" or "XML plist")
             {
                 if (PlistTree.Read(bytes) is { } root) parts.Add(("", Leaves(root)));
@@ -320,7 +399,7 @@ public static partial class ContentIndex
                 parts.Add(("", text));
                 return (text.Trim() == "" ? TextStore.NoText : TextStore.HasText, 0, "text", parts);
             }
-            return (TextStore.NotSupported, 0, "", parts); // legacy .doc/.xls, iWork, binary XML
+            return (TextStore.NotSupported, 0, "", parts); // iWork, binary XML
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -386,43 +465,54 @@ public static partial class ContentIndex
         return sb.ToString();
     }
 
-    /// <summary>Each row with text as "column: value" lines, its part "table #rowid".</summary>
-    static List<(string, string)> Rows(SqliteFile db, CancellationToken ct)
+    /// <summary>Each row with text as "column: value" lines, its part "table #rowid": every row of every table, read as the
+    /// store takes them. A table that cannot be read (a virtual table whose module is missing, a damaged page) is skipped
+    /// and one that fails part way keeps the rows read before: both are added to <paramref name="gaps"/>.</summary>
+    static IEnumerable<(string, string)> Rows(SqliteConnection con, IReadOnlyList<SqliteObject> tables, List<string> gaps, CancellationToken ct)
     {
-        List<(string, string)> parts = [];
-        var tables = db.Objects(true).Where(o => o.Type == "table" && !o.Name.StartsWith("sqlite_", StringComparison.Ordinal)).ToList();
-        using var con = db.Connect(true);
         foreach (var t in tables)
         {
-            try
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = $"SELECT {(t.HasRowId ? "rowid, " : "")}* FROM {ArtifactQuery.Q(t.Name)}";
+            SqliteDataReader r;
+            try { r = cmd.ExecuteReader(); }
+            catch (SqliteException e) { gaps.Add($"table {t.Name} ({e.Message})"); continue; }
+            using (r)
             {
-                using var cmd = con.CreateCommand();
-                cmd.CommandText = $"SELECT {(t.HasRowId ? "rowid, " : "")}* FROM {ArtifactQuery.Q(t.Name)}";
-                using var r = cmd.ExecuteReader();
                 var first = t.HasRowId ? 1 : 0;
                 long n = 0;
-                while (r.Read() && parts.Count < MaxRowsPerDatabase)
+                while (true)
                 {
                     ct.ThrowIfCancellationRequested();
-                    n++;
-                    var sb = new StringBuilder();
-                    for (int i = first; i < r.FieldCount; i++)
+                    string? text;
+                    try
                     {
-                        if (r.IsDBNull(i)) continue;
-                        var v = r.GetValue(i) switch
-                        {
-                            string s => s,
-                            byte[] b when b.Length <= 65536 => RawFiles.AsText(b),
-                            byte[] => null,
-                            var o => Convert.ToString(o, CultureInfo.InvariantCulture),
-                        };
-                        if (!string.IsNullOrWhiteSpace(v)) sb.Append(r.GetName(i)).Append(": ").Append(v).Append('\n');
+                        if (!r.Read()) break;
+                        n++;
+                        text = RowText(r, first);
                     }
-                    if (sb.Length > 0) parts.Add(($"{t.Name} #{(t.HasRowId ? r.GetInt64(0) : n)}", sb.ToString()));
+                    catch (SqliteException e) { gaps.Add($"table {t.Name} after row {n - 1:N0} ({e.Message})"); break; }
+                    if (text is not null) yield return ($"{t.Name} #{(t.HasRowId ? r.GetInt64(0) : n)}", text);
                 }
             }
-            catch (SqliteException) { } // a virtual table whose module is missing
         }
-        return parts;
+    }
+
+    static string? RowText(SqliteDataReader r, int first)
+    {
+        var sb = new StringBuilder();
+        for (int i = first; i < r.FieldCount; i++)
+        {
+            if (r.IsDBNull(i)) continue;
+            var v = r.GetValue(i) switch
+            {
+                string s => s,
+                byte[] b when b.Length <= MaxBytes => RawFiles.AsText(b), // binary (a NUL early on) gives null
+                byte[] => null,
+                var o => Convert.ToString(o, CultureInfo.InvariantCulture),
+            };
+            if (!string.IsNullOrWhiteSpace(v)) sb.Append(r.GetName(i)).Append(": ").Append(v).Append('\n');
+        }
+        return sb.Length > 0 ? sb.ToString() : null;
     }
 }

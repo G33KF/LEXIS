@@ -11,9 +11,9 @@ __artifacts_v2__ = {
         ),
         "author": "@AlexisBrignoni",
         "creation_date": "2026-08-03",
-        "last_update_date": "2026-08-03",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Key IDs and record layouts are those of the open-source Telegram-iOS "
                  "client (Postbox metadata table t0 key 2; accounts-metadata JSON). The "
                  "metadata table is tableSpec(0) "
@@ -23,7 +23,11 @@ __artifacts_v2__ = {
                  "here for the key 2 record or the accounts-metadata JSON layout; their "
                  "field names are reported as stored. "
                  "The update state timestamp is the `state.date` field of the account "
-                 "state record in t0.",
+                 "state record in t0. Access Challenge Data Keys lists the key names of "
+                 "the accessChallengeData object in the accounts-metadata atomic-state "
+                 "file. That object belongs to the file, not to one account, so the same "
+                 "value is repeated on every account row read from that file. What each "
+                 "key name means is not established here.",
         "paths": (
             '*/telegram-data/accounts-metadata/atomic-state',
             '*/telegram-data/account-*/postbox/db/db_sqlite*'
@@ -47,9 +51,9 @@ __artifacts_v2__ = {
         ),
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-08-03",
-        "last_update_date": "2026-10-06",
+        "last_update_date": "2026-11-20",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Peer record field names (fn, ln, un, p, ph) follow the open-source "
                  "Telegram-iOS Postbox serialization. Contact-list membership is read "
                  "from the Postbox ContactTable (table t16; "
@@ -61,7 +65,9 @@ __artifacts_v2__ = {
                  "a summary. Original parser and research credit: @AlexisBrignoni. "
                  "Avatar images are matched "
                  "from telegram-peer-photo-size files in postbox/media and from the "
-                 "accounts-metadata Spotlight cache.",
+                 "accounts-metadata Spotlight cache."
+                 " This artifact needs both the peer table (t2) and the message table (t7). A "
+                 "Postbox database missing either one gives no rows and is noted in the run log.",
         "paths": (
             '*/telegram-data/account-*/postbox/db/db_sqlite*',
             '*/telegram-data/accounts-metadata/spotlight/p*/data.json',
@@ -79,28 +85,36 @@ __artifacts_v2__ = {
         "name": "Telegram Chats",
         "description": (
             "Parses the Telegram chat list from the Postbox chat list table, reporting each "
-            "chat with the time of its most recent message, whether it is pinned, whether it "
-            "sits in the main list or the archive, the number of messages stored for it and "
-            "the unread count."
+            "entry with the time of its top message, whether it is pinned, the group it "
+            "sits in (main list, archive or the stored group id), the number of messages "
+            "stored for it, the unread count and the entry type."
         ),
         "author": "@AlexisBrignoni",
         "creation_date": "2026-08-04",
-        "last_update_date": "2026-08-04",
+        "last_update_date": "2026-11-20",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "The chat list is table t9, the Postbox ChatListTable (tableSpec(9) in "
                  "Postbox.swift). Its key carries the whole entry, big-endian: a group id, "
                  "a pinning value, the timestamp, namespace and id of the top message, the "
                  "peer id and an entry type "
                  "(https://github.com/TelegramMessenger/Telegram-iOS/blob/"
                  "6ad963e5b62d354da79040f388ae2b9132fb17b8/submodules/Postbox/Sources/"
-                 "ChatListTable.swift#L145-L152). The entry type is not read here, so a "
-                 "hole entry (type 2) is listed like a chat. Group id 1 is the archive; "
-                 "every other group id is shown as Main. A "
+                 "ChatListTable.swift#L145-L152). The entry type is the last byte of the "
+                 "key: 1 is a message entry and 2 is a hole entry, per the "
+                 "ChatListEntryType enum in the same file (lines 43 to 46). Entry Type "
+                 "shows Message or Hole, and any other value as stored. A hole entry is "
+                 "kept as a row and is not a chat. Group id 0 is the root group in "
+                 "PeerGroup.swift and is shown as Main, group id 1 is shown as Archived, "
+                 "and any other group id is shown as the stored number. A "
                  "pinning value of 0 means the chat is not pinned. Unread counts come from "
                  "table t14, the MessageHistoryReadStateTable, whose id-based records carry "
                  "the count and a marked-unread flag. Names are resolved from the peer table "
-                 "(t2) and the stored message count from the message table (t7).",
+                 "(t2) and the stored message count from the message table (t7)."
+                 " This artifact needs both the peer table (t2) and the message table (t7). A "
+                 "Postbox database missing either one gives no rows and is noted in the run log, "
+                 "and chat list entries in t9 of such a database, hole entries included, are not "
+                 "reported.",
         "paths": (
             '*/telegram-data/account-*/postbox/db/db_sqlite*',
         ),
@@ -126,9 +140,9 @@ __artifacts_v2__ = {
         ),
         "author": "@AlexisBrignoni",
         "creation_date": "2026-08-05",
-        "last_update_date": "2026-08-05",
+        "last_update_date": "2026-11-20",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Table t54 is the Postbox DeviceContactImportInfoTable (tableSpec(54) in "
                  "Postbox.swift). The key is a one-byte prefix of 0 followed by the "
                  "normalised phone number, per TelegramDeviceContactImportIdentifier. The "
@@ -140,7 +154,8 @@ __artifacts_v2__ = {
                  "value the server returned for the number (ContactSyncManager.swift lines "
                  "360 to 378 at Telegram-iOS 6ad963e5); the client writes 0 when the server "
                  "returned none, or when the number already belonged to a known user with "
-                 "the same first and last name (line 297).",
+                 "the same first and last name (line 297)."
+                 " A Postbox database without table t54 gives no rows and is noted in the run log.",
         "paths": (
             '*/telegram-data/account-*/postbox/db/db_sqlite*',
         ),
@@ -159,9 +174,9 @@ __artifacts_v2__ = {
         ),
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-08-05",
-        "last_update_date": "2026-10-06",
+        "last_update_date": "2026-11-20",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Table t20 is the Postbox PeerPresenceTable (tableSpec(20) in Postbox.swift). "
                  "The record is a TelegramUserPresence: 'v' selects the status, where 0 is "
                  "none, 1 is present with the time in 't', which the client fills with either "
@@ -181,7 +196,8 @@ __artifacts_v2__ = {
                  "return a bucketed status rather than a time is not sourced here. The other "
                  "status labels remain existing interpretations; this change does not "
                  "verify them for all app versions. Original parser and research credit: "
-                 "@AlexisBrignoni.",
+                 "@AlexisBrignoni."
+                 " A Postbox database without table t20 gives no rows and is noted in the run log.",
         "paths": (
             '*/telegram-data/account-*/postbox/db/db_sqlite*',
         ),
@@ -203,7 +219,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-05",
         "last_update_date": "2026-08-09",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Table t12 is the Postbox MessageHistoryTagsTable (tableSpec(12) in "
                  "Postbox.swift). The whole entry is in the key, big-endian: peer id, tag "
                  "value, namespace, timestamp and message id, per the key function in "
@@ -240,9 +256,9 @@ __artifacts_v2__ = {
         ),
         "author": "@AlexisBrignoni",
         "creation_date": "2026-08-03",
-        "last_update_date": "2026-08-03",
+        "last_update_date": "2026-11-20",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Table t18 is the Postbox CachedPeerDataTable (tableSpec(18) in "
                  "Postbox.swift), keyed by peer id. Field names are taken from the "
                  "open-source Telegram-iOS client: CachedUserData encodes 'a' as about, "
@@ -259,7 +275,8 @@ __artifacts_v2__ = {
                  "matched to the app versions tested. The auto-delete "
                  "field wraps its value in a known/unknown record, so 'None set' means "
                  "Telegram cached the timer state and found none, while a blank means it "
-                 "was never cached. Peer names are resolved from the peer table (t2).",
+                 "was never cached. Peer names are resolved from the peer table (t2)."
+                 " A Postbox database without table t18 gives no rows and is noted in the run log.",
         "paths": (
             '*/telegram-data/account-*/postbox/db/db_sqlite*',
         ),
@@ -274,15 +291,15 @@ __artifacts_v2__ = {
         "name": "Telegram Settings",
         "description": (
             "Parses named Telegram settings from the shared accounts-metadata table t2 "
-            "and account Postbox table t35. Headline settings receive a placeholder when "
+            "and account Postbox table t35. When the settings table was read, headline settings receive a placeholder when "
             "no supported stored record is reported for the key. That placeholder does "
             "not establish whether the app uses a default value."
         ),
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-08-03",
-        "last_update_date": "2026-10-06",
+        "last_update_date": "2026-11-20",
         "requirements": "none",
-        "category": "Telegram",
+        "category": "Messaging",
         "notes": "Setting key IDs are taken from the open-source Telegram-iOS client "
                  "(SyncCore_Namespaces.swift PreferencesKeyValues/SharedDataKeyValues and "
                  "TelegramUIPreferences PostboxKeys.swift; application-specific keys are "
@@ -293,7 +310,9 @@ __artifacts_v2__ = {
                  "was reported for the key. This parser requires a four-byte key and a byte "
                  "value with a mapped key ID; an existing record with an unsupported shape "
                  "can also lead to a placeholder. Original parser and research credit: "
-                 "@AlexisBrignoni.",
+                 "@AlexisBrignoni."
+                 " A database without its settings table gives no rows, no placeholder, and a line"
+                 " in the run log.",
         "paths": (
             '*/telegram-data/accounts-metadata/db/db_sqlite*',
             '*/telegram-data/account-*/postbox/db/db_sqlite*'
@@ -317,7 +336,8 @@ import struct
 
 import mmh3
 
-from scripts.ilapfuncs import artifact_processor, open_sqlite_db_readonly, check_in_media, logfunc
+from scripts.ilapfuncs import (artifact_processor, check_in_media, get_sqlite_db_records, logfunc,
+                               open_sqlite_db_readonly)
 
 
 # --- Generic Postbox value decoding -----------------------------------------
@@ -437,13 +457,29 @@ def _account_id_from_path(path):
     return match.group(1) if match else ''
 
 
-def _postbox_dbs(files_found):
-    '''Yields (account_id, db_path) for each account Postbox database.'''
+def _missing_tables(db_path, tables):
+    '''The named tables a readable database does not hold. An unreadable database returns none,
+    so the read that follows reports its own error for that file.'''
+    present = {row[0] for row in get_sqlite_db_records(
+        db_path, "SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if not present:
+        return []
+    return [table for table in tables if table not in present]
+
+
+def _postbox_dbs(files_found, needs=()):
+    '''Yields (account_id, db_path) for each account Postbox database. A readable database
+    without a table in needs is logged and skipped.'''
     for file_found in files_found:
         path = str(file_found)
         normalized = path.replace('\\', '/')
         if normalized.endswith('/postbox/db/db_sqlite'):
-            yield _account_id_from_path(normalized), path
+            account_id = _account_id_from_path(normalized)
+            missing = _missing_tables(path, needs)
+            if missing:
+                logfunc(f'Telegram: account {account_id} skipped, no table {", ".join(missing)}')
+                continue
+            yield account_id, path
 
 
 # --- Telegram Accounts -------------------------------------------------------
@@ -459,7 +495,7 @@ def telegramAccounts(context):
         'Environment',
         'Master Datacenter',
         'Sort Order',
-        'App Passcode Lock',
+        'Access Challenge Data Keys',
     ]
     data_list = []
     source_paths = []
@@ -547,7 +583,7 @@ def telegramAccounts(context):
             info.get('environment', ''), info.get('datacenter', ''), '', '',
         ))
 
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path
 
 
@@ -627,10 +663,11 @@ def telegramContacts(context):
 
     contact_read_failures = 0
     contact_read_examples = 0
-    for account_id, db_path in _postbox_dbs(files_found):
+    for account_id, db_path in _postbox_dbs(files_found, needs=('t2', 't7')):
         db = open_sqlite_db_readonly(db_path)
         if db is None:
             continue
+        rows_before = len(data_list)
         try:
             cursor = db.cursor()
 
@@ -704,6 +741,9 @@ def telegramContacts(context):
             source_paths.append(db_path)
         except sqlite3.Error as err:
             logfunc(f'Telegram contacts: error reading {db_path}: {err}')
+            # Rows read before the error stay in the report, so their file is a source.
+            if len(data_list) > rows_before:
+                source_paths.append(db_path)
         finally:
             db.close()
 
@@ -712,11 +752,17 @@ def telegramContacts(context):
                 f'shown={contact_read_examples}, '
                 f'suppressed={contact_read_failures - contact_read_examples}; '
                 'membership may be incomplete.')
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path
 
 
 # --- Telegram Chats ----------------------------------------------------------
+
+# PeerGroupId raw values: 0 is the root group (PeerGroup.swift); 1 is the archive.
+_CHAT_GROUP_NAMES = {0: 'Main', 1: 'Archived'}
+# ChatListEntryType raw values, ChatListTable.swift.
+_CHAT_ENTRY_TYPES = {1: 'Message', 2: 'Hole'}
+
 
 def _read_chat_list_key(key):
     """Unpack a ChatListTable key.
@@ -731,7 +777,8 @@ def _read_chat_list_key(key):
     pinning = struct.unpack('>H', key[4:6])[0]
     timestamp = struct.unpack('>i', key[6:10])[0]
     peer_id = struct.unpack('>q', key[15:23])[0]
-    return group_id, pinning, timestamp, peer_id
+    entry_type = struct.unpack('>b', key[23:24])[0] if len(key) >= 24 else ''
+    return group_id, pinning, timestamp, peer_id, entry_type
 
 
 def _read_read_states(db):
@@ -791,11 +838,12 @@ def telegramChats(context):
         'Messages Stored',
         'Unread Count',
         'Marked Unread',
+        'Entry Type',
     ]
     data_list = []
     source_paths = []
 
-    for account_id, db_path in _postbox_dbs(context.get_files_found()):
+    for account_id, db_path in _postbox_dbs(context.get_files_found(), needs=('t2', 't7')):
         db = open_sqlite_db_readonly(db_path)
         if db is None:
             continue
@@ -826,7 +874,7 @@ def telegramChats(context):
                 entry = _read_chat_list_key(key)
                 if entry is None:
                     continue
-                group_id, pinning, timestamp, peer_id = entry
+                group_id, pinning, timestamp, peer_id, entry_type = entry
                 unread, marked = read_states.get(peer_id, (0, False))
                 data_list.append((
                     datetime.datetime.fromtimestamp(timestamp, tz=datetime.timezone.utc)
@@ -835,11 +883,12 @@ def telegramChats(context):
                     peer_id,
                     names.get(peer_id, ''),
                     types.get(peer_id, ''),
-                    'Archived' if group_id == 1 else 'Main',
+                    _CHAT_GROUP_NAMES.get(group_id, f'Group {group_id} (as stored)'),
                     'Yes' if pinning else '',
                     counts.get(peer_id, 0),
                     unread,
                     'Yes' if marked else '',
+                    _CHAT_ENTRY_TYPES.get(entry_type, entry_type),
                 ))
             source_paths.append(db_path)
         except sqlite3.Error as err:
@@ -847,7 +896,7 @@ def telegramChats(context):
         finally:
             db.close()
 
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path
 
 
@@ -869,7 +918,7 @@ def telegramDeviceContacts(context):
     data_list = []
     source_paths = []
 
-    for account_id, db_path in _postbox_dbs(context.get_files_found()):
+    for account_id, db_path in _postbox_dbs(context.get_files_found(), needs=('t54',)):
         db = open_sqlite_db_readonly(db_path)
         if db is None:
             continue
@@ -914,7 +963,7 @@ def telegramDeviceContacts(context):
         finally:
             db.close()
 
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path
 
 
@@ -966,7 +1015,7 @@ def telegramPeerPresence(context):
     data_list = []
     source_paths = []
 
-    for account_id, db_path in _postbox_dbs(context.get_files_found()):
+    for account_id, db_path in _postbox_dbs(context.get_files_found(), needs=('t20',)):
         db = open_sqlite_db_readonly(db_path)
         if db is None:
             continue
@@ -1001,7 +1050,7 @@ def telegramPeerPresence(context):
         finally:
             db.close()
 
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path
 
 
@@ -1062,7 +1111,7 @@ def telegramMessageTags(context):
         finally:
             db.close()
 
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path
 
 
@@ -1151,7 +1200,7 @@ def telegramCachedPeerData(context):
     data_list = []
     source_paths = []
 
-    for account_id, db_path in _postbox_dbs(context.get_files_found()):
+    for account_id, db_path in _postbox_dbs(context.get_files_found(), needs=('t18',)):
         db = open_sqlite_db_readonly(db_path)
         if db is None:
             continue
@@ -1231,7 +1280,7 @@ def telegramCachedPeerData(context):
         finally:
             db.close()
 
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path
 
 
@@ -1318,6 +1367,9 @@ def _format_setting_value(decoded):
 
 
 def _read_settings_table(db_path, table, core_names, app_names, scope, data_list):
+    if _missing_tables(db_path, (table,)):
+        logfunc(f'Telegram settings: {scope} database has no settings table ({table})')
+        return False
     db = open_sqlite_db_readonly(db_path)
     if db is None:
         return False
@@ -1374,5 +1426,5 @@ def telegramSettings(context):
                                     f'Account {account_id}', data_list):
                 source_paths.append(path)
 
-    source_path = '\n'.join(dict.fromkeys(source_paths)) if source_paths else 'Unknown'
+    source_path = '\n'.join(dict.fromkeys(source_paths))
     return data_headers, data_list, source_path

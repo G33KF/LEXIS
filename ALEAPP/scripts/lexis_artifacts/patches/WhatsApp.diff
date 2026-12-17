@@ -1,0 +1,281 @@
+--- a/scripts/artifacts/WhatsApp.py
++++ b/scripts/lexis_artifacts/WhatsApp.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/WhatsApp.py (ALEAPP upstream 21f72e2a) with the LEXIS changes. Not a plugin
++# (lexis_artifacts/base is not scanned): LEXIS_WhatsApp load it in place of the original.
+ __artifacts_v2__ = {
+     "get_whatsapp_contacts": {
+         "name": "WhatsApp - Contacts",
+@@ -466,6 +468,7 @@
+ import base64
+ import datetime
+ import os
++import re
+ import sqlite3
+ from xml.parsers.expat import ExpatError
+ 
+@@ -484,10 +487,17 @@
+ # What the message tables beside message record of each message, after Message Type.
+ _CONTENT_HEADERS = ('Content', 'Quoted Sender', 'Quoted Message', 'Reactions', 'Media File Hash (as stored)')
+ _NO_CONTENT = ('',) * len(_CONTENT_HEADERS)
++# LEXIS: Edited At, after the public columns of the message artifacts (_lexis_edits).
++_LEXIS_HEADERS = (('Edited At', 'datetime'),)
+ 
+ # The label ANDROID_MESSAGE_TYPE of the third-party b16f00t/whapa gives message_type 90 (libs/whacodes.py:103
+ # at c17ca34e570411280fa2ccd3db0b08394da246b3); no WhatsApp source.
+ _TYPE_LABELS = {90: 'Call'}
++# LEXIS: the other labels of the same catalog and of utility.py of KnugiHK/Whatsapp-Chat-Exporter; no WhatsApp source.
++_VIEW_ONCE = {42: 'View once picture', 43: 'View once video', 82: 'View once audio'}
++_TYPE_LABELS.update({4: 'Contact Card', 13: 'GIF', 14: 'Contact Cards', 15: 'Deleted For Everyone', 20: 'Sticker',
++                     42: 'View Once Picture', 43: 'View Once Video', 64: 'Deleted By Admin', 66: 'Poll',
++                     82: 'View Once Audio', 99: 'Album', 36: 'Disappearing Messages On Or Off'})
+ 
+ _MESSAGE_TYPE_CASE = '''CASE
+         WHEN message.message_type=0 THEN "Text"
+@@ -518,6 +528,27 @@
+     129: "the sender is not in the user's contacts",  # W:194
+ }
+ _CALL_RESULTS = {5: 'answered'}  # W:211, A:1064
++# LEXIS: the other values of the same catalogs; where the two differ both readings are given.
++_ACTION_LABELS.update({
++    1: 'group name changed', 2: 'group created by the user', 6: 'group icon changed',
++    7: 'removed from the broadcast list (whapa) or you were removed (WhatsApp-Chat-Exporter)',
++    8: 'message could not be sent to the group', 9: 'broadcast list created', 10: 'number changed',
++    18: 'security code changed', 19: 'chat end-to-end encrypted', 27: 'group description changed',
++    28: 'number changed', 29: 'only admins can edit the group settings', 30: 'all members can edit the group settings',
++    31: 'only admins can send messages to the group', 32: 'all members can send messages to the group',
++    47: 'official business account', 50: 'account changed from business to standard',
++    56: 'disappearing messages timer changed', 57: 'security code changed', 58: 'contact blocked or unblocked',
++    59: 'disappearing messages turned off', 68: 'default disappearing messages timer for new chats',
++    79: 'participant joined the group from the community', 81: 'community admin assigned',
++    82: 'community admin removed', 84: 'admin approval to join the group turned on', 87: 'community deactivated',
++    91: 'group or community settings changed', 132: 'channel created',
++    134: 'privacy notice on joining or creating a channel', 137: 'any community member can add groups',
++    138: 'only community admins can add groups', 144: 'welcome to the community',
++    145: 'approval review of a group joining the community', 148: 'welcome to the General group (community created)',
++    149: 'welcome to the General group (joined)'})
++_CALL_RESULTS.update({0: 'cancelled or missed', 2: 'not answered', 3: 'unavailable',
++                      4: 'rejected by all participants (whapa) or cancelled or missed (WhatsApp-Chat-Exporter)',
++                      7: 'cancelled or missed', 8: 'joined a group voice chat'})
+ 
+ 
+ def _str_to_utc(value):
+@@ -651,6 +682,100 @@
+     return ', '.join(parts)
+ 
+ 
++def _timer(seconds):
++    """A disappearing-messages timer in seconds as days or hours, with the stored value; 0 is off."""
++    if not isinstance(seconds, int):
++        return f'{seconds} (as stored)'
++    if seconds == 0:
++        return 'off (setting_duration 0)'
++    unit = (f'{seconds // 86400} days' if seconds % 86400 == 0 else f'{seconds // 3600} hours' if seconds % 3600 == 0
++            else f'{seconds} seconds')
++    return f'{unit} (setting_duration {seconds})'
++
++
++def _vcard(text):
++    """(name, phone numbers) of a vCard: its FN and TEL values, folded lines joined."""
++    lines = re.sub(r'\r?\n[ \t]', '', str(text or '')).splitlines()
++    name = next((l.split(':', 1)[1].strip() for l in lines if re.match(r'(?i)^(?:[\w-]+\.)?FN[;:]', l) and ':' in l), '')
++    tels = [l.split(':', 1)[1].strip() for l in lines if re.match(r'(?i)^(?:[\w-]+\.)?TEL[;:]', l) and ':' in l]
++    return name, [t for t in tels if t]
++
++
++def _lexis_contents(connection, tables, add):
++    """LEXIS: adds to Content what deleted, view once, poll, contact card and disappearing-timer messages were, and
++    the calls of a database with message_call_log but no call_log."""
++    types = dict(connection.execute(f'SELECT _id, message_type FROM message WHERE message_type IN '
++                                    f'(15, 64, {", ".join(map(str, _VIEW_ONCE))})')) if 'message' in tables else {}
++    revoked = set()
++    if 'message_revoked' in tables:
++        # older schemas lack admin_jid_row_id and revoke_timestamp (whatsAppExtended's revoked messages notes)
++        cols = {c[1] for c in connection.execute('PRAGMA table_info(message_revoked)')}
++        admin, when = 'admin_jid_row_id' in cols, 'revoke_timestamp' in cols
++        for row_id, admin_jid, at in connection.execute(
++                f"SELECT r.message_row_id, {'j.raw_string' if admin else 'NULL'}, "
++                f"{'r.revoke_timestamp' if when else 'NULL'} FROM message_revoked r"
++                + (' LEFT JOIN jid j ON j._id = r.admin_jid_row_id' if admin else '')):
++            text = (f'Deleted by admin {admin_jid}'.strip() if admin_jid or types.get(row_id) == 64
++                    else 'Deleted for everyone')
++            at = _ms_to_utc(at)
++            add(row_id, text + (f' at {at:%Y-%m-%d %H:%M:%S} UTC' if at else ''))
++            revoked.add(row_id)
++    for row_id, kind in types.items():
++        if kind in _VIEW_ONCE:
++            add(row_id, _VIEW_ONCE[kind])
++        elif row_id not in revoked:
++            add(row_id, 'Deleted by admin' if kind == 64 else 'Deleted for everyone')
++    if 'message_poll_option' in tables:
++        polls = {}
++        votes = 'vote_total' in {c[1] for c in connection.execute('PRAGMA table_info(message_poll_option)')}
++        for row_id, option, total in connection.execute(
++                f"SELECT message_row_id, option_name, {'vote_total' if votes else 'NULL'} FROM message_poll_option "
++                'ORDER BY message_row_id, rowid'):
++            polls.setdefault(row_id, []).append(f'{option} ({total})' if total is not None else str(option))
++        for row_id, options in polls.items():
++            add(row_id, 'Poll: ' + ', '.join(options))
++    if 'message_vcard' in tables:
++        for row_id, card in connection.execute('SELECT message_row_id, vcard FROM message_vcard ORDER BY rowid'):
++            name, tels = _vcard(card)
++            add(row_id, ' '.join(p for p in ('Contact card:', name, ', '.join(tels)) if p))
++    if 'message_ephemeral_setting' in tables:
++        for row_id, seconds in connection.execute('SELECT message_row_id, setting_duration FROM message_ephemeral_setting'):
++            add(row_id, f'Disappearing messages timer: {_timer(seconds)}')
++    if 'message_call_log' in tables and 'call_log' not in tables:
++        for (row_id,) in connection.execute('SELECT message_row_id FROM message_call_log'):
++            add(row_id, 'Call: call_log holds no row with its call_log_row_id')
++
++
++def _lexis_edits(db):
++    """LEXIS: {message _id: Edited At}, the latest message_edit_info edited_timestamp, 'Yes' when the table records the
++    edit without one."""
++    edits = {}
++    try:
++        cols = {c[1] for c in db.execute('PRAGMA table_info(message_edit_info)')}
++        if 'message_row_id' in cols:
++            at = 'edited_timestamp' if 'edited_timestamp' in cols else 'NULL'
++            for row_id, at in db.execute(f'SELECT message_row_id, {at} FROM message_edit_info'):
++                edits[row_id] = max(edits.get(row_id, 0), at if isinstance(at, int) and at > 0 else 0)
++    except sqlite3.Error as exc:
++        logfunc(f'WhatsApp: Edited At not read: {exc}')
++    return {k: _ms_to_utc(at) or 'Yes' for k, at in edits.items()}
++
++
++class _Tolerant:
++    """LEXIS: msgstore.db for _contents, a read the schema cannot run giving no rows, so a table or column the database
++    lacks leaves out only its own part of the content columns."""
++
++    def __init__(self, db):
++        self.db = db
++
++    def execute(self, sql, *args):
++        try:
++            return self.db.execute(sql, *args)
++        except sqlite3.Error as exc:
++            logfunc(f'WhatsApp: part of the message content columns not read: {exc}')
++            return iter(())
++
++
+ def _contents(connection):
+     """{message _id: the _CONTENT_HEADERS values}: what the row was (calls, system events and the rows of
+     each message_system_<name> table), the message_quoted sender and text, the message_add_on_reaction
+@@ -662,6 +787,7 @@
+     def add(row_id, text):
+         out.setdefault(row_id, []).append(text)
+ 
++    _lexis_contents(connection, tables, add)
+     # A call in the chat: audio or video and the duration as call_log stores them, the result as the
+     # catalogs read it; a call_log row that is gone is said so.
+     if {'message_call_log', 'call_log'} <= tables:
+@@ -735,7 +861,7 @@
+ def _message_contents(db):
+     """_contents of msgstore.db, empty when its tables cannot be read."""
+     try:
+-        return _contents(db)
++        return _contents(_Tolerant(db))
+     except sqlite3.Error as exc:
+         logfunc(f'WhatsApp: message content columns not read: {exc}')
+         return {}
+@@ -907,19 +1033,20 @@
+         ORDER BY message.timestamp ASC
+         ''')
+         contents = _message_contents(db)
++        edits = _lexis_edits(db)
+         for row in rows:
+             data_list.append((_str_to_utc(row[0]), _str_to_utc(row[1]), _str_to_utc(row[14]),
+                               row[4], row[2], row[6], _media(row[7]), row[3],
+                               row[5]) + contents.get(row[16], _NO_CONTENT)
+                              + (row[7], row[8], row[9], row[10], row[11],
+-                                row[12], row[13], row[15]))
++                                row[12], row[13], row[15], edits.get(row[16], '')))
+         db.close()
+ 
+     data_headers = (('Message Timestamp', 'datetime'), ('Received Timestamp', 'datetime'),
+                     ('Final Location Timestamp', 'datetime'), 'Message Direction',
+                     'Other Participant WA User Name', 'Message', ('Media', 'media'),
+                     'Sending Party JID', 'Message Type') + _CONTENT_HEADERS + ('Local Path To Media',
+-                    'Media File Size') + _LOCATION_HEADERS + ('Other Participant JID',)
++                    'Media File Size') + _LOCATION_HEADERS + ('Other Participant JID',) + _LEXIS_HEADERS
+     return data_headers, data_list, source
+ 
+ 
+@@ -965,19 +1092,20 @@
+             message_location.rowid, wa_contacts.rowid
+         ''')
+         contents = _message_contents(db)
++        edits = _lexis_edits(db)
+         for row in rows:
+             data_list.append((_str_to_utc(row[0]), _str_to_utc(row[1]), _str_to_utc(row[15]),
+                               row[5], row[3], row[2], row[7], _media(row[8]), row[4],
+                               row[6]) + contents.get(row[17], _NO_CONTENT)
+                              + (row[8], row[9], row[10], row[11],
+-                                row[12], row[13], row[14], row[16]))
++                                row[12], row[13], row[14], row[16], edits.get(row[17], '')))
+         db.close()
+ 
+     data_headers = (('Message Timestamp', 'datetime'), ('Received Timestamp', 'datetime'),
+                     ('Final Location Timestamp', 'datetime'), 'Message Direction',
+                     'Sending Party', 'Conversation Name', 'Message', ('Media', 'media'),
+                     'Sending Party JID', 'Message Type') + _CONTENT_HEADERS + ('Local Path To Media',
+-                    'Media File Size') + _LOCATION_HEADERS + ('Group JID',)
++                    'Media File Size') + _LOCATION_HEADERS + ('Group JID',) + _LEXIS_HEADERS
+     return data_headers, data_list, source
+ 
+ 
+@@ -1102,7 +1230,8 @@
+             jid.raw_string,
+             {server_id},
+             {reaction},
+-            message_media.file_size
++            message_media.file_size,
++            message._id
+         FROM message
+         JOIN chat ON chat._id=message.chat_row_id
+         JOIN jid ON jid._id=chat.jid_row_id{joins}
+@@ -1110,15 +1239,18 @@
+         WHERE jid.raw_string LIKE '%@newsletter'
+         ORDER BY message.timestamp ASC, message._id ASC
+         ''')
++        contents = _message_contents(db)
++        edits = _lexis_edits(db)
+         for row in rows:
+             data_list.append((_str_to_utc(row[0]), _str_to_utc(row[1]), row[2], row[3], row[4],
+-                              _media(row[5]), row[6], row[7], row[8], row[9], row[5], row[10]))
++                              _media(row[5]), row[6], row[7], row[8], row[9], row[5], row[10])
++                             + contents.get(row[11], _NO_CONTENT) + (edits.get(row[11], ''),))
+         db.close()
+ 
+     data_headers = (('Message Timestamp', 'datetime'), ('Received Timestamp', 'datetime'),
+                     'Message Direction', 'Channel Name', 'Message', ('Media', 'media'),
+                     'Message Type', 'Channel JID', 'Server Message ID', 'Reaction From Me',
+-                    'Local Path To Media', 'Media File Size')
++                    'Local Path To Media', 'Media File Size') + _CONTENT_HEADERS + _LEXIS_HEADERS
+     return data_headers, data_list, source
+ 
+ 
+@@ -1167,11 +1299,12 @@
+             data_list.append((data['version'], data['push_name'], data['my_current_status'], data['cc'],
+                               data['ph'], data[reg + 'country_code'], data[reg + 'phone_number'],
+                               data[reg + 'verification_state'],
+-                              ', '.join(context.get_relative_path(p) for p in read)))
++                              ', '.join(context.get_relative_path(p) for p in read),
++                              os.path.basename(os.path.dirname(os.path.dirname(paths[0])))))
+ 
+     data_headers = ('Version', 'Name', 'User Status', 'Country Code', 'Mobile Number',
+                     'Registration Screen Country Code', 'Registration Screen Phone Number',
+-                    'Registration Screen Verification State (as stored)', 'Source Files')
++                    'Registration Screen Verification State (as stored)', 'Source Files', 'Package')
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 
+@@ -1265,6 +1398,8 @@
+ 
+ 
+ _AVATAR_KINDS = {'s.whatsapp.net': 'Contact', 'g.us': 'Group', 'newsletter': 'Channel'}
++# LEXIS: the other suffixes the LEXIS reading names
++_AVATAR_KINDS.update({'lid': 'Contact (LID)', 'bot': 'Bot', 'broadcast': 'Broadcast list'})
+ 
+ 
+ @artifact_processor

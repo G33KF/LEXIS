@@ -7,7 +7,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "CoverMe",
+        "category": "Messaging",
         "notes": "One row per row of VirtualNumberTable in Documents/miliao.db. The app names "
                  "every column in this database fieldN, so a column's meaning is taken from the "
                  "values it holds rather than from its name, and any column whose meaning the "
@@ -37,7 +37,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "CoverMe",
+        "category": "Messaging",
         "notes": "One row per row of KVirtualNumberCallHistoryTable in Documents/miliao.db. The "
                  "app names every column in this database fieldN, so a column's meaning is taken "
                  "from the values it holds rather than from its name, and any column whose "
@@ -66,7 +66,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "CoverMe",
+        "category": "Messaging",
         "notes": "One row per row of the sms table in Documents/miliao.db. The app names every "
                  "column in this database fieldN, so a column's meaning is taken from the values "
                  "it holds rather than from its name, and any column whose meaning the values did "
@@ -113,7 +113,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-06",
         "last_update_date": "2026-09-06",
         "requirements": "none",
-        "category": "CoverMe",
+        "category": "Messaging",
         "notes": "One row per row of loginTimesTable in Documents/miliao.db. The app names every "
                  "column in this database fieldN, so a column's meaning is taken from the values "
                  "it holds rather than from its name, and any column whose meaning the values did "
@@ -142,7 +142,7 @@ import os
 import re
 from datetime import datetime, timezone
 
-from scripts.ilapfuncs import (artifact_processor, does_table_exist_in_db,
+from scripts.ilapfuncs import (artifact_processor, is_sqlite_sidecar, does_table_exist_in_db,
                                get_sqlite_db_records, logfunc)
 
 _CONTAINER = re.compile(r'(.*/Containers/Data/Application/[^/]+)/', re.I)
@@ -153,7 +153,7 @@ def _stores(files_found):
     seen = []
     for found in files_found:
         path = str(found)
-        if os.path.isdir(path) or path.endswith(('-wal', '-shm')):
+        if os.path.isdir(path) or is_sqlite_sidecar(path):
             continue
         if os.path.basename(path) == 'miliao.db' and path not in seen:
             seen.append(path)

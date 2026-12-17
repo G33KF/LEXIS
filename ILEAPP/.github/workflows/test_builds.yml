@@ -26,6 +26,10 @@ on:
     paths:
       - 'packaging/**'
       - 'requirements.txt'
+      - 'admin/scripts/install_requirements.py'
+      - 'LICENSES/**'
+      # data/ ships in the bundle and gives the build its version
+      - 'data/**'
       - 'admin/scripts/fetch_unifiedlog_iterator.py'
       - '.github/workflows/test_builds.yml'
 
@@ -75,7 +79,7 @@ jobs:
         # cryptography publishes no win_arm64 wheels at all (49.0.0 checked), so on
         # Windows-on-ARM pip builds it from source: Rust is on the runner already,
         # OpenSSL is not. Everything else heavy (numpy, pandas, pillow, mmh3,
-        # pillow_heif) ships cp314 win_arm64 wheels, and pycryptodome covers it with
+        # heicreader) ships cp314 win_arm64 wheels, and pycryptodome covers it with
         # an abi3 wheel - cryptography is the one wall.
         if: matrix.os == 'windows-11-arm'
         shell: pwsh
@@ -154,13 +158,18 @@ jobs:
             python packaging/build.py smoke
           fi
 
-      - name: Phase 2, the installer (Windows)
+      # Windows ships only the single-file executable, in its portable zip; see release.yml.
+      # The folder build above is still made here, for the frozen log filter check, and
+      # costs no signing. Nothing here is signed: signing is release.yml's.
+      - name: Phase 1, the single-file executable (Windows)
         if: runner.os == 'Windows'
         shell: bash
-        run: |
-          choco install innosetup --no-progress -y
-          python packaging/build.py installer
-          ls -l dist/iLEAPP-Setup-*.exe
+        run: python packaging/build.py exe --onefile
+
+      - name: Smoke test the single-file executable (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python packaging/build.py smoke --onefile
 
       - name: Phase 2, the disk image (macOS)
         if: runner.os == 'macOS'
@@ -177,7 +186,7 @@ jobs:
           python packaging/build.py installer
           ls -l dist/iLEAPP-*.AppImage
 
-      # Windows and Linux ship the one-folder build as well as their installer.
+      # The one-folder build, with Windows' single-file executable and Linux's AppImage.
       - name: Upload the build (Windows, Linux)
         if: runner.os != 'macOS'
         uses: actions/upload-artifact@v7
@@ -185,7 +194,7 @@ jobs:
           name: ileapp-${{ matrix.name }}-test
           path: |
             dist/iLEAPP/
-            dist/iLEAPP-Setup-*.exe
+            dist/ileapp.exe
             dist/iLEAPP-*.AppImage
           retention-days: 14
           if-no-files-found: error

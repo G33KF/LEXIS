@@ -100,7 +100,9 @@ public sealed class TesseractOcr : IDisposable
                 if (File.Exists(path) && SHA256.HashData(File.ReadAllBytes(path)).AsSpan().SequenceEqual(SHA256.HashData(bytes))) continue;
                 var temp = path + $".{Environment.ProcessId}.tmp";
                 File.WriteAllBytes(temp, bytes);
-                File.Move(temp, path, true);
+                try { File.Move(temp, path, true); }
+                // another LEXIS wrote the same model at this moment, or has it open: the same bytes are there, use them
+                catch (IOException) when (File.Exists(path) && SHA256.HashData(File.ReadAllBytes(path)).AsSpan().SequenceEqual(SHA256.HashData(bytes))) { File.Delete(temp); }
             }
             return dir;
         }

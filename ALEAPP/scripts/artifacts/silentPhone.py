@@ -8,7 +8,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Silent Phone",
+        "category": "Messaging",
         "notes": "com.silentcircle.silentphone keeps its messages in encrypted "
                  "databases that this artifact does not open. Those are repo_store_enc.db, a "
                  "per-account file ending _axo_store_enc.db, message_indexes.db and "
@@ -55,7 +55,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Silent Phone",
+        "category": "Messaging",
         "notes": "Every entry from the preference files the application itself writes is "
                  "reported, so entries added by later versions still appear and nothing is "
                  "filtered on a guess at which names matter. Those are the files named "
@@ -71,7 +71,7 @@ __artifacts_v2__ = {
                  "stored and no date is derived from it. Store names the file each row came "
                  "from.",
         "paths": ('*/com.silentcircle.silentphone/shared_prefs/*.xml',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "user",
         "sample_data": {
             "pixel3_a12": "Android 12 | com.silentcircle.silentphone | 63 rows",
@@ -87,7 +87,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-08-30",
         "requirements": "none",
-        "category": "Silent Phone",
+        "category": "Messaging",
         "notes": "The app keeps files under cache/objects in a directory "
                  "named for the two parties joined by an underscore, three colons and an underscore, "
                  "then a directory named "
@@ -111,7 +111,7 @@ __artifacts_v2__ = {
                  "in one conversation were present on one corpus and two in one conversation on "
                  "the other.",
         "paths": ('*/com.silentcircle.silentphone/cache/objects/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "paperclip",
         "sample_data": {
             "pixel3_a12": "Android 12 | com.silentcircle.silentphone | 3 rows",
@@ -129,10 +129,9 @@ from scripts.ilapfuncs import (
     artifact_processor,
     convert_unix_ts_to_utc,
     get_sqlite_db_records,
-    logfunc,
+    logfunc, is_sqlite_sidecar,
 )
 
-SIDECARS = ('-wal', '-shm', '-journal')
 
 # The two parties in an object cache directory are joined by an underscore, three
 # colons and an underscore. The seeker replaces a colon when it stages a file, so
@@ -145,7 +144,7 @@ def _files(context, keep):
     found = []
     for file_found in unique_files(context):
         file_found = str(file_found)
-        if os.path.isdir(file_found) or file_found.endswith(SIDECARS):
+        if os.path.isdir(file_found) or is_sqlite_sidecar(file_found):
             continue
         if keep(file_found):
             found.append(file_found)

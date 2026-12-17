@@ -32,8 +32,8 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
 
     public string Title => _f.Name;
     public string Origin { get; }
-    public string FileInfo => $"Read from a temporary copy: the evidence file is not opened. Write-ahead log: {(_f.HasWal ? "present" : "none")}. " +
-                              $"Rollback journal: {(_f.Journal is null ? "none" : "present, read only by the carver (never rolled back)")}.";
+    public string FileInfo => Core.Loc.T("Read from a temporary copy: the evidence file is not opened.") + " " + Core.Loc.T("Write-ahead log: {0}.", _f.HasWal ? Core.Loc.T("present") : Core.Loc.T("none")) + " " +
+                              Core.Loc.T("Rollback journal: {0}.", _f.Journal is null ? Core.Loc.T("none") : Core.Loc.T("present, read only by the carver (never rolled back)"));
     public bool HasWal => _f.HasWal;
 
     [ObservableProperty] private IReadOnlyList<SqliteObject> objects = [];
@@ -51,6 +51,12 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
     [ObservableProperty] private ImageSource? cellImage;
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NextCommand), nameof(PreviousCommand))] private bool paged;
     [ObservableProperty] private bool busy;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasSavedQueries))] private IReadOnlyList<SavedQuery> savedQueries = [];
+    public bool HasSavedQueries => SavedQueries.Count > 0;
+    [ObservableProperty] private SavedQuery? selectedQuery;
+    /// <summary>Where the examiner's own saved queries are read from, shown in the list's tooltip.</summary>
+    public static string UserQueriesFile { get; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AleappReader", "sqlite_queries.json");
 
     public SqliteViewModel(SqliteFile f, string origin)
     {
@@ -65,17 +71,26 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
         try
         {
             Objects = _f.Objects(ApplyWal);
+            SavedQueries = SqliteQueryLibrary.For(SqliteQueryLibrary.Load(UserQueriesFile, out var problem), Objects.Where(o => o.Type == "table").Select(o => o.Name));
+            if (problem != "") Status = problem;
             WalText = !_f.HasWal ? "" : _f.WalDifference() is { Count: > 0 } d
-                ? "The write-ahead log changes: " + string.Join(", ", d.Select(x => $"{x.Table} ({N(x.MainOnly)} rows in the main file alone, {N(x.WithWal)} with the log)"))
-                : "The write-ahead log changes no table's row count (rows can still differ: carve to see older versions).";
+                ? Core.Loc.T("The write-ahead log changes") + ": " + string.Join(", ", d.Select(x => Core.Loc.T("{0} ({1} rows in the main file alone, {2} with the log)", x.Table, N(x.MainOnly), N(x.WithWal))))
+                : Core.Loc.T("The write-ahead log changes no table's row count (rows can still differ: carve to see older versions).");
             Selected = Objects.FirstOrDefault(o => o.Name == name) ?? Objects.FirstOrDefault(o => o.Type == "table");
         }
-        catch (SqliteException e) { Status = "Cannot read the database: " + e.Message; }
+        catch (SqliteException e) { Status = Core.Loc.T("Cannot read the database: {0}", e.Message); }
     }
 
-    static string N(long? n) => n is { } v ? v.ToString("N0", CultureInfo.InvariantCulture) : "no table";
+    static string N(long? n) => n is { } v ? v.ToString("N0", CultureInfo.CurrentCulture) : Core.Loc.T("no table");
 
     partial void OnApplyWalChanged(bool value) => Load();
+
+    partial void OnSelectedQueryChanged(SavedQuery? value)
+    {
+        if (value is null) return;
+        Sql = value.Sql;
+        RunSql();
+    }
 
     partial void OnSelectedChanged(SqliteObject? value)
     {
@@ -88,7 +103,7 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
             Sql = $"SELECT * FROM {ArtifactQuery.Q(value.Name)}";
             RunSql();
         }
-        else { (Columns, Rows, Paged) = ([], [], false); Status = $"{value.Type} on {value.Table}: see its schema"; }
+        else { (Columns, Rows, Paged) = ([], [], false); Status = Core.Loc.T("{0} on {1}: see its schema", value.Type, value.Table); }
     }
 
     [RelayCommand]
@@ -104,7 +119,7 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
             Columns = ["rowid", .. p.Columns.Select(c => c.Display)];
             Rows = p.Rows.Select(r => new SqlRow([r.RowId.ToString(CultureInfo.InvariantCulture), .. r.Values.Select(Text)], [r.RowId, .. r.Values])).ToList();
             Paged = true;
-            Status = _total == 0 ? "No rows" : $"Rows {_offset + 1:N0}–{_offset + Rows.Count:N0} of {_total:N0}{(Filter.Trim() == "" ? "" : " matching the filter")}";
+            Status = _total == 0 ? Core.Loc.T("No rows") : Filter.Trim() == "" ? Core.Loc.T("Rows {0:N0}–{1:N0} of {2:N0}", _offset + 1, _offset + Rows.Count, _total) : Core.Loc.T("Rows {0:N0}–{1:N0} of {2:N0} matching the filter", _offset + 1, _offset + Rows.Count, _total);
         }
         catch (SqliteException e) { Status = e.Message; }
     }
@@ -133,7 +148,7 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
             var r = _f.Run(Sql, ApplyWal);
             Columns = r.Columns;
             Rows = r.Rows.Select(v => new SqlRow(v.Select(Text).ToArray(), v)).ToList();
-            Status = $"{Rows.Count:N0} rows{(r.Cut ? " (the first ones only)" : "")}";
+            Status = Core.Loc.T("{0:N0} rows", Rows.Count) + (r.Cut ? " " + Core.Loc.T("(the first ones only)") : "");
         }
         catch (Exception e) when (e is SqliteException or InvalidOperationException) { (Columns, Rows, Status) = ([], [], e.Message); }
     }
@@ -143,9 +158,9 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
     async Task Carve(string? scope)
     {
         Busy = true;
-        Status = "Carving free space, older page versions and the journal…";
+        Status = Core.Loc.T("Carving free space, older page versions and the journal…");
         try { _carved ??= await Task.Run(() => _f.Carve()); }
-        catch (Exception e) when (e is IOException or SqliteException) { Status = "Carving failed: " + e.Message; return; }
+        catch (Exception e) when (e is IOException or SqliteException) { Status = Core.Loc.T("Carving failed: {0}", e.Message); return; }
         finally { Busy = false; }
         Paged = false;
         var one = scope != "all" && Selected is { Type: "table" } t ? t.Name : null;
@@ -163,7 +178,7 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
                 .Select(x => new SqlRow([x.r.Table, .. Meta(x.r), x.values], [x.r.Table, x.r.Kind, x.r.Confidence, x.r.Origin, x.r.Page, x.r.Offset, x.r.RowId, x.values], x.r)).ToList();
         }
         var kinds = string.Join(", ", recs.GroupBy(r => r.Kind).Select(g => $"{g.Count():N0} {g.Key}"));
-        Status = $"{recs.Count:N0} records recovered{(one is null ? " from every table" : " of " + one)}{(kinds == "" ? "" : ": " + kinds)}. Live rows are never repeated.";
+        Status = (one is null ? Core.Loc.T("{0:N0} records recovered from every table", recs.Count) : Core.Loc.T("{0:N0} records recovered of {1}", recs.Count, one)) + (kinds == "" ? "" : ": " + kinds) + ". " + Core.Loc.T("Live rows are never repeated.");
         Notes = string.Join("\n", _carved.Notes);
     }
 
@@ -179,7 +194,8 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
         _ => v.ToString() ?? "",
     };
 
-    /// <summary>The selected cell decoded: text, the epochs a number reads as, a BLOB as binary plist, image and hex.</summary>
+    /// <summary>The selected row, every column as shown, then its selected cell decoded: text, the epochs a number reads as,
+    /// a BLOB as binary plist, image and hex.</summary>
     public void Inspect(SqlRow? row, int column)
     {
         CellImage = null;
@@ -191,7 +207,7 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
             case null: Cell = $"{name}: NULL"; break;
             case byte[] b:
                 var type = RawFiles.Sniff(b);
-                var parts = new List<string> { $"{name}: {b.Length:N0} bytes{(type == "" ? "" : ", " + type)}" };
+                var parts = new List<string> { Core.Loc.T("{0}: {1:N0} bytes", name, b.Length) + (type == "" ? "" : ", " + type) };
                 if (PlistTree.Blob(b) is { } tree) parts.Add(PlistTree.ToText(tree));
                 if (type.EndsWith("image", StringComparison.Ordinal)) CellImage = Image(b);
                 parts.Add(RawFiles.HexDump(b.AsSpan(0, Math.Min(b.Length, 64 << 10)), 0));
@@ -202,28 +218,18 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
                 Cell = $"{name}: {s}" + (ValueFormatter.TimestampCandidates(s) is { } t ? "\n\n" + t : "");
                 break;
         }
+        var all = Columns.Take(row.Cells.Length).Select((c, i) => $"{c}: {row.Cells[i]}");
+        Cell = string.Join("\n", all) + "\n\n── " + Core.Loc.T("Selected cell") + " ──\n" + Cell;
     }
 
-    internal static ImageSource? Image(byte[] b)
-    {
-        try
-        {
-            var img = new BitmapImage();
-            img.BeginInit();
-            img.CacheOption = BitmapCacheOption.OnLoad;
-            img.StreamSource = new MemoryStream(b);
-            img.EndInit();
-            img.Freeze();
-            return img;
-        }
-        catch (Exception e) when (e is NotSupportedException or FileFormatException or IOException) { return null; }
-    }
+    // a blob that declares a huge picture is decoded at most 2048 wide, never in full
+    internal static ImageSource? Image(byte[] b) => GalleryViewModel.Thumb(new MemoryStream(b), 2048);
 
     /// <summary>CSV of what the grid shows: a table's every row matching the filter, a query's or carve's rows.</summary>
     [RelayCommand]
     void ExportCsv()
     {
-        var dlg = new SaveFileDialog { Title = "Export CSV", Filter = "CSV (*.csv)|*.csv", FileName = $"{Path.GetFileNameWithoutExtension(_f.Name)}-{Selected?.Name ?? "query"}.csv" };
+        var dlg = new SaveFileDialog { Title = Core.Loc.T("Export CSV"), Filter = "CSV (*.csv)|*.csv", FileName = $"{Path.GetFileNameWithoutExtension(_f.Name)}-{Selected?.Name ?? "query"}.csv" };
         if (dlg.ShowDialog() != true) return;
         using var w = new StreamWriter(dlg.FileName, false, new System.Text.UTF8Encoding(true));
         w.WriteLine($"# {Origin} · {(ApplyWal ? "write-ahead log applied" : "main file alone")} · exported {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC by LEXIS");
@@ -235,7 +241,7 @@ public sealed partial class SqliteViewModel : ObservableObject, IDisposable
                 w.WriteLine(string.Join(",", new[] { r.RowId.ToString(CultureInfo.InvariantCulture) }.Concat(r.Values.Select(Text)).Select(CsvExporter.Cell)));
         }
         else foreach (var r in Rows) w.WriteLine(string.Join(",", r.Cells.Select(CsvExporter.Cell)));
-        Status = $"Exported to {dlg.FileName}";
+        Status = Core.Loc.T("Exported to {0}", dlg.FileName);
         ExportLog.Add($"SQLite {_f.Name}: {Selected?.Name ?? "query"} (CSV)", dlg.FileName);
     }
 

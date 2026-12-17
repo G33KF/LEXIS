@@ -4,9 +4,9 @@ __artifacts_v2__ = {
         'description': 'Direct messages and chat events from the Truth Social application',
         'author': '@AlexisBrignoni',
         'creation_date': '2026-07-25',
-        'last_update_date': '2026-07-31',
+        'last_update_date': '2026-10-31',
         'requirements': 'none',
-        'category': 'Truth Social',
+        'category': 'Social Media',
         'notes': 'Message bodies are stored as HTML fragments; the text is extracted alongside '
                  'the raw content. From Me is computed by this module: 1 when the event\'s '
                  'account id equals the chat\'s ZOWNEDBYACCOUNTID, 0 when it differs, blank when '
@@ -14,10 +14,10 @@ __artifacts_v2__ = {
                  'not established. Unread, Hidden and Failed To Send are blank for both 0 and '
                  'NULL.',
         'paths': ('*/mobile/Containers/Shared/AppGroup/*/chat/v1/*/ChatModel.sqlite*',),
-        'output_types': 'all',
+        'output_types': 'standard',
         'artifact_icon': 'message',
         'sample_data': {
-            'iphone11_ios17': 'iOS 17.3 | 13 message rows, 5 chat events',
+            'iphone11_ios17': 'iOS 17.3 | 18 rows (13 messages, 5 chat events)',
         },
         'data_views': {
             'conversation': {
@@ -38,7 +38,7 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-25',
         'last_update_date': '2026-07-31',
         'requirements': 'none',
-        'category': 'Truth Social',
+        'category': 'Social Media',
         'notes': '',
         'paths': ('*/mobile/Containers/Shared/AppGroup/*/chat/v1/*/ChatModel.sqlite*',),
         'output_types': 'standard',
@@ -55,7 +55,7 @@ __artifacts_v2__ = {
         'creation_date': '2026-07-25',
         'last_update_date': '2026-10-07',
         'requirements': 'none',
-        'category': 'Truth Social',
+        'category': 'Social Media',
         'notes': "Owner-only Query Row is Yes on rows returned by this parser's SELECT DISTINCT "
                  'ZOWNEDBYACCOUNTID query and blank on ZMANAGEDACCOUNT rows. The query requires a '
                  'non-NULL chat value and applies NOT IN (SELECT ZSERVERID FROM ZMANAGEDACCOUNT); '
@@ -64,7 +64,7 @@ __artifacts_v2__ = {
                  'established by this marker. The existing Verified projection and all other fields are '
                  'unchanged.',
         'paths': ('*/mobile/Containers/Shared/AppGroup/*/chat/v1/*/ChatModel.sqlite*',),
-        'output_types': 'standard',
+        'output_types': ['html', 'tsv', 'lava'],
         'artifact_icon': 'user',
         'sample_data': {
             'iphone11_ios17': 'iOS 17.3 | 3 rows',

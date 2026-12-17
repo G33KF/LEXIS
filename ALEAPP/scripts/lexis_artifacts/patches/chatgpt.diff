@@ -1,0 +1,55 @@
+--- a/scripts/artifacts/chatgpt.py
++++ b/scripts/lexis_artifacts/LEXIS_ChatGPT.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/chatgpt.py (ALEAPP upstream 21f72e2a) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "get_chatgpt": {
+         "name": "ChatGPT - Conversations Metadata",
+@@ -155,7 +157,7 @@
+     },
+     "get_chatgpt_media": {
+         "name": "ChatGPT - Cached Media",
+-        "description": "Image files present in the ChatGPT cache directory",
++        "description": "Pictures, PDF and office documents, audio and video files present in the ChatGPT cache directory",
+         "author": "Evangelos Dragonas (@theAtropos4n6), @G33KF, Claude",
+         "creation_date": "2024-07-09",
+         "last_update_date": "2026-12-01",
+@@ -242,6 +244,22 @@
+             return True
+     except (UnidentifiedImageError, OSError):
+         return False
++
++
++# the leading bytes of PDF, zip-based office documents, audio and video files
++_DOCUMENT_MAGIC = (b'%PDF', b'PK\x03\x04', b'ID3', b'OggS', b'RIFF', b'\xd0\xcf\x11\xe0', b'#!AMR')
++
++
++def _is_shown(file_path):
++    '''A picture, or a document, audio or video file recognised by its first bytes.'''
++    if _is_image(file_path):
++        return True
++    try:
++        with open(file_path, 'rb') as f:
++            head = f.read(12)
++    except OSError:
++        return False
++    return head.startswith(_DOCUMENT_MAGIC) or head[4:8] == b'ftyp'
+ 
+ 
+ @artifact_processor
+@@ -496,11 +514,11 @@
+             continue
+         if not os.path.isfile(file_found) or not ('cache' in file_found and 'files' in file_found):
+             continue
+-        if not _is_image(file_found):
++        if not _is_shown(file_found):
+             continue
+         name = os.path.basename(file_found)
+         source_path = str(Path(file_found).parents[1])
+         data_list.append((check_in_media(file_found, name), name, context.get_relative_path(file_found)))
+ 
+-    data_headers = (('Thumbnail', 'media'), 'Filename', 'Location')
+-    return data_headers, data_list, context.get_relative_path(source_path)
++    data_headers = (('File', 'media'), 'Filename', 'Location')
++    return data_headers, data_list, context.get_relative_path(source_path)

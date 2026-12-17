@@ -27,7 +27,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-14",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "Reads the uniffi Inbox cache of Proton Mail for Android, separate from the "
                  "*-MessagesDatabase.db store. In the tested image the subject, sender and "
                  "recipient values are stored in clear text, and raw_message_body held PGP "
@@ -56,7 +56,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-14",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "One row per row of the attachments table of the Inbox cache. Cached Path is "
                  "the path the attachment_cache table records for the attachment "
                  "(attachment_cache.attachment_id equal to attachments.local_id). The media "
@@ -70,7 +70,7 @@ __artifacts_v2__ = {
                  "files are images.",
         "paths": ('*/ch.protonmail.android/databases/*.db*',
                   '*/ch.protonmail.android/cache/mail-cache/attachments/*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "paperclip",
         "sample_data": {
             "hc_pixel8pro_a16": "Android 16 | Proton Mail (Inbox) | 15 rows",
@@ -82,9 +82,9 @@ __artifacts_v2__ = {
         "description": "Contact email addresses cached by the Proton Mail Android Inbox app",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-08-14",
-        "last_update_date": "2026-08-14",
+        "last_update_date": "2026-12-07",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "Contact email rows from the Inbox cache. A proton-autosave uid is reported as "
                  "stored; what distinguishes a contact carrying it from one saved by hand is not "
                  "sourced here.",
@@ -101,9 +101,9 @@ __artifacts_v2__ = {
         "description": "Proton account and user rows cached by the Proton Mail Android Inbox app",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-08-14",
-        "last_update_date": "2026-08-14",
+        "last_update_date": "2026-12-07",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "Account and user rows from databases/account.db and the mail cache. Used and maximum "
                  "space are bytes as stored.",
         "paths": ('*/ch.protonmail.android/databases/*.db*',),
@@ -227,7 +227,7 @@ def protonmailInboxMessages(context):
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
@@ -288,15 +288,15 @@ def protonmailInboxAttachments(context):
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
 def protonmailInboxContacts(context):
     data_headers = (
+        ('Last Used', 'datetime'),
         'Name',
         'Email',
-        ('Last Used', 'datetime'),
         'Is Proton',
         'Contact UID',
         'Source File')
@@ -321,23 +321,23 @@ def protonmailInboxContacts(context):
                 file_found,
                 'SELECT name, email, last_used_time, is_proton, local_contact_id FROM contact_emails'):
             name, email, last_used, is_proton, local_contact_id = row
-            data_list.append((name, email, convert_unix_ts_to_utc(last_used),
+            data_list.append((convert_unix_ts_to_utc(last_used), name, email,
                               'Yes' if is_proton else 'No',
                               uids.get(local_contact_id, ''), rel_path))
             rows_seen = True
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
 def protonmailInboxAccount(context):
     data_headers = (
+        ('Create Time', 'datetime'),
         'Username',
         'Display Name',
         'Email',
-        ('Create Time', 'datetime'),
         'Used Space',
         'Max Space',
         'Ready',
@@ -356,8 +356,8 @@ def protonmailInboxAccount(context):
                     file_found,
                     'SELECT name, display_name, email, create_time, used_space, max_space FROM users'):
                 name, display_name, email, create_time, used_space, max_space = row
-                data_list.append((name, display_name, email,
-                                  convert_unix_ts_to_utc(create_time),
+                data_list.append((convert_unix_ts_to_utc(create_time),
+                                  name, display_name, email,
                                   used_space, max_space, '', rel_path))
             if data_list:
                 sources.append(rel_path)
@@ -366,9 +366,9 @@ def protonmailInboxAccount(context):
                     file_found,
                     'SELECT username, name_or_addr, is_ready FROM core_accounts'):
                 username, name_or_addr, is_ready = row
-                data_list.append((username, '', name_or_addr, '', '', '',
+                data_list.append(('', username, '', name_or_addr, '', '',
                                   'Yes' if is_ready else 'No', rel_path))
             if data_list:
                 sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

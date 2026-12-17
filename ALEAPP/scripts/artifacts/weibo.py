@@ -6,16 +6,17 @@ __artifacts_v2__ = {
                        "stored posted-from string",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-08-07",
-        "last_update_date": "2026-08-07",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Weibo",
+        "category": "Social Media",
         "notes": "Read from child_flow_item_table in the feed_database Room store. The rows read "
                  "hold the post as a JSON document in serialized_data; rows where that column is "
                  "empty or does not parse are not reported. The columns reported here are read out "
                  "of that document: text, created_at, the nested user object, attitudes_count "
-                 "(shown as Likes), comments_count, reposts_count and region_name. Author Verified "
-                 "shows Yes where the user object's verified value is true and No otherwise, "
-                 "including where the key is absent.\n"
+                 "(shown as Attitudes Count, the field's own name; what the count measures is not "
+                 "sourced here), comments_count, reposts_count and region_name. Author Verified "
+                 "shows Yes where the user object's verified value is true, No where it is false "
+                 "and is blank where the key is absent or empty.\n"
                  "These are posts the app held in this table; which screen or feed the table backs "
                  "is not established here. That is a record of what the client held, and it does "
                  "not establish that the account holder read any particular post. The Account UID "
@@ -47,9 +48,9 @@ __artifacts_v2__ = {
                        "and the linked page title and URLs",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-08-07",
-        "last_update_date": "2026-08-07",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Weibo",
+        "category": "Social Media",
         "notes": "Read from long_text_table in ArticleDb.db, which holds long post bodies. "
                  "_own_uid is reported as Account UID, as stored; that it names the signed-in "
                  "account is not established here. _mid is reported as Post ID. The Weibo - Post "
@@ -62,10 +63,10 @@ __artifacts_v2__ = {
                  "assumption about which value belongs to which link, so most rows show a single "
                  "plain value and some show the joined form.\n"
                  "Topics are read from the _mblog_topic JSON where present and reported as the "
-                 "topic titles. Is Paid shows Yes where _is_paid holds a non-zero value and No "
-                 "otherwise, including where the column is empty.",
+                 "topic titles. Is Paid shows Yes where _is_paid holds 1, No where it holds 0, "
+                 "is blank where the column is empty, and shows any other value as stored.",
         "paths": ('*/com.sina.weibo/databases/ArticleDb.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "file-text",
         "sample_data": {
             "kevin_pocox7_a15": "Android 15 | Weibo | 5 rows",
@@ -79,7 +80,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-07",
         "last_update_date": "2026-08-07",
         "requirements": "none",
-        "category": "Weibo",
+        "category": "Social Media",
         "notes": "Read from mblog_pic_table in the sina_weibo database. The table records the "
                  "remote URLs Weibo serves each image from at several sizes, together with the "
                  "picture id and the id of the post the image belongs to.\n"
@@ -111,7 +112,7 @@ __artifacts_v2__ = {
         "paths": ('*/com.sina.weibo/databases/sina_weibo*',
                   '*/com.sina.weibo/databases/feed_database*',
                   '*/com.sina.weibo/databases/ArticleDb.db*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "image",
         "sample_data": {
             "kevin_pocox7_a15": "Android 15 | Weibo | 37 rows",
@@ -138,6 +139,18 @@ def _weibo_ts(value):
         return datetime.strptime(str(value), '%a %b %d %H:%M:%S %z %Y').astimezone(timezone.utc)
     except (ValueError, TypeError):
         return str(value)
+
+
+def _yes_no(value):
+    """Yes or No for a stored true/false or 1/0; blank for an absent value and any
+    other value as stored, so an absent value is not shown as No."""
+    if value is None or value == '':
+        return ''
+    if value in (True, 1, '1'):
+        return 'Yes'
+    if value in (False, 0, '0'):
+        return 'No'
+    return str(value)
 
 
 def _json_or_none(value):
@@ -192,7 +205,7 @@ def weibo_timeline(context):
                 user.get('screen_name', ''),
                 str(user.get('idstr') or user.get('id') or ''),
                 user.get('location', ''),
-                'Yes' if user.get('verified') else 'No',
+                _yes_no(user.get('verified')) if 'verified' in user else '',
                 user.get('verified_reason', ''),
                 post.get('region_name') or '',
                 post.get('attitudes_count'),
@@ -216,7 +229,7 @@ def weibo_timeline(context):
         'Author Verified',
         'Author Verified Reason',
         'Posted From',
-        'Likes',
+        'Attitudes Count',
         'Comments',
         'Reposts',
         'Image Count',
@@ -248,7 +261,7 @@ def weibo_long_posts(context):
                 record[2],
                 record[3],
                 record[4],
-                'Yes' if record[6] else 'No',
+                _yes_no(record[6]),
                 record[7],
                 record[8],
                 record[0],

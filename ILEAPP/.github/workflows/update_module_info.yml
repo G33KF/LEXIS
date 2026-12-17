@@ -5,7 +5,8 @@ on:
     branches:
       - main
     paths:
-      - 'scripts/artifacts/**'
+      - 'scripts/**'
+      - 'admin/scripts/helper_index.py'
   workflow_dispatch:
 
 permissions:
@@ -24,12 +25,13 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v7
       with:
-        python-version: '3.x'
+        python-version: '3.14'
 
     - name: Run documentation scripts
       run: |
         python admin/scripts/device_info_values.py
         python admin/scripts/module_info.py
+        python admin/scripts/helper_index.py
         python admin/scripts/modules_parsing_sqlite_db.py
 
     - name: Check for changes

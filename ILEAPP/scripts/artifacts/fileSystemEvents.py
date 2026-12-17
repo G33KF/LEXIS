@@ -4,31 +4,66 @@ __artifacts_v2__ = {
         "description": "Path-level file-system event records from the fseventsd disk log stream",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-08-15",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
-            "FSEvents records do not contain per-event timestamps. Event IDs provide sequence, "
-            "not time. Notifications can be coalesced, paths can be truncated, and a record "
-            "does not establish which process or user caused an event. Interpret flags as file-"
-            "system notifications and correlate them with other evidence. Covers the data "
-            "volume stream at /private/var/.fseventsd and the stream at "
-            "/private/var/mobile/.fseventsd. Supports gzip-wrapped "
-            "1SLD, 2SLD, and 3SLD streams. Format and flag research: Joachim Metz/libyal and "
-            "Yogesh Khatri/mac_apt. References: https://github.com/libyal/dtformats/blob/"
-            "4917c9bffc631503c9dbe77dddf14023a572bcef/"
-            "documentation/MacOS%20File%20System%20Events%20Disk%20Log%20Stream%20format."
-            "asciidoc and https://github.com/ydkhatri/mac_apt/blob/"
-            "6b1cd4e9301aab0da922d0a6b3f6900e945b7acb/plugins/fsevents.py"
+            "FSEvents records do not contain per-event timestamps. Event IDs are numbers, not "
+            "times, and the references cited here do not say that a larger ID is a later "
+            "event. Notifications can be coalesced, paths can be truncated, and a record does "
+            "not establish which process or user caused an event. Interpret flags as "
+            "file-system notifications and correlate them with other evidence. Covers the "
+            "data volume stream at /private/var/.fseventsd, the stream at "
+            "/private/var/mobile/.fseventsd, and the system volume stream at /.fseventsd, an "
+            "iOS location listed in Nicole Ibrahim's SANS DFIR Summit 2017 FSEvents slides "
+            "and read by mac_apt's iOS plugin. Any other folder named .fseventsd, such as the "
+            "/DeveloperPatch/.fseventsd those slides also list, is matched as well but has "
+            "not been seen in a test image. Extractions whose folders start at the data "
+            "volume, such as filesystem2/, are matched too. Also covers "
+            "/private/var/db/fseventsd, which held gzip pages on 8 of the 10 images in "
+            "sample_data (278576 rows in all; ctf2020_ios12 and jess_ios15 had no such "
+            "folder). On the seven of them that also had .fseventsd streams, no path from "
+            "that folder also appears in those streams once the leading slash is ignored (on "
+            "iphone11_ios17 and otto_ios17, also with a leading /private/var/ removed and "
+            "compared with the data volume stream), so, by path, its rows add to them and do "
+            "not repeat them. belkactf6_tar had no .fseventsd stream to compare. The macOS "
+            "27.0.1 fseventsd binary carries the string /private/var/db/fseventsd; when "
+            "fseventsd writes there and not to a volume's own .fseventsd is not established. "
+            "The slides describe each record's path as relative; in the images checked, "
+            "system volume paths start below /, data volume paths below /private/var and "
+            "paths from /private/var/mobile/.fseventsd below /private/var/mobile, and a few "
+            "system volume rows (67 of 222195 on ctf2020_ios12) begin with a slash. Rows from "
+            "/private/var/db/fseventsd begin with a slash on all rows on seven images and on "
+            "11324 of 38181 rows on belkactf6_tar; nearly all of those that begin with a "
+            "slash start with /private/var (110204 of 110356 on iphone11_ios17). What a path "
+            "from that folder with no leading slash is relative to is not established. The "
+            "Source File column names the log file a row came from. Format Version is the "
+            "first character of the page signature (1, 2 or 3). Record Extra is the 4-byte "
+            "value after the node ID in a 3SLD record, shown as an unsigned number. Its "
+            "meaning is not established (mac_apt names it Log_Unknown), and it is empty on "
+            "1SLD and 2SLD rows. Supports gzip-wrapped 1SLD, 2SLD, and 3SLD streams; no 1SLD "
+            "page was seen on the seven images checked for this. Format and flag research: "
+            "Joachim Metz/libyal and Yogesh Khatri/mac_apt. References: "
+            "https://github.com/libyal/dtformats/blob/4917c9bffc631503c9dbe77dddf14023a572bcef/documentation/MacOS%20File%20System%20Events%20Disk%20Log%20Stream%20format.asciidoc "
+            "and "
+            "https://github.com/ydkhatri/mac_apt/blob/6b1cd4e9301aab0da922d0a6b3f6900e945b7acb/plugins/fsevents.py "
+            "and https://papers.put.as/papers/macosx/2017/summit_archive_1498158287.pdf "
+            "(slides 7 and 10)"
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "file-search",
         "sample_data": {
-            "hc_ios18_7": "iOS 18.7.8 | 26957 rows (11939 data volume, 15018 user space)",
+            "abe_ios16": "1329852 rows (1319709 data volume, 10143 db/fseventsd)",
+            "belkactf6_tar": "38181 rows (db/fseventsd)",
+            "ctf2020_ios12": "3202200 rows (2980005 data volume, 222195 system volume)",
+            "dexter_ios18": "1049469 rows (5881 db/fseventsd)",
+            "felix_ios17": "5541502 rows (17896 db/fseventsd)",
+            "hc_ios18_7": "iOS 18.7.8 | 27767 rows (11939 data volume, 15018 /private/var/mobile, 810 db/fseventsd)",
+            "iphone11_ios17": "11901129 rows (6710489 data volume, 5080284 /private/var/mobile, 110356 db/fseventsd)",
+            "iphone12_ios18": "1324929 rows (24494 db/fseventsd)",
+            "jess_ios15": "16675 rows (no db/fseventsd folder)",
+            "otto_ios17": "6722983 rows (4289753 data volume, 2362415 /private/var/mobile, 70815 db/fseventsd)",
         },
     },
     "iosFileSystemEventsCommunications": {
@@ -39,28 +74,27 @@ __artifacts_v2__ = {
                        "path from any app that contains one of the fragments is included.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "This is a path-based subset of the FSEvents artifact. A matching path shows a "
             "file-system notification, not message content or proof of a user communication. "
-            "Rows can overlap other Items of Interest reports."
+            "A row can also appear in the other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "messages",
         "sample_data": {
-            "ctf2020_ios12": "4904 rows",
+            "abe_ios16": "2562 rows",
+            "belkactf6_tar": "41 rows",
+            "ctf2020_ios12": "4945 rows",
             "dexter_ios18": "2343 rows",
-            "felix_ios17": "8278 rows",
+            "felix_ios17": "8874 rows",
             "fsfull002_ios17": "4629 rows",
             "hc_ios18_7": "212 rows",
             "hc_ios26": "26.5.2 | 2899 rows",
-            "iphone11_ios17": "81702 rows",
+            "iphone11_ios17": "81869 rows",
             "iphone12_ios18": "11342 rows",
             "jess_ios15": "96 rows",
             "otto_ios17": "22151 rows",
@@ -75,54 +109,57 @@ __artifacts_v2__ = {
         ),
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "This is a path-based subset. MobileAsset rows can represent many kinds of downloaded "
             "Apple assets and are not necessarily operating-system updates. Matching notifications "
-            "do not, alone, prove completion or identify an actor. Rows can overlap other Items of "
-            "Interest reports."
+            "do not, alone, prove completion or identify an actor. A row can also appear in the "
+            "other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "device-mobile-up",
         "sample_data": {
+            "abe_ios16": "47210 rows",
+            "belkactf6_tar": "13522 rows",
             "ctf2020_ios12": "383208 rows",
-            "dexter_ios18": "94733 rows",
-            "felix_ios17": "521136 rows",
+            "dexter_ios18": "100529 rows",
+            "felix_ios17": "538578 rows",
             "fsfull002_ios17": "338880 rows",
-            "hc_ios18_7": "6738 rows",
+            "hc_ios18_7": "7534 rows",
             "hc_ios26": "26.5.2 | 278331 rows",
-            "iphone11_ios17": "1162295 rows",
-            "iphone12_ios18": "248010 rows",
+            "iphone11_ios17": "1270561 rows",
+            "iphone12_ios18": "269976 rows",
             "jess_ios15": "142 rows",
-            "otto_ios17": "548548 rows",
+            "otto_ios17": "618704 rows",
         },
     },
     "iosFileSystemEventsAppContainers": {
         "name": "FSEvents - App Containers",
-        "description": "FSEvents paths within application and shared application containers",
+        "description": "FSEvents records whose path contains containers/data/application/, "
+                       "containers/bundle/application/ or containers/shared/appgroup/, in any "
+                       "letter case.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "Container UUIDs should be mapped to bundle identifiers using container metadata. "
             "A container-path notification does not establish application execution or user "
-            "interaction. Rows can overlap other Items of Interest reports."
+            "interaction. Paths under Containers/Data/PluginKitPlugin, Containers/Data/System "
+            "and Containers/Shared/SystemGroup hold none of the three fragments, so their "
+            "rows are only in the FSEvents artifact and any other subset they match. A row "
+            "can also appear in the other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "apps",
         "sample_data": {
+            "abe_ios16": "202699 rows",
+            "belkactf6_tar": "2171 rows",
             "ctf2020_ios12": "342796 rows",
             "dexter_ios18": "140534 rows",
             "felix_ios17": "287959 rows",
@@ -137,31 +174,32 @@ __artifacts_v2__ = {
     },
     "iosFileSystemEventsLocation": {
         "name": "FSEvents - Location Services",
-        "description": "FSEvents paths associated with location and routing services",
+        "description": "FSEvents records whose path contains locationd, routined, geoservices, "
+                       "corelocation or trackingavoidance, or has a component named maps, in any "
+                       "letter case. A path from any app that matches is included.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "This is a path-based service-activity subset. It does not contain coordinates and "
-            "does not establish the device's location. Rows can overlap other Items of Interest "
-            "reports."
+            "does not establish the device's location. A row can also appear in the other "
+            "FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "map-pin",
         "sample_data": {
-            "ctf2020_ios12": "132959 rows",
+            "abe_ios16": "377991 rows",
+            "belkactf6_tar": "171 rows",
+            "ctf2020_ios12": "132981 rows",
             "dexter_ios18": "38563 rows",
-            "felix_ios17": "1871087 rows",
+            "felix_ios17": "1871088 rows",
             "fsfull002_ios17": "309793 rows",
             "hc_ios18_7": "894 rows",
             "hc_ios26": "26.5.2 | 41873 rows",
-            "iphone11_ios17": "3569449 rows",
+            "iphone11_ios17": "3569462 rows",
             "iphone12_ios18": "43599 rows",
             "jess_ios15": "2601 rows",
             "otto_ios17": "1864222 rows",
@@ -169,31 +207,32 @@ __artifacts_v2__ = {
     },
     "iosFileSystemEventsSecurity": {
         "name": "FSEvents - Security",
-        "description": "FSEvents paths associated with keychains, keybags, trust, and access control",
+        "description": "FSEvents records whose path contains one of: keychain, keybags, /lockdown, "
+                       "passcode, /tcc/, trustd, protectedcloudstorage, in any letter case. A path "
+                       "from any app that contains one of the fragments is included.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "This path-based subset does not expose credentials, prove authentication, or identify "
             "an actor. Interpret notifications with the underlying artifacts and system logs. "
-            "Rows can overlap other Items of Interest reports."
+            "A row can also appear in the other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "shield-lock",
         "sample_data": {
-            "ctf2020_ios12": "3337 rows",
+            "abe_ios16": "4238 rows",
+            "belkactf6_tar": "88 rows",
+            "ctf2020_ios12": "3374 rows",
             "dexter_ios18": "2121 rows",
-            "felix_ios17": "14756 rows",
+            "felix_ios17": "14782 rows",
             "fsfull002_ios17": "7971 rows",
             "hc_ios18_7": "228 rows",
             "hc_ios26": "26.5.2 | 2294 rows",
-            "iphone11_ios17": "22487 rows",
+            "iphone11_ios17": "22496 rows",
             "iphone12_ios18": "2680 rows",
             "jess_ios15": "322 rows",
             "otto_ios17": "21334 rows",
@@ -207,59 +246,60 @@ __artifacts_v2__ = {
                        "included.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "This conservative path-based subset excludes generic 'no backup' preference names. "
             "A matching notification is not, by itself, proof that a restore, erase, or backup "
-            "completed. Rows can overlap other Items of Interest reports."
+            "completed. A row can also appear in the other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "restore",
         "sample_data": {
-            "ctf2020_ios12": "13361 rows",
-            "dexter_ios18": "1582 rows",
-            "felix_ios17": "12817 rows",
+            "abe_ios16": "8148 rows",
+            "belkactf6_tar": "26 rows",
+            "ctf2020_ios12": "13379 rows",
+            "dexter_ios18": "1615 rows",
+            "felix_ios17": "12864 rows",
             "fsfull002_ios17": "5679 rows",
-            "hc_ios18_7": "78 rows",
+            "hc_ios18_7": "83 rows",
             "hc_ios26": "26.5.2 | 1080 rows",
-            "iphone11_ios17": "39473 rows",
-            "iphone12_ios18": "2235 rows",
+            "iphone11_ios17": "40444 rows",
+            "iphone12_ios18": "2383 rows",
             "jess_ios15": "33 rows",
-            "otto_ios17": "29164 rows",
+            "otto_ios17": "29426 rows",
         },
     },
     "iosFileSystemEventsWeb": {
         "name": "FSEvents - Web",
-        "description": "FSEvents paths associated with Safari, WebKit, and browser storage",
+        "description": "FSEvents records whose path contains one of: safari, /webkit/, browserstate, "
+                       "safaritabs, /cookies/, in any letter case. A path from any app that "
+                       "contains one of the fragments is included, such as an app's own Cookies or "
+                       "WebKit folder.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "This is a path-based subset and does not contain browsing content or prove a website "
-            "visit. Rows can overlap other Items of Interest reports."
+            "visit. A row can also appear in the other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "world",
         "sample_data": {
-            "ctf2020_ios12": "29161 rows",
+            "abe_ios16": "2939 rows",
+            "belkactf6_tar": "16 rows",
+            "ctf2020_ios12": "29194 rows",
             "dexter_ios18": "6715 rows",
             "felix_ios17": "15038 rows",
             "fsfull002_ios17": "1591 rows",
             "hc_ios18_7": "23 rows",
             "hc_ios26": "26.5.2 | 2023 rows",
-            "iphone11_ios17": "30283 rows",
+            "iphone11_ios17": "30295 rows",
             "iphone12_ios18": "10822 rows",
             "jess_ios15": "97 rows",
             "otto_ios17": "18529 rows",
@@ -273,22 +313,23 @@ __artifacts_v2__ = {
                        "read each path before relating a row to a package manager.",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "These paths can support investigation of nonstandard package-management activity. "
             "They are not labeled as proof of jailbreak status and should be correlated with "
-            "other device evidence. Rows can overlap other Items of Interest reports."
+            "other device evidence. On a system volume stream most rows can be the temporary "
+            "*.dpkg-new names dpkg writes while unpacking a package (113335 of the 117767 "
+            "system volume rows on ctf2020_ios12 end in .dpkg-new, and a further 1502 end in "
+            ".dpkg-tmp). A row can also appear in the other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "package",
         "sample_data": {
-            "ctf2020_ios12": "1852 rows",
+            "belkactf6_tar": "1169 rows",
+            "ctf2020_ios12": "119619 rows",
             "fsfull002_ios17": "1 row",
             "iphone11_ios17": "5 rows",
             "iphone12_ios18": "5 rows",
@@ -300,31 +341,30 @@ __artifacts_v2__ = {
         "description": "FSEvents records carrying the Removed event flag",
         "author": "@AlexisBrignoni, Codex",
         "creation_date": "2026-07-29",
-        "last_update_date": "2026-07-30",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
         "category": "File System",
         "notes": (
             "The Removed flag is a file-system notification, not proof of intentional user "
             "deletion. Events can be coalesced and can carry Created and Removed together. "
-            "Rows can overlap other Items of Interest reports."
+            "A row can also appear in the other FSEvents subset artifacts."
         ),
-        "paths": (
-            "*/private/var/.fseventsd/*",
-            "*/private/var/mobile/.fseventsd/*",
-        ),
+        "paths": ("*/.fseventsd/*", "*/db/fseventsd/*"),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "trash",
         "sample_data": {
-            "ctf2020_ios12": "846744 rows",
-            "dexter_ios18": "395550 rows",
-            "felix_ios17": "1351247 rows",
+            "abe_ios16": "378267 rows",
+            "belkactf6_tar": "8796 rows",
+            "ctf2020_ios12": "849929 rows",
+            "dexter_ios18": "397791 rows",
+            "felix_ios17": "1365569 rows",
             "fsfull002_ios17": "590924 rows",
-            "hc_ios18_7": "7879 rows",
+            "hc_ios18_7": "8058 rows",
             "hc_ios26": "26.5.2 | 124508 rows",
-            "iphone11_ios17": "3112884 rows",
-            "iphone12_ios18": "304326 rows",
+            "iphone11_ios17": "3149145 rows",
+            "iphone12_ios18": "313551 rows",
             "jess_ios15": "4227 rows",
-            "otto_ios17": "1904528 rows",
+            "otto_ios17": "1929418 rows",
         },
     },
 }
@@ -338,7 +378,7 @@ import tempfile
 import time
 import zlib
 
-from scripts.ilapfuncs import artifact_processor, logfunc
+from scripts.ilapfuncs import artifact_processor, get_sqlite_db_path, logfunc
 
 
 _FLAGS = (
@@ -706,7 +746,7 @@ def _report_rows(context, interest_mask=None):
     # and TSV outputs; the HTML table is held back above the row limit as before.
     results = context.create_artifact_result(headers=_REPORT_HEADERS)
     sources = {}
-    with sqlite3.connect(f"file:{cache_path}?mode=ro", uri=True) as database:
+    with sqlite3.connect(f"file:{get_sqlite_db_path(cache_path)}?mode=ro", uri=True) as database:
         for row in database.execute(query, parameters):
             results.add_row(row)
             sources.setdefault(row[-1])

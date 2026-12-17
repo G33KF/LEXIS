@@ -1,0 +1,74 @@
+--- a/scripts/artifacts/deviceAdmins.py
++++ b/scripts/lexis_artifacts/LEXIS_DeviceAdmins.py
+@@ -12,11 +12,14 @@
+                  "in profile_owner.xml. Package comes from the package attribute when present or from the "
+                  "component before the slash. The user number comes from system/users/N. The policy file "
+                  "directly under system belongs to user 0. A registration does not show when the app used "
+-                 "a policy. This report excludes device_owner_2.xml. The layout follows DevicePolicyData "
++                 "a policy. LEXIS also reads device_owner_2.xml directly under system: each device-owner "
++                 "(Role device owner) and profile-owner element, with the user from its userId attribute, else "
++                 "for the device owner the userId of device-owner-context, else 0; a copy under a mirror folder "
++                 "(Magisk) is not read. The layout follows DevicePolicyData "
+                  "and OwnersData in AOSP android-14.0.0_r1. The cookbook_a11 files were XML and the "
+                  "samsung_a166u_a16_known_20261117 files were Android binary XML (ABX).",
+         "paths": ('*/system/device_policies.xml', '*/system/users/*/device_policies.xml',
+-                  '*/system/users/*/profile_owner.xml'),
++                  '*/system/users/*/profile_owner.xml', '*/system/device_owner_2.xml'),
+         "output_types": ['html', 'tsv', 'lava'],
+         "artifact_icon": "shield",
+         "sample_data": {
+@@ -40,7 +43,9 @@
+ from scripts.artifacts.storagePathViews import unique_files
+ from scripts.ilapfuncs import abxread, artifact_processor, checkabx, logfunc
+ 
+-_STORE = re.compile(r'(?:^|/)system/(?:users/([0-9]+)/)?(device_policies[.]xml|profile_owner[.]xml)$')
++_STORE = re.compile(r'(?:^|/)system/(?:users/([0-9]+)/)?(device_policies[.]xml|profile_owner[.]xml'
++                    r'|device_owner_2[.]xml)$')
++_OWNERS = {'device-owner': 'device owner', 'profile-owner': 'profile owner'}
+ 
+ 
+ def _root(path, relative):
+@@ -52,18 +57,43 @@
+         return None
+ 
+ 
++def _owners(file_found, relative, data_list, source_paths):
++    """LEXIS: the device owner and the profile owners OwnersData records in device_owner_2.xml."""
++    root = _root(file_found, relative)
++    if root is None:
++        return
++    source_paths.append(file_found)
++    context_user = next((e.get('userId') for e in root.iter('device-owner-context') if e.get('userId')), None)
++    for element in root.iter():
++        if element.tag not in _OWNERS:
++            continue
++        component = element.get('component', '')
++        package = element.get('package') or component.split('/')[0]
++        if not package:
++            logfunc(f'Device Administrators and Profile Owners: missing component in {relative}')
++            continue
++        user = element.get('userId') or (context_user if element.tag == 'device-owner' else None) or '0'
++        data_list.append((user, _OWNERS[element.tag], package, component))
++
++
+ @artifact_processor
+ def deviceAdmins(context):
+     data_list, source_paths = [], []
+     for file_found in unique_files(context):
+         file_found = str(file_found)
+         relative = context.get_relative_path(file_found)
++        if 'mirror' in relative.replace('\\', '/').split('/'):
++            continue  # LEXIS: a Magisk mirror of the same file
+         match = _STORE.search(relative.replace('\\', '/'))
+         if not match:
+             continue
+         user, filename = match.groups()
+         profile = filename == 'profile_owner.xml'
+         if profile and user is None:
++            continue
++        if filename == 'device_owner_2.xml':
++            if user is None:
++                _owners(file_found, relative, data_list, source_paths)
+             continue
+         root = _root(file_found, relative)
+         if root is None:

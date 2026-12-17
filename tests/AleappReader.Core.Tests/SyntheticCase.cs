@@ -57,7 +57,7 @@ public sealed class SyntheticCase : IDisposable
         using (var con = new SqliteConnection($"Data Source={Path.Combine(Report, "_lava_artifacts.db")};Pooling=False"))
         {
             con.Open();
-            Exec(con, """
+            con.Exec("""
                 CREATE TABLE "get_chat" ("timestamp" INTEGER, "thread_id" TEXT, "body" TEXT, "direction" TEXT, "from" TEXT, "media" TEXT, "msg_id" TEXT, "account_id" TEXT);
                 INSERT INTO get_chat VALUES (1714557600,'1','Hello 100% sure','Received','+393331111111',NULL,'501','acc1');
                 INSERT INTO get_chat VALUES (1714557660,'1','=cmd|calc','Sent','+393332222222','ref1','502','acc1');
@@ -79,16 +79,16 @@ public sealed class SyntheticCase : IDisposable
                   FROM _lava_media_references as lmr LEFT JOIN _lava_media_items as lmi ON lmr.media_item_id = lmi.id;
                 INSERT INTO _lava_media_items VALUES ('i1','/data/a.jpg','media/aaa.jpg','image/jpeg','',0,0,0);
                 INSERT INTO _lava_media_items VALUES ('i2','/data/b.png','media/bbb.png','image/png','',1714557600000,1714557700,0);
-                INSERT INTO _lava_media_items VALUES ('i3','/data/x','../../../../Windows/win.ini','text/plain','',0,0,0);
+                INSERT INTO _lava_media_items VALUES ('i3','/data/x','../../../../Windows/win.ini','text/plain','',0,0,1);
                 INSERT INTO _lava_media_references VALUES ('ref1','i1','chat','Chat Messages','a.jpg');
-                INSERT INTO _lava_media_references VALUES ('ref2','i2','chat','Chat Messages','b.png');
-                INSERT INTO _lava_media_references VALUES ('ref_evil','i3','chat','Chat Messages','win.ini');
+                INSERT INTO _lava_media_references VALUES ('ref2','i2','chat','Chat Messages','');
+                INSERT INTO _lava_media_references VALUES ('ref_evil','i3','chat','Chat Messages',' ');
                 """);
         }
         using (var tl = new SqliteConnection($"Data Source={Path.Combine(Report, "_Timeline", "tl.db")};Pooling=False"))
         {
             tl.Open();
-            Exec(tl, """
+            tl.Exec("""
                 CREATE TABLE data(key TEXT, activity TEXT, datalist TEXT);
                 INSERT INTO data VALUES ('2024-05-01 10:01:00+00:00','Chat Messages','{"Timestamp":"2024-05-01 10:01:00+00:00","Body":"=cmd|calc"}');
                 INSERT INTO data VALUES ('2024-05-01 10:00:00+00:00','Chat Messages','{"Timestamp":"2024-05-01 10:00:00+00:00","Body":"Hello"}');
@@ -97,16 +97,20 @@ public sealed class SyntheticCase : IDisposable
         }
     }
 
-    static void Exec(SqliteConnection con, string sql)
-    {
-        using var cmd = con.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
-
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
         try { Directory.Delete(Root, true); } catch (IOException) { }
+    }
+}
+
+static class TestSql
+{
+    /// <summary>Runs a statement that returns no rows.</summary>
+    public static void Exec(this SqliteConnection con, string sql)
+    {
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
     }
 }

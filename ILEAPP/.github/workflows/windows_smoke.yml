@@ -41,7 +41,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install dependencies
-        run: python -m pip install --prefer-binary -r requirements.txt
+        run: python admin/scripts/install_requirements.py --prefer-binary
 
       - name: Import all artifact modules on Windows
         run: python admin/test/scripts/test_artifact_imports.py
@@ -51,9 +51,35 @@ jobs:
       - name: Convert pre-1970 Unix timestamps
         run: python admin/test/scripts/test_unix_timestamp_conversion.py
 
+      # webkit_timestampsconv and the Cocoa converters, before 1970 and after the year 3000,
+      # where Windows' gmtime() fails, and the NSDate sentinels.
+      - name: Convert Cocoa timestamps outside 1970 to 3000
+        run: python admin/test/scripts/test_ilapfuncs_conversion_edges.py
+
+      # Artifacts that keep None for an NSDate sentinel, through constructed SEGB, protobuf and plist
+      # input parsed by the artifacts' own readers.
+      - name: Keep sentinel times blank in webkit timestamp callers
+        run: python admin/test/scripts/test_webkit_sentinel_callers.py
+
+      # Cocoa times between NSDate.distantPast and 0001-01-01 UTC: blank, and the record kept.
+      - name: Keep records with Cocoa times Python cannot hold
+        run: python admin/test/scripts/test_cocoa_year_one_window.py
+
 
       - name: Open SQLite on a path longer than 260 characters
         run: python admin/test/scripts/test_sqlite_longpath_uri.py
+
+      - name: Open SQLite read-only on special-character and WAL-mode paths
+        run: python admin/test/scripts/test_sqlite_readonly_open.py
+
+      # get_sqlite_db_path puts the extended-length prefix in front of every database
+      # path here, which needs an absolute path, so the test harness must stage a case
+      # into an absolute folder for an artifact to open its database.
+      - name: Open a database the test harness staged
+        run: python admin/test/scripts/test_harness_absolute_temp.py
+
+      - name: Open SQLite on a relative path
+        run: python admin/test/scripts/test_sqlite_relative_path.py
 
       # The entry points hand a directory input to the seeker with the extended-length
       # prefix on Windows, so the recorded evidence path and the staged path are
@@ -83,6 +109,12 @@ jobs:
       - name: Stage archive members whose names hold characters Windows forbids
         run: python admin/test/scripts/test_extraction_illegal_filenames.py
 
+      # Free space and recovered deleted files are staged under folders named $Unallocated
+      # and $Deleted. These are the tests that write them, run here so the names are
+      # written on Windows too.
+      - name: Stage free space and deleted files from a raw image
+        run: python admin/test/scripts/test_raw_image_seeker.py -k free_space -k deleted
+
       - name: Recover HTML run logging and close its handle
         run: python admin/test/scripts/test_screen_log_recovery.py
 
@@ -91,3 +123,11 @@ jobs:
           python -c "import ahocorasick"
           python admin/test/scripts/test_log_filter.py
           python admin/test/scripts/test_logarchive_filtering.py
+
+      # The core reports paths with backslashes here, and the test-case runner has to
+      # compare those against baselines recorded with forward slashes.
+      - name: Compare test-case output with Windows separators
+        run: python admin/test/scripts/test_run_test_cases.py
+
+      - name: Stage case members under the names a run gives them
+        run: python admin/test/scripts/test_harness_stages_like_the_seeker.py

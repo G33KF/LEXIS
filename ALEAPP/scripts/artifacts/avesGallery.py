@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-03",
         "last_update_date": "2026-10-04",
         "requirements": "none",
-        "category": "Aves Gallery",
+        "category": "Photos & Media",
         "sample_data": {
             "emu_a15_oss_v9": "Aves Gallery Libre 1.14.9 | 6 rows",
         },
@@ -53,8 +53,8 @@ __artifacts_v2__ = {
                  "where the table has no row for it. "
                  "KML output is produced from the coordinates. Each KML point is labelled with "
                  "the first filled time column of its row, which is Date Added where the row "
-                 "carries one and not Date Taken. A row whose Latitude or Longitude is 0 gets "
-                 "no KML point, because the KML writer skips a 0 in either column; the row is "
+                 "carries one and not Date Taken. A row whose Latitude and Longitude are both 0 "
+                 "gets no KML point, because the KML writer skips 0, 0; the row is "
                  "still in the table. The metadata table's flags column is an "
                  "undocumented bitmask and is not reported. The covers and dynamicAlbums tables "
                  "were empty on the tested device and are not read.",
@@ -67,9 +67,9 @@ __artifacts_v2__ = {
         "description": "Parses the trash and vaults tables of the Aves Gallery Android app.",
         "author": "@AlexisBrignoni, Claude, @AlexisBrignoni, Codex",
         "creation_date": "2026-09-03",
-        "last_update_date": "2026-09-03",
+        "last_update_date": "2026-12-07",
         "requirements": "none",
-        "category": "Aves Gallery",
+        "category": "Photos & Media",
         "sample_data": {
             "emu_a15_oss_v9": "Aves Gallery Libre 1.14.9 | 0 rows, checked: the trash and vaults tables are present and empty",
         },
@@ -172,16 +172,16 @@ def aves_trash_vaults(context):
         seen = False
         for r in get_sqlite_db_records(db_path, trash_query):
             seen = True
-            data_list.append(('Trash', _ms(r[0]), r[1] or '', '', '', '', r[2],
+            data_list.append((_ms(r[0]), 'Trash', r[1] or '', '', '', '', r[2],
                               context.get_relative_path(db_path)))
         for r in get_sqlite_db_records(db_path, vault_query):
             seen = True
-            data_list.append(('Vault', '', '', r[0] or '', r[1] or '', r[2], '',
+            data_list.append(('', 'Vault', '', r[0] or '', r[1] or '', r[2], '',
                               context.get_relative_path(db_path)))
         if seen and db_path not in sources:
             sources.append(db_path)
 
     data_headers = (
-        'Kind', ('Date', 'datetime'), 'Path', 'Vault Name', 'Lock Type (as stored)',
+        ('Date', 'datetime'), 'Kind', 'Path', 'Vault Name', 'Lock Type (as stored)',
         'Auto Lock', 'Entry ID', 'Source File')
     return data_headers, data_list, '\n'.join(sources)

@@ -18,7 +18,7 @@ public partial class ParsedValueWindow : Window
         var pretty = StructuredValue.Pretty(raw, kind);
         if (tree is null && pretty is null)
         {
-            MessageBox.Show($"\"{name}\" looks like {kind} but does not decode as it (damaged or cut short). The value stays as stored.", kind,
+            MessageBox.Show(Core.Loc.T("\"{0}\" looks like {1} but does not decode as it (damaged or cut short). The value stays as stored.", name, kind), kind,
                 MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
@@ -26,7 +26,7 @@ public partial class ParsedValueWindow : Window
         var w = new ParsedValueWindow
         {
             Title = $"{name} · {kind}", Owner = Application.Current.MainWindow,
-            DataContext = new Model(name, $"{kind} decoded from the record's value (read-only). Right-click a node: copy its key path or value.",
+            DataContext = new Model(name, Core.Loc.T("{0} decoded from the record's value (read-only). Right-click a node: copy its key path or value.", kind),
                 tree is null ? [] : [tree], pretty ?? "", stored),
         };
         w.Show();

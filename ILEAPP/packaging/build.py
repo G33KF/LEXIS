@@ -4,9 +4,11 @@
                                                   on macOS also dist/iLEAPP.app
     python packaging/build.py exe --onefile       phase 1: dist/ileapp[.exe], a single executable
                                                   (no installer from this)
-    python packaging/build.py smoke [--onefile]   run what phase 1 built, headlessly: --version, a run
+    python packaging/build.py smoke [--onefile]   run what phase 1 built: --version, a run
                                                   over an empty extraction and over a raw image, the
-                                                  bundled parser, and the window's --selfcheck
+                                                  bundled parser, and the window's --selfcheck; on
+                                                  Windows also a double-click's start, which opens
+                                                  the window for a few seconds
     python packaging/build.py installer           phase 2: Windows -> dist/iLEAPP-Setup-<version>.exe (Inno Setup);
                                                   macOS -> dist/iLEAPP-<version>.dmg around dist/iLEAPP.app (dmgbuild);
                                                   Linux -> dist/iLEAPP-<version>.AppImage (appimagetool)
@@ -26,7 +28,7 @@ Signing belongs between the two phases. Sign dist/iLEAPP/ileapp.exe, or codesign
 dist/iLEAPP.app, after phase 1 and before phase 2, or the installer carries an unsigned
 executable inside a signed wrapper. `all` refuses --sign-tool for exactly that reason.
 
-The version is read from scripts/version_info.py as text, so nothing is imported, and
+The version is read from data/leapp_config.json, so nothing is imported, and
 handed to the spec and to Inno Setup, so neither the executable nor the installer can
 report a different version from the app. Windows and macOS take only numbers in their
 version fields, so a suffix such as -dev is left out there and kept everywhere else.
@@ -45,6 +47,8 @@ from __future__ import annotations
 import argparse
 import gzip
 import hashlib
+import http.client
+import json
 import os
 import platform
 import re
@@ -53,8 +57,11 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
+import importlib.util
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGING = ROOT / "packaging"
@@ -62,6 +69,7 @@ SPEC = PACKAGING / "ileapp.spec"
 ENTRYPOINT = PACKAGING / "entrypoint.py"
 BUILD_REQUIREMENTS = PACKAGING / "requirements-build.txt"
 ISS = PACKAGING / "installer.iss"
+WINDOWS_START = PACKAGING / "windows_start.py"
 ICO = PACKAGING / "ileapp.ico"
 ICNS = ROOT / "assets" / "icon.icns"
 ICON_PNG = ROOT / "assets" / "icon.png"
@@ -70,6 +78,18 @@ DMG_BACKGROUND = PACKAGING / "dmg_background.png"
 BIN = ROOT / "bin"
 DIST = ROOT / "dist"
 BUILD = ROOT / "build"
+
+
+def _load_licenses():
+    """packaging/licenses.py, loaded by path: the spec loads this file the same way, so
+    packaging/ is not on sys.path."""
+    spec = importlib.util.spec_from_file_location("leapp_licenses", PACKAGING / "licenses.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+licenses = _load_licenses()
 APP = "iLEAPP"
 EXE = "ileapp"
 # PyInstaller's default, named so the smoke test and the spec agree on where the
@@ -86,8 +106,9 @@ ISCC_DEFAULT = r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 
 # Folders shipped as files beside the executable. The plugin loader reads the artifacts
 # from scripts/artifacts as source, the report copies scripts/_elements, and the window
-# loads its images from assets/. leapp_functions/ is imported by the artifacts.
-DATA_TREES = ("scripts", "leapp_functions", "assets")
+# loads its images from assets/. leapp_functions/ is imported by the artifacts, and reads
+# data/leapp_config.json (the tool's name, its palette, its input types) when imported.
+DATA_TREES = ("scripts", "leapp_functions", "assets", "data")
 # Never shipped: bytecode caches from the build machine, and Finder metadata.
 DATA_EXCLUDED_DIRS = {"__pycache__"}
 DATA_EXCLUDED_SUFFIXES = (".pyc", ".pyo")
@@ -104,10 +125,11 @@ FIXED_HIDDEN_IMPORTS = (
     "liblzfse",
     "mdplist",
     "mmh3",
+    "msgpack",  # imported by the zip seeker only when it opens a CLBX zip
     "nska_deserialize",
     "pandas",
     "pgpy",
-    "pillow_heif",
+    "heicreader",
     "typedstream",
     "xml.etree.ElementTree",
 )
@@ -130,13 +152,20 @@ APPIMAGE_DIGESTS = {
 }
 
 
+def read_config(field: str) -> str:
+    """A text field of data/leapp_config.json, read so that nothing is imported."""
+    try:
+        value = json.loads((ROOT / "data" / "leapp_config.json").read_text(encoding="utf-8"))[field]
+    except (OSError, ValueError, KeyError, TypeError):
+        value = None
+    if not isinstance(value, str) or not value:
+        sys.exit(f"build: could not find {field} in data/leapp_config.json")
+    return value
+
+
 def read_version() -> str:
-    """The version string from scripts/version_info.py, read as text so nothing is imported."""
-    text = (ROOT / "scripts" / "version_info.py").read_text(encoding="utf-8")
-    m = re.search(r"""^leapp_version\s*=\s*['"]([^'"]+)['"]""", text, re.M)
-    if not m:
-        sys.exit("build: could not find leapp_version in scripts/version_info.py")
-    return m.group(1)
+    """The version string from data/leapp_config.json."""
+    return read_config("version")
 
 
 def numeric_version(version: str) -> str:
@@ -167,6 +196,27 @@ def windows_version_fields(version: str) -> dict:
     }
 
 
+CONSOLE_POLICY = ('<consoleAllocationPolicy xmlns="http://schemas.microsoft.com/SMI/2024/WindowsSettings">'
+                  'detached</consoleAllocationPolicy>')
+
+
+def windows_manifest(base: bytes) -> str:
+    """PyInstaller's own application manifest with the console allocation policy added.
+
+    Windows gives a console program a console of its own when it did not inherit one. With
+    this policy, read by Windows 11 24H2 (build 26100) and later, it does not, so opening
+    the window from Explorer leaves no terminal behind. Started from a terminal the program
+    still uses that terminal, and the shell still waits for its exit code.
+    https://learn.microsoft.com/en-us/windows/console/console-allocation-policy
+    """
+    text = base.decode("utf-8")
+    end = "</windowsSettings>"
+    if text.count(end) != 1:
+        sys.exit("PyInstaller's application manifest no longer has exactly one windowsSettings "
+                 "element; windows_manifest() in packaging/build.py has to be adapted.")
+    return text.replace(end, CONSOLE_POLICY + end)
+
+
 def exe_name(stem: str, windows: bool | None = None) -> str:
     windows = sys.platform == "win32" if windows is None else windows
     return f"{stem}.exe" if windows else stem
@@ -194,6 +244,13 @@ def bundled_bin_dir() -> Path:
     if sys.platform == "darwin":
         return macos_app() / "Contents" / "Frameworks" / "bin"
     return DIST / APP / CONTENTS / "bin"
+
+
+def bundled_data_dir() -> Path:
+    """Where a one-folder build keeps its data files: sys._MEIPASS at run time."""
+    if sys.platform == "darwin":
+        return macos_app() / "Contents" / "Resources"
+    return DIST / APP / CONTENTS
 
 
 def run(cmd: list[str], **kwargs) -> None:
@@ -256,6 +313,8 @@ def bundle_datas() -> list[tuple[str, str]]:
     entries = []
     for tree in DATA_TREES:
         entries += _tree(ROOT / tree, tree)
+    # The third-party licence texts, in LICENSES/ inside every build (packaging/licenses.py).
+    entries += licenses.bundle_datas()
     if _unifiedlog_binary() is not None:
         for name, remedy in (
                 (UNIFIEDLOG_LICENSE, "Re-run admin/scripts/fetch_unifiedlog_iterator.py."),
@@ -279,9 +338,12 @@ def artifact_modules() -> list[str]:
     cannot be named this way; it still ships as source and loads, but what it imports has
     to be bundled because something else imports it too.
     """
-    stems = sorted(p.stem for p in (ROOT / "scripts" / "artifacts").glob("*.py"))
-    return [f"scripts.artifacts.{stem}" for stem in stems
-            if stem.isidentifier() and stem != "__init__"]
+    # LEXIS: scripts/lexis_artifacts is loaded the same way, so its imports (the ciphers of
+    # LEXIS_FindMySearchpartyd) are followed only when its modules are named too.
+    return [f"scripts.{folder}.{p.stem}"
+            for folder in ("artifacts", "lexis_artifacts")
+            for p in sorted((ROOT / "scripts" / folder).glob("*.py"))
+            if p.stem.isidentifier() and p.stem != "__init__"]
 
 
 def hidden_imports() -> list[str]:
@@ -325,8 +387,13 @@ def build_exe(onefile: bool, clean_first: bool) -> Path:
     if clean_first:
         clean()
     refuse_collision(onefile)
-    run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check",
-         "-r", str(ROOT / "requirements.txt"), "-r", str(BUILD_REQUIREMENTS)])
+    # The installer downloads the heicreader wheel on its own and checks its sha256, trying
+    # again when the download is not the wheel; pip alone would stop at the first bad download.
+    # It resolves the build requirements together with requirements.txt.
+    run([sys.executable, str(ROOT / "admin" / "scripts" / "install_requirements.py"),
+         "-q", "--disable-pip-version-check", "-r", str(BUILD_REQUIREMENTS)])
+    # heicreader is pinned by requirements.txt and LICENSES/ carries its licence texts.
+    licenses.check()
     env = dict(os.environ, ILEAPP_ONEFILE="1" if onefile else "0")
     run([sys.executable, "-m", "PyInstaller", str(SPEC), "--noconfirm",
          "--distpath", str(DIST), "--workpath", str(BUILD)], env=env)
@@ -334,6 +401,11 @@ def build_exe(onefile: bool, clean_first: bool) -> Path:
         assert_artifact(DIST / APP / EXE, "one-folder executable")
     out = output(onefile)
     assert_artifact(out, "executable")
+    # The program is MIT: refuse to ship a file named like a GPL video codec, whatever brought it in.
+    if onefile:
+        licenses.refuse_gpl_codecs(_onefile_members(out))
+    else:
+        licenses.refuse_gpl_codecs(p.name for p in DIST.rglob("*") if p.is_file())
     return out
 
 
@@ -428,7 +500,7 @@ def appimage_desktop_entry() -> str:
         "[Desktop Entry]",
         "Type=Application",
         f"Name={APP}",
-        "Comment=iOS Logs, Events, And Plists Parser",
+        f"Comment={read_config('description')}",
         f"Exec={EXE}",
         f"Icon={EXE}",
         "Terminal=false",
@@ -464,20 +536,56 @@ def _ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=certifi.where())
 
 
+# Pauses before each new try of a download, 3 minutes 40 seconds in all. GitHub's release
+# downloads have failed in CI with HTTP 618 "jwt:expired" from the signed link they redirect
+# to, and a new request a little later gets a new link.
+DOWNLOAD_PAUSES = (10, 30, 60, 120)
+DOWNLOAD_TIMEOUT = 120
+
+
+def download_worth_retrying(error: BaseException) -> bool:
+    """Whether a failed download might work on another try.
+
+    A server error, a rate limit, a timeout or a connection that dropped or was cut short
+    might. A client error such as 404, or a certificate the context refuses, will not.
+    """
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500 or error.code in (408, 429)
+    if isinstance(error, ssl.SSLCertVerificationError) or isinstance(
+            getattr(error, "reason", None), ssl.SSLCertVerificationError):
+        return False
+    return True
+
+
 def fetch_verified(url: str, dest: Path, sha256: str) -> Path:
     """Download url to dest unless a copy with the pinned digest is already there.
 
-    The digest is checked either way, so a cached file that changed is never run.
+    The digest is checked either way, so a cached file that changed is never run. A download
+    that fails, or whose digest does not match, is tried again after each of DOWNLOAD_PAUSES;
+    nothing is written until one matches.
     """
     if not (dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == sha256):
         print(f"==> fetching {url}", flush=True)
-        with urllib.request.urlopen(url, context=_ssl_context()) as response:  # nosec B310 - pinned https URL
-            data = response.read()
-        actual = hashlib.sha256(data).hexdigest()
-        if actual != sha256:
-            sys.exit(f"build: {url} has sha256 {actual}, expected {sha256}; refusing to use it")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data)
+        for pause in (*DOWNLOAD_PAUSES, None):
+            try:
+                with urllib.request.urlopen(url, context=_ssl_context(),  # nosec B310 - pinned https URL
+                                            timeout=DOWNLOAD_TIMEOUT) as response:
+                    data = response.read()
+            except (OSError, http.client.HTTPException) as error:
+                if pause is None or not download_worth_retrying(error):
+                    sys.exit(f"build: could not download {url}: {error}")
+                print(f"    download failed ({error}); trying again in {pause} s", flush=True)
+            else:
+                actual = hashlib.sha256(data).hexdigest()
+                if actual == sha256:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(data)
+                    break
+                if pause is None:
+                    sys.exit(f"build: {url} has sha256 {actual}, expected {sha256}; refusing to use it")
+                print(f"    got {len(data):,} bytes with sha256 {actual}, expected {sha256}; "
+                      f"trying again in {pause} s", flush=True)
+            time.sleep(pause)
     dest.chmod(0o755)
     return dest
 
@@ -605,8 +713,55 @@ def _source_artifact_count() -> int:
     return int(result.stdout.strip().splitlines()[-1])
 
 
+def _windows_start():
+    """packaging/windows_start.py, loaded from beside this file."""
+    spec = importlib.util.spec_from_file_location("windows_start", WINDOWS_START)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_windows_start(exe: Path, check) -> None:
+    """Open the build the way a double-click does, where the checks above give it output.
+
+    It opens the window for a few seconds and closes it. A build with no console once had
+    nowhere to print and opened nothing; one with a console leaves a terminal window behind.
+    """
+    start = _windows_start()
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    if not pythonw.is_file():
+        check(False, f"starting it as Explorer does needs {pythonw}")
+        return
+    with tempfile.TemporaryDirectory(prefix="windows-start-") as tmp:
+        written = Path(tmp) / "report.json"
+        command = [str(pythonw), str(WINDOWS_START), str(exe), f"{APP} version {read_version()}",
+                   str(written)]
+        print("==>", " ".join(command), flush=True)
+        try:
+            subprocess.run(command, timeout=start.TOTAL_LIMIT, check=False)
+        except subprocess.TimeoutExpired:
+            pass
+        report = (json.loads(written.read_text(encoding="utf-8")) if written.is_file()
+                  else {"error": "it wrote no report"})
+    found = start.problems(report)
+    what = "started as Explorer starts it, with no output, its window opens"
+    if report.get("opened_after") is not None:
+        what += f" ({report['opened_after']} s)"
+    reads_policy = report.get("windows_build", 0) >= start.CONSOLE_POLICY_BUILD
+    if reads_policy:
+        what += " and no terminal window does"
+    check(not found, what + "".join(f"\n      {problem}" for problem in found))
+    if found:
+        for window in report.get("windows", []):
+            print(f"      on screen: {window['class']} {ascii(window['title'])}", flush=True)
+    elif not reads_policy:
+        print(f"SKIP  a terminal window beside it: Windows build {report['windows_build']} is older "
+              f"than {start.CONSOLE_POLICY_BUILD}, which is the first to read the setting that "
+              "prevents one", flush=True)
+
+
 def smoke(onefile: bool) -> int:
-    """Run the built executable the ways a user does, without opening a window.
+    """Run the built executable the ways a user does. Only Windows opens a window.
 
     Each check is here because a frozen iLEAPP has failed it: builds that crashed on
     startup over an import nobody declared, one that could not read a raw image, one that
@@ -676,6 +831,28 @@ def smoke(onefile: bool) -> int:
         check((folder / UNIFIEDLOG_LICENSE).is_file() and (folder / UNIFIEDLOG_NOTICES).is_file(),
               "the parser's licence and third-party notices are beside it")
 
+    # The third-party licence texts ship in every build, LICENSES/ beside the bundle's data.
+    wanted = licenses.bundled_names()
+    if onefile:
+        held = _onefile_members(exe)
+        missing = [name for name in wanted if name not in held]
+    else:
+        missing = [name for name in wanted if not (bundled_data_dir() / name).is_file()]
+    detail = f" (missing: {', '.join(missing)})" if missing else ""
+    check(not missing, f"the third-party licences are inside the build{detail}")
+
+    # The HEIC helper ships beside heicreader's package, where heicreader looks for it.
+    helper = f"heicreader/bin/{exe_name('heicreader')}"
+    if onefile:
+        check(helper in _onefile_members(exe), f"the HEIC helper is inside the executable ({helper})")
+    else:
+        bundled = (macos_app() / "Contents" / "Frameworks" if sys.platform == "darwin"
+                   else DIST / APP / CONTENTS) / helper
+        result = _run_built([str(bundled), "version"]) if bundled.is_file() else None
+        check(result is not None and result.returncode == 0
+              and result.stdout.strip() == licenses.pinned_version(),
+              f"the HEIC helper is bundled and runs ({bundled})", result)
+
     # The window is built with Tk, so on Linux it needs a display, which CI gets from
     # xvfb-run. Skipping it without one would pass a build nobody has tested.
     headless = sys.platform not in ("win32", "darwin")
@@ -698,6 +875,9 @@ def smoke(onefile: bool) -> int:
         check(result.returncode == 0 and "usage:" in result.stdout + result.stderr,
               "without arguments or a display, it prints the command line's help", result)
 
+    if sys.platform == "win32":
+        check_windows_start(exe, check)
+
     print(f"==> smoke: {len(failures)} of the checks failed" if failures
           else "==> smoke: every check passed", flush=True)
     return 1 if failures else 0
@@ -711,7 +891,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--onefile", action="store_true", help="a single executable instead of one folder")
     p.add_argument("--clean", action="store_true",
                    help="remove build/ and the previous phase 1 output in dist/ first")
-    p = sub.add_parser("smoke", help="run the phase 1 executable headlessly and check what it does")
+    p = sub.add_parser("smoke", help="run the phase 1 executable and check what it does")
     p.add_argument("--onefile", action="store_true", help="check the --onefile build")
     p = sub.add_parser("installer", help="phase 2: Inno Setup installer (Windows), .dmg (macOS) "
                                          "or AppImage (Linux)")

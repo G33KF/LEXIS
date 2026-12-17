@@ -1,0 +1,32 @@
+--- a/scripts/artifacts/siminfo.py
++++ b/scripts/lexis_artifacts/LEXIS_SimInfo.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/siminfo.py (ALEAPP upstream 21f72e2a) with the LEXIS changes. It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "get_siminfo": {
+         "name": "siminfo",
+@@ -27,7 +29,9 @@
+                  "any of the three it does have. No test image has such a table; a unit test covers "
+                  "that path.\n"
+                  "MCC and MNC are the siminfo mcc_string and mnc_string values as stored, text, so a "
+-                 "leading zero is kept; blank where the table has no such column or the value is NULL. "
++                 "leading zero is kept. A table without mcc_string or mnc_string (an older telephony.db "
++                 "schema) gives its integer mcc or mnc instead, as stored, so an MNC's leading zero is "
++                 "lost there; blank where the table has neither column or the value is NULL. "
+                  "They are not checked against the IMSI prefix. On the seven images every siminfo "
+                  "table had both columns; they were filled on 13 of 15 rows, including 2 of the 4 rows "
+                  "with a blank IMSI (one on hickman_a13, one on pixel3_a11), and galaxys10_a10 stored "
+@@ -81,9 +85,10 @@
+ 
+ 
+ def codes_columns(cursor):
+-    '''Each optional column where the table has it, else NULL.'''
++    '''Each optional column where the table has it, else for MCC and MNC the older integer mcc and mnc, else NULL.'''
+     cols = {row[1].lower() for row in cursor.execute('PRAGMA table_info(siminfo)')}
+-    return {key: name if name in cols else 'NULL' for key, name in OPTIONAL_COLUMNS.items()}
++    return {key: name if name in cols else key if key in ('mcc', 'mnc') and key in cols else 'NULL'
++            for key, name in OPTIONAL_COLUMNS.items()}
+ 
+ 
+ @artifact_processor

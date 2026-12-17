@@ -5,9 +5,9 @@ __artifacts_v2__ = {
         "description": "Recent task records correlated with task snapshots, low-resolution previews and Android's TaskSnapshot protobuf metadata.",
         "author": "Alexis Brignoni, @AlexisBrignoni, Codex",
         "creation_date": "2020-02-25",
-        "last_update_date": "2026-10-04",
+        "last_update_date": "2026-12-08",
         "requirements": "none",
-        "category": "Recent Activity",
+        "category": "Device Activity",
         "notes": (
             "Recent Tasks is a mutable system list, not a complete "
             "application-use history. A task snapshot may be a real screen "
@@ -176,13 +176,43 @@ def _snapshot_metadata(folder, task_id):
     )
 
 
+def _data_folder(context):
+    """The folder evidence is staged into, or None when the context does not say."""
+    getter = getattr(context, 'get_data_folder', None)
+    return getter() if getter else None
+
+def _folders_and_parents(files_found, data_folder=None):
+    """Each folder hit, and each folder above a hit, once, in first-seen order.
+
+    A zip that stores no folder entries gives only file hits, so the system_ce/<n>
+    folder this artifact reads is never a hit itself; it is found as a parent of its
+    files. The walk stops at the staging folder, so the examiner's own folder names are
+    never tested."""
+    root = os.path.normcase(os.path.abspath(data_folder)) if data_folder else None
+    seen = set()
+    for file_found in files_found:
+        path = str(file_found)
+        if not os.path.isdir(path):
+            path = os.path.dirname(path)
+        while path and path not in seen:
+            if root is not None:
+                full = os.path.normcase(os.path.abspath(path))
+                # Stop at the staging folder: the examiner's folders above it are not evidence.
+                if full == root or not full.startswith(root + os.sep):
+                    break
+            seen.add(path)
+            yield path
+            parent = os.path.dirname(path)
+            if parent == path:
+                break
+            path = parent
+
 @artifact_processor
 def get_recentactivity(context):
     files_found = context.get_files_found()
     data_list = []
     source_paths = []
-    for file_found in files_found:
-        file_found = str(file_found)
+    for file_found in _folders_and_parents(files_found, _data_folder(context)):
         norm = file_found.replace('\\', '/')
         parts = norm.split('/')
         # only the system_ce/<numeric-uid> profile directories
@@ -215,22 +245,25 @@ def get_recentactivity(context):
                         recent_image = check_in_media(matches[0], os.path.basename(matches[0])) or ''
             for child in children:
                 child_attrs = child.attrib if child is not None else {}
+                # snapshot_details[3] is Snapshot ID Time, reported with the other times.
                 data_list.append((
+                    _ms_to_utc(root.attrib.get('last_active_time')),
+                    _ms_to_utc(root.attrib.get('first_active_time')),
+                    _ms_to_utc(root.attrib.get('last_time_moved')),
+                    snapshot_details[3],
                     uid, task_id, root.attrib.get('effective_uid'), root.attrib.get('affinity'),
                     root.attrib.get('real_activity'),
-                    _ms_to_utc(root.attrib.get('first_active_time')),
-                    _ms_to_utc(root.attrib.get('last_active_time')),
-                    _ms_to_utc(root.attrib.get('last_time_moved')),
                     root.attrib.get('calling_package'), root.attrib.get('user_id'),
                     child_attrs.get('action'), child_attrs.get('component'),
-                    *snapshot_details, recent_image, task_attrs, json.dumps(child_attrs)))
+                    *snapshot_details[:3], *snapshot_details[4:], recent_image, task_attrs,
+                    json.dumps(child_attrs)))
 
-    data_headers = ('CE Profile', 'Task ID', 'Effective UID', 'Affinity', 'Real Activity',
-                    ('First Active Time', 'datetime'), ('Last Active Time', 'datetime'),
-                    ('Last Time Moved', 'datetime'), 'Calling Package', 'User ID', 'Action',
-                    'Component', ('Snapshot Image', 'media'),
-                    ('Low Resolution Snapshot', 'media'), 'Snapshot ID',
-                    ('Snapshot ID Time', 'datetime'), 'Snapshot Top Activity',
+    data_headers = (('Last Active Time', 'datetime'), ('First Active Time', 'datetime'),
+                    ('Last Time Moved', 'datetime'), ('Snapshot ID Time', 'datetime'),
+                    'CE Profile', 'Task ID', 'Effective UID', 'Affinity', 'Real Activity',
+                    'Calling Package', 'User ID', 'Action', 'Component',
+                    ('Snapshot Image', 'media'), ('Low Resolution Snapshot', 'media'),
+                    'Snapshot ID', 'Snapshot Top Activity',
                     'Is Real Snapshot', 'Snapshot Orientation', 'Snapshot Rotation',
                     'Original Task Size', 'Windowing Mode', 'Is Translucent',
                     'Content Insets (L, T, R, B)', 'Letterbox Insets (L, T, R, B)',

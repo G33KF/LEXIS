@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-30",
         "last_update_date": "2026-10-06",
         "requirements": "none",
-        "category": "Fossify Notes",
+        "category": "Productivity",
         "notes": "One row per entry in the notes table of databases/notes.db. Each row is a note the app "
                  "holds, with its Title, notes.value in Note Value (as stored), the Type, the "
                  "Path, and the note-lock state in Protection. Type is decoded from the app's NoteType "
@@ -31,7 +31,7 @@ __artifacts_v2__ = {
             '*/org.fossify.notes/databases/notes.db*',
             '*/com.simplemobiletools.notes.pro/databases/notes.db*',
         ),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "file-text",
         "sample_data": {
             "emu_a15_oss_v2": "Android 15 | org.fossify.notes vc 13 | 1 rows",

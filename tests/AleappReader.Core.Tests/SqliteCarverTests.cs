@@ -15,23 +15,16 @@ public class SqliteCarverTests : IDisposable
         return con;
     }
 
-    static void Exec(SqliteConnection con, string sql)
-    {
-        using var cmd = con.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
-
     [Fact]
     public void Deleted_rows_are_recovered_from_free_space()
     {
         var path = Path.Combine(_dir, "t.db");
         using (var db = Db(path))
         {
-            Exec(db, "PRAGMA secure_delete = 0");
-            Exec(db, "CREATE TABLE m (id INTEGER PRIMARY KEY, t INTEGER, body TEXT)");
-            for (var i = 1; i <= 40; i++) Exec(db, $"INSERT INTO m VALUES ({i}, {1700000000 + i}, '{string.Concat(Enumerable.Repeat($"message number {i} ", 3))}')");
-            Exec(db, "DELETE FROM m WHERE id % 10 = 0");
+            db.Exec("PRAGMA secure_delete = 0");
+            db.Exec("CREATE TABLE m (id INTEGER PRIMARY KEY, t INTEGER, body TEXT)");
+            for (var i = 1; i <= 40; i++) db.Exec($"INSERT INTO m VALUES ({i}, {1700000000 + i}, '{string.Concat(Enumerable.Repeat($"message number {i} ", 3))}')");
+            db.Exec("DELETE FROM m WHERE id % 10 = 0");
         }
         using var f = SqliteFile.Open(path);
         var got = f.Carve().Records;
@@ -40,16 +33,33 @@ public class SqliteCarverTests : IDisposable
     }
 
     [Fact]
+    public void A_deleted_row_with_text_in_an_integer_column_is_recovered_when_live_rows_hold_text_there()
+    {
+        var path = Path.Combine(_dir, "t.db");
+        using (var db = Db(path))
+        {
+            db.Exec("PRAGMA secure_delete = 0");
+            // the app writes a zoneless ISO date into a column declared INTEGER; SQLite keeps it as text
+            db.Exec("CREATE TABLE c (id INTEGER PRIMARY KEY, created_time INTEGER, body TEXT)");
+            for (var i = 1; i <= 40; i++) db.Exec($"INSERT INTO c VALUES ({i}, '2024-01-01T10:00:{i:00}', '{string.Concat(Enumerable.Repeat($"comment number {i} ", 3))}')");
+            db.Exec("DELETE FROM c WHERE id % 10 = 0");
+        }
+        using var f = SqliteFile.Open(path);
+        var got = f.Carve().Records;
+        Assert.Equal(["2024-01-01T10:00:10", "2024-01-01T10:00:20", "2024-01-01T10:00:30", "2024-01-01T10:00:40"], got.Select(r => (string)r.Values[1]!).Order());
+    }
+
+    [Fact]
     public void Older_versions_survive_in_the_write_ahead_log_and_the_main_file_alone_reads_without_it()
     {
         var path = Path.Combine(_dir, "w.db");
         var db = Db(path);
-        Exec(db, "PRAGMA journal_mode = WAL");
-        Exec(db, "PRAGMA wal_autocheckpoint = 0");
-        Exec(db, "CREATE TABLE m (id INTEGER PRIMARY KEY, t INTEGER, body TEXT)");
-        for (var i = 200; i < 210; i++) Exec(db, $"INSERT INTO m VALUES ({i}, {i}, 'first {i}')");
-        Exec(db, "UPDATE m SET body = 'second' WHERE id = 201");
-        Exec(db, "DELETE FROM m WHERE id = 205");
+        db.Exec("PRAGMA journal_mode = WAL");
+        db.Exec("PRAGMA wal_autocheckpoint = 0");
+        db.Exec("CREATE TABLE m (id INTEGER PRIMARY KEY, t INTEGER, body TEXT)");
+        for (var i = 200; i < 210; i++) db.Exec($"INSERT INTO m VALUES ({i}, {i}, 'first {i}')");
+        db.Exec("UPDATE m SET body = 'second' WHERE id = 201");
+        db.Exec("DELETE FROM m WHERE id = 205");
         using var f = SqliteFile.Open(path); // copied while the writer is open: the log is still on disk
         db.Dispose();
 
@@ -67,11 +77,11 @@ public class SqliteCarverTests : IDisposable
         var path = Path.Combine(_dir, "j.db");
         using (var db = Db(path))
         {
-            Exec(db, "PRAGMA secure_delete = 1");
-            Exec(db, "PRAGMA journal_mode = PERSIST");
-            Exec(db, "CREATE TABLE m (id INTEGER PRIMARY KEY, body TEXT)");
-            for (var i = 1; i <= 20; i++) Exec(db, $"INSERT INTO m VALUES ({i}, 'row {i}')");
-            Exec(db, "DELETE FROM m WHERE id % 5 = 0");
+            db.Exec("PRAGMA secure_delete = 1");
+            db.Exec("PRAGMA journal_mode = PERSIST");
+            db.Exec("CREATE TABLE m (id INTEGER PRIMARY KEY, body TEXT)");
+            for (var i = 1; i <= 20; i++) db.Exec($"INSERT INTO m VALUES ({i}, 'row {i}')");
+            db.Exec("DELETE FROM m WHERE id % 5 = 0");
         }
         Assert.True(File.Exists(path + "-journal"));
         using var f = SqliteFile.Open(path);
@@ -87,7 +97,7 @@ public class SqliteCarverTests : IDisposable
     public void Typed_sql_runs_read_only_and_one_statement_at_a_time()
     {
         var path = Path.Combine(_dir, "q.db");
-        using (var db = Db(path)) { Exec(db, "CREATE TABLE m (id INTEGER PRIMARY KEY, body TEXT)"); Exec(db, "INSERT INTO m VALUES (1, 'a'), (2, 'b')"); }
+        using (var db = Db(path)) { db.Exec("CREATE TABLE m (id INTEGER PRIMARY KEY, body TEXT)"); db.Exec("INSERT INTO m VALUES (1, 'a'), (2, 'b')"); }
         var before = Sha(path);
         using var f = SqliteFile.Open(path);
         var rows = f.Run("SELECT body FROM m ORDER BY id;", true);

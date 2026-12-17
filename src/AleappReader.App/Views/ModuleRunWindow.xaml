@@ -1,0 +1,17 @@
+<Window x:Class="AleappReader.App.Views.ModuleRunWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AleappReader.App"
+        Title="{Binding Title}" Width="420" SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize" Background="{StaticResource PanelBrush}" Loaded="OnLoaded">
+    <StackPanel Margin="16" MinWidth="360">
+        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+        <ProgressBar Height="8" Minimum="0" Maximum="1" Value="{Binding Progress}" IsIndeterminate="{Binding Indeterminate}"/>
+        <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Margin="0,8,0,12"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="{local:T 'Cancel'}" Command="{Binding CancelCommand}"
+                    Visibility="{Binding Running, Converter={StaticResource Vis}}" MinWidth="90"/>
+            <Button Content="{local:T 'Close'}" IsCancel="True" MinWidth="90" Margin="8,0,0,0" IsEnabled="{Binding NotRunning}"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

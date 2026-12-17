@@ -48,8 +48,7 @@ public static partial class MediaOrigin
     public static Capture CaptureOf(string devicePath, IReadOnlyDictionary<string, Capture>? photos = null)
     {
         var p = Slash(devicePath);
-        var i = p.IndexOf("/Media/DCIM/", StringComparison.OrdinalIgnoreCase);
-        if (i >= 0) return photos?.GetValueOrDefault(p[(i + "/Media/".Length)..]) ?? Capture.None;
+        if (LibraryKey(p) is { } key) return photos?.GetValueOrDefault(key) ?? Capture.None;
         if (!IsGallery(p) || SharedStorage().Match(p) is not { Success: true } m) return Capture.None;
         var rest = p[m.Length..];
         var parts = rest.Split('/');
@@ -63,8 +62,6 @@ public static partial class MediaOrigin
     public static Dictionary<string, Capture> Photos(SqliteConnection con, IEnumerable<ArtifactInfo> artifacts)
     {
         var kinds = new Dictionary<string, Capture>(StringComparer.OrdinalIgnoreCase);
-        // iLEAPP numbers a header per query ("zAsset-Directory-Path-35")
-        static bool Is(ColumnInfo c, string header) => c.Display == header || c.Display.StartsWith(header + "-", StringComparison.Ordinal);
         foreach (var a in artifacts.Where(a => a.Columns.Any(c => Is(c, "zAsset-Directory-Path"))))
         {
             IReadOnlyList<ColumnInfo> cols;
@@ -93,6 +90,68 @@ public static partial class MediaOrigin
             catch (SqliteException) { } // a table that does not read adds nothing
         }
         return kinds;
+    }
+
+    // iLEAPP numbers a header per query ("zAsset-Directory-Path-35")
+    static bool Is(ColumnInfo c, string header) => c.Display == header || c.Display.StartsWith(header + "-", StringComparison.Ordinal);
+
+    /// <summary>The key of a camera-roll file in the Photos library: its path under Media ("DCIM/100APPLE/IMG_0001.HEIC").</summary>
+    public static string? LibraryKey(string devicePath)
+    {
+        var p = Slash(devicePath);
+        var i = p.IndexOf("/Media/DCIM/", StringComparison.OrdinalIgnoreCase);
+        return i >= 0 ? p[(i + "/Media/".Length)..] : null;
+    }
+
+    /// <summary>A record of the Photos library about a camera-roll file (Task 84): a date, or a value as iLEAPP stores it,
+    /// with the row that holds it.</summary>
+    public sealed record LibraryFact(string Header, long? Epoch, string? Value, string Table, long RowId);
+
+    /// <summary>The Ph* headers read: the library's dates, the app that saved the file, the stored states.</summary>
+    public static readonly string[] LibraryHeaders = ["zAsset-Added Date", "zAsset-Modification Date", "zAsset-Last Shared Date",
+        "zAsset-Trashed Date", "zAddAssetAttr- Imported by Bundle Identifier", "zAddAssetAttr- Imported By Display Name",
+        "zAddAssetAttr- Creator Bundle ID", "zAsset-Saved Asset Type", "zAsset-Syndication State", "zAsset-Visibility State"];
+
+    /// <summary>iOS: per camera-roll file (keyed as <see cref="LibraryKey"/>), what iLEAPP's Photos.sqlite artifacts record of
+    /// it: added, modified, last shared, trashed, the app that saved it and the stored states. Empty without those artifacts.</summary>
+    public static Dictionary<string, List<LibraryFact>> Library(SqliteConnection con, IEnumerable<ArtifactInfo> artifacts)
+    {
+        var all = new Dictionary<string, List<LibraryFact>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in artifacts.Where(a => a.Columns.Any(c => Is(c, "zAsset-Directory-Path"))))
+        {
+            IReadOnlyList<ColumnInfo> cols;
+            try { cols = ArtifactQuery.ExistingColumns(con, a); }
+            catch (SqliteException) { continue; }
+            ColumnInfo? C(string header) => cols.FirstOrDefault(c => Is(c, header));
+            if (C("zAsset-Directory-Path") is not { } dir || C("zAsset-Filename") is not { } file) continue;
+            var read = LibraryHeaders.Select(h => (Header: h, Col: C(h))).Where(x => x.Col is not null).ToList();
+            if (read.Count == 0) continue;
+            using var cmd = con.CreateCommand();
+            cmd.CommandText = $"SELECT rowid, {ArtifactQuery.Q(dir.Sql)}, {ArtifactQuery.Q(file.Sql)}, " +
+                $"{string.Join(", ", read.Select(x => ArtifactQuery.Q(x.Col!.Sql)))} FROM {ArtifactQuery.Q(a.TableName)}";
+            try
+            {
+                using var r = cmd.ExecuteReader();
+                while (r.Read())
+                {
+                    if (r.IsDBNull(1) || r.IsDBNull(2)) continue;
+                    var key = $"{r.GetValue(1)}/{r.GetValue(2)}";
+                    for (var i = 0; i < read.Count; i++)
+                    {
+                        var v = r.GetValue(i + 3);
+                        LibraryFact? f = read[i].Col!.IsDateTime
+                            ? ValueFormatter.TryEpoch(v, out var t) && t.ToUnixTimeSeconds() > 0 ? new(read[i].Header, t.ToUnixTimeSeconds(), null, a.TableName, r.GetInt64(0)) : null
+                            : v is not DBNull && v.ToString() is { Length: > 0 } s ? new(read[i].Header, null, s, a.TableName, r.GetInt64(0)) : null;
+                        if (f is null) continue;
+                        if (!all.TryGetValue(key, out var list)) all[key] = list = [];
+                        // the same record from another Ph* table adds nothing
+                        if (!list.Any(x => x.Header == f.Header && x.Epoch == f.Epoch && x.Value == f.Value)) list.Add(f);
+                    }
+                }
+            }
+            catch (SqliteException) { }
+        }
+        return all;
     }
 
     /// <summary>In a cache, thumbnail or temporary folder.</summary>

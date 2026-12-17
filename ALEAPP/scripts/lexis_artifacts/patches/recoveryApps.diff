@@ -1,0 +1,103 @@
+--- a/scripts/artifacts/recoveryApps.py
++++ b/scripts/lexis_artifacts/LEXIS_RecoveryApps.py
+@@ -172,33 +172,73 @@
+ 
+ 
+ def _database_rows(path, package):
+-    table, reader, method = _DATABASES[package]
++    """[(row, method)]: the app's own table read exactly, then (LEXIS) every other table shaped like a captured
++    notification, read by the heuristic."""
++    table, reader, method = _DATABASES.get(package, (None, None, ''))
+     if is_sqlite_sidecar(path) or not _is_sqlite(path):
+-        return [], method
++        return []
+     db = open_sqlite_db_readonly(path)
+     if db is None:
+-        return [], method
++        return []
+     try:
+         tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+-        return (list(reader(db)) if table in tables else []), method
++        return ([(row, method) for row in reader(db)] if table in tables else []) + list(_generic(db, {table}))
+     finally:
+         db.close()
+ 
+ 
+ def _rows(path, package):
++    """[(row, method)] of one store."""
+     name = pathlib.PurePath(path).name
+-    if package == 'com.gmail.anubhavdas54.whatsdeleted':
+-        app = _TEXT_LOGS.get(name.lower())
+-        if app is None:
+-            return [], ''
+-        return _text_log(path, app), 'WhatsDeleted (TheCosmoNomad) text log'
+-    if package == 'com.wassaver.app':
+-        return _wassaver(path), 'WASSaver captured_messages'
++    app = _TEXT_LOGS.get(name.lower())
++    if package == 'com.gmail.anubhavdas54.whatsdeleted' and app is not None:
++        return [(row, 'WhatsDeleted (TheCosmoNomad) text log') for row in _text_log(path, app)]
++    if package == 'com.wassaver.app' and name == 'wassaver_messages.xml':
++        return [(row, 'WASSaver captured_messages') for row in _wassaver(path)]
+     return _database_rows(path, package)
+ 
+ 
++# LEXIS: "recover deleted messages" and notification log apps with no published schema (Play Store ids found by a
++# search on 2026-10-22, unverified against an install). Their SQLite tables, and the other tables of the five apps
++# above, are read by a heuristic: a table with a text and a title column is taken as captured notifications.
++_CLOSED = (
++    'color.dev.com.whatsremoved', 'color.dev.com.magenta', 'com.tenqube.notisave',
++    'com.ikvaesolutions.notificationhistorylog', 'recovermessages.restoredeleteddata.recoverdata.notifyme',
++    'recover.deleted.messages.business.messagerecovery', 'com.appsborn.whatsdelete.recover.deleted.messages.rdm',
++    'com.xsdev.recover.deleted.messages', 'com.svprdga.notificationhistory', 'hexcoders.notisave',
++    'com.noti.log.notifications.save', 'com.tactics.rdm', 'com.sg.wamrdeleted.unseen',
++    'wamr.whatsrecovered.whatsdeleted.whatsremoved.unseen.recovery.recover.deleted.message',
++    'com.app.batterysaver', 'com.notistar.app.notistar', 'com.notigist', 'com.notify.messagevault')
++# column names, lower case, in order of preference
++_TEXT = ('message', 'msg', 'text', 'body', 'content', 'last_message', 'big_text', 'notification_text', 'ticker')
++_TITLE = ('title', 'user', 'username', 'sender', 'name', 'conversation', 'contact', 'author', 'chat')
++_PACKAGE = ('app', 'package', 'packagename', 'package_name', 'pkg', 'app_package')
++_TIME = ('timestamp', 'time', 'datetime', 'date', 'when', 'posttime', 'post_time', 'whole_time', 'created_at')
++_DELETED = ('isdeleted', 'is_deleted', 'deleted')
++
++
++def _pick(columns, names):
++    return next((columns[n] for n in names if n in columns), None)
++
++
++def _generic(db, skip):
++    """(row, method) of every table shaped like a captured notification: a text column and a title column."""
++    for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
++        if table in skip or table.startswith('sqlite_') or table in ('android_metadata', 'room_master_table'):
++            continue
++        columns = {row[1].lower(): row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
++        text, title = _pick(columns, _TEXT), _pick(columns, _TITLE)
++        if not text or not title or text == title:
++            continue
++        extra = [_pick(columns, names) for names in (_PACKAGE, _TIME, _DELETED)]
++        select = ', '.join(f'"{c}"' if c else 'NULL' for c in [title, text] + extra)
++        method = f'Heuristic: {table} (text={text}, title={title})'
++        for chat, message, package, when, deleted in db.execute(f'SELECT {select} FROM "{table}"'):
++            yield (*_times(when), package or '', chat, '', message, _deleted(deleted)), method
++
++
+ _TEXT_LOGS = {'msglog.txt': 'com.whatsapp', 'signalmsglog.txt': 'org.thoughtcrime.securesms'}
+-_PACKAGES = (*_DATABASES, 'com.gmail.anubhavdas54.whatsdeleted', 'com.wassaver.app')
++_PACKAGES = (*_DATABASES, 'com.gmail.anubhavdas54.whatsdeleted', 'com.wassaver.app', *_CLOSED)
+ _STORE = re.compile(r'(?:^|/)(' + '|'.join(re.escape(p) for p in _PACKAGES) +
+                     r')/(?:databases|files|shared_prefs)/[^/]+$')
+ 
+@@ -221,11 +261,12 @@
+         if not package or not pathlib.Path(file_found).is_file():
+             continue
+         try:
+-            rows, method = _rows(file_found, package)
++            rows = _rows(file_found, package)
+         except _READ_ERRORS as ex:
+             logfunc(f'Recovery Apps: {relative} not read: {type(ex).__name__}')
+             continue
+-        copy_rows = [(row[0], android_user(relative), row[1], package) + row[2:] + (method, relative) for row in rows]
++        copy_rows = [(row[0], android_user(relative), row[1], package) + row[2:] + (method, relative)
++                     for row, method in rows]
+         file_rows.append((file_found, copy_rows))
+         if rows:
+             sources.append(file_found)

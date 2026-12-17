@@ -21,6 +21,9 @@ This script closes that gap in four escalating steps:
 2. Registry. With ``--registry``, checks that every key an artifact cites
    exists in the registry, that each registered corpus is present on disk, and
    with ``--verify-hashes`` that its SHA-256 still matches what was recorded.
+   A cited key whose entry has ``allow_public_metadata`` false is an error, and
+   one where it is null (terms not established) is a warning. An entry without
+   the field has no designation recorded and is not reported.
 
 3. Counts. With ``--run KEY``, parses that corpus end to end and compares the
    rows each artifact actually produced against the rows it declares. The run must
@@ -29,15 +32,21 @@ This script closes that gap in four escalating steps:
    one of those describes the tool rather than the evidence. The produced count is
    read from the run's LAVA manifest, so an artifact whose ``output_types`` exclude
    LAVA is reported as uncheckable rather than as zero, and the run log is kept so
-   a genuine zero can be explained.
+   a genuine zero can be explained. A value that says "run with --keychain" was
+   measured with a keychain file supplied to the tool; ``--keychain PATH`` passes
+   one, and the run then compares only those values. Without it only the others
+   are compared, and the ones skipped are named.
 
-4. Emit. With ``--emit IMAGE``, parses that image (a zip, tar, gz, or an
-   extraction directory; no registry needed) and prints paste-ready
+4. Emit. With ``--emit IMAGE``, parses that image (a zip, tar, gz, an
+   extraction directory, or a disk image or evidence container whose extension
+   names only that, such as .E01 or .vhdx; no registry needed) and prints paste-ready
    ``sample_data`` values for the artifact modules changed on the current
    branch, or for the modules named with ``--modules``. The same run-integrity
    checks as ``--run`` apply before anything is printed, a zero is printed with
    a caveat rather than as a bare measurement, and nothing is written to any
-   module: the values are for a person to review and paste.
+   module: the values are for a person to review and paste. An extension that
+   can also name something no walker opens (.bin, .img, .dd, .raw) is never
+   read as a disk image unless ``--input-type raw`` says so.
 
 Usage::
 
@@ -47,6 +56,8 @@ Usage::
     python3 admin/scripts/validate_sample_data.py --registry /path/samples.json --run corpus_key
     python3 admin/scripts/validate_sample_data.py --emit /path/image.zip --key my_pixel6_a14
     python3 admin/scripts/validate_sample_data.py --emit /path/image.zip --modules myApp
+    python3 admin/scripts/validate_sample_data.py --emit /path/image.E01 --key my_image
+    python3 admin/scripts/validate_sample_data.py --emit /path/nand.bin --input-type raw --key my_device
 
 The registry path may also be supplied through the ``iLEAPP_SAMPLES``
 environment variable. Exit status is 1 if any error was reported; warnings
@@ -62,11 +73,20 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
+import zlib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from admin.scripts import corpus_privacy  # noqa: E402  pylint: disable=wrong-import-position
+
 ARTIFACTS_DIR = REPO_ROOT / "scripts" / "artifacts"
 ROW_COUNT_RE = re.compile(r"(\d[\d,]*)\s+rows?\b", re.I)
+# A value measured with a keychain supplied to the tool says so ("run with --keychain"). It is
+# compared only when --run is given that keychain too, and a value without it only when not.
+KEYCHAIN_RUN_RE = re.compile(r"\brun with --keychain\b")
 HASH_CHUNK = 1 << 22
 
 # The three names that differ between the LEAPP cores. Everything below reads
@@ -232,6 +252,22 @@ def check_registry(artifacts, registry, registry_path, verify_hashes, report):
         if corpus not in samples:
             report.error(f"corpus '{corpus}' is cited by {len(users)} artifact(s) "
                          f"but is not in the registry (first: {users[0]})")
+            continue
+        # sample_data puts the key and a row count in repository text, which is what
+        # allow_public_metadata governs. An entry that does not carry the field has no
+        # designation recorded, and is left alone.
+        state = corpus_privacy.field_state(samples[corpus], "allow_public_metadata")
+        if state is False:
+            report.error(f"corpus '{corpus}' is cited by {len(users)} artifact(s) but its "
+                         f"key may not appear in repository text (first: {users[0]}): "
+                         + corpus_privacy.describe(corpus, samples[corpus],
+                                                   "allow_public_metadata"))
+        elif state is None:
+            report.warn(f"corpus '{corpus}' is cited by {len(users)} artifact(s) but whether "
+                        f"its key may appear in repository text is not established "
+                        f"(first: {users[0]}): "
+                        + corpus_privacy.describe(corpus, samples[corpus],
+                                                  "allow_public_metadata"))
 
     for name, entry in sorted(samples.items()):
         match = (entry or {}).get("match") or {}
@@ -262,7 +298,21 @@ def check_registry(artifacts, registry, registry_path, verify_hashes, report):
                 f"artifacts cite {len(cited)}")
 
 
-RUNNABLE_TYPES = ("fs", "tar", "zip", "gz", "file", "raw")
+RUNNABLE_TYPES = ("fs", "tar", "zip", "gz", "file", "raw", "itunes")
+
+# Extensions of disk images and evidence containers that name nothing else, which --emit
+# reads as raw without being told. .bin, .img, .dd and .raw are left out: a .bin can be a
+# chip dump no walker opens, so those stay opt-in through --input-type raw.
+EMIT_RAW_SUFFIXES = ("e01", "ex01", "s01", "l01", "ad1", "aff", "afm", "aff4", "vhd", "vhdx",
+                     "vmdk", "qcow", "qcow2", "dmg", "sparseimage", "sparsebundle", "001")
+
+
+def emit_input_type(source, declared=None):
+    """input_type_for, plus raw for an extension in EMIT_RAW_SUFFIXES; --emit only."""
+    found = input_type_for(source, declared)
+    if found is None and not declared and source.suffix.lower().lstrip(".") in EMIT_RAW_SUFFIXES:
+        return "raw"
+    return found
 
 
 def input_type_for(source, declared=None):
@@ -318,7 +368,55 @@ def lava_output_predicate(report):
         return None
 
 
-def execute_tool(source, label, log_name, report, keep=False, declared_type=None):
+def stage_itunes_backup(source, into):
+    """Unpack a zipped iTunes backup into a new folder and return the backup folder inside it.
+
+    -t itunes reads a folder that holds Manifest.db (or Manifest.mbdb) directly, so a backup
+    kept as a zip is unpacked first. A member whose name is absolute or climbs out with '..'
+    is refused rather than written. The shallowest folder holding a manifest is returned.
+    """
+    root = Path(into).resolve()
+    with zipfile.ZipFile(source) as archive:
+        for member in archive.infolist():
+            name = member.filename.replace("\\", "/")
+            parts = Path(name).parts
+            if name.startswith("/") or ".." in parts or (parts and ":" in parts[0]):
+                raise ValueError(f"refused member name {member.filename!r}")
+            target = (root / name).resolve()
+            if root not in target.parents and target != root:
+                raise ValueError(f"refused member name {member.filename!r}")
+        archive.extractall(root)
+    found = sorted((p.parent for p in root.rglob("Manifest.*")
+                    if p.name in ("Manifest.db", "Manifest.mbdb")),
+                   key=lambda folder: (len(folder.parts), str(folder)))
+    if not found:
+        raise ValueError("no Manifest.db or Manifest.mbdb inside the zip")
+    return found[0]
+
+
+def execute_tool(source, label, log_name, report, keep=False, declared_type=None, keychain=None):
+    """Parse one evidence source, unpacking a zipped iTunes backup first when its type is itunes.
+
+    The unpacked copy is always deleted after the run, whatever keep says, because it is a
+    copy of the evidence and not output.
+    """
+    if input_type_for(source, declared_type) == "itunes" and source.is_file():
+        staged = tempfile.mkdtemp(prefix=f"{RUN_PREFIX}itunes-")
+        try:
+            try:
+                backup = stage_itunes_backup(source, staged)
+            except (ValueError, OSError, zipfile.BadZipFile, zlib.error, RuntimeError) as ex:
+                report.error(f"{label}: could not unpack the iTunes backup {source.name}: {ex}")
+                return None, None, None
+            return _execute_tool(backup, label, log_name, report, keep=keep, declared_type="itunes",
+                                 keychain=keychain)
+        finally:
+            shutil.rmtree(staged, ignore_errors=True)
+    return _execute_tool(source, label, log_name, report, keep=keep, declared_type=declared_type,
+                         keychain=keychain)
+
+
+def _execute_tool(source, label, log_name, report, keep=False, declared_type=None, keychain=None):
     """Parse one evidence source and return its per-artifact LAVA row counts.
 
     Returns (produced, output_root, log_path); produced is None when the run
@@ -333,14 +431,18 @@ def execute_tool(source, label, log_name, report, keep=False, declared_type=None
     if input_type is None:
         report.error(f"{label}: cannot pick a -t input type for {source.name}; "
                      "known inputs are a directory, .zip, .tar, .tar.gz, .tgz, "
-                     "or an entry-level \"input_type\" field (a raw disk image "
-                     "is never guessed from its extension)")
+                     "a disk image extension --emit knows (.E01, .vhdx and the like), "
+                     "or an entry-level \"input_type\" field or --input-type (a .bin, "
+                     ".img, .dd or .raw is never guessed to be a disk image)")
         return None, None, None
 
     output_root = tempfile.mkdtemp(prefix=RUN_PREFIX)
     folder = "validate_run"
     command = [sys.executable, str(REPO_ROOT / TOOL), "-t", input_type,
                "-i", str(source), "-o", output_root, "--custom_output_folder", folder]
+    if keychain:
+        # The tool runs in REPO_ROOT, so a relative path must be resolved in the caller's folder.
+        command += ["--keychain", str(Path(keychain).resolve())]
     print(f"  running {source.name} ...")
     completed = subprocess.run(command, cwd=str(REPO_ROOT),
                                capture_output=True, text=True, check=False)
@@ -410,7 +512,7 @@ def execute_tool(source, label, log_name, report, keep=False, declared_type=None
     return produced, output_root, log_path
 
 
-def run_corpus(registry, registry_path, corpus, report, keep=False):
+def run_corpus(registry, registry_path, corpus, report, keep=False, keychain=None):
     """Step 3: parse a corpus and compare produced rows against declared rows."""
     entry = registry["samples"].get(corpus)
     if entry is None:
@@ -426,7 +528,7 @@ def run_corpus(registry, registry_path, corpus, report, keep=False):
         return
 
     produced, _, _ = execute_tool(source, f"--run '{corpus}'", corpus, report, keep=keep,
-                                  declared_type=entry.get("input_type"))
+                                  declared_type=entry.get("input_type"), keychain=keychain)
     if produced is None:
         return
 
@@ -434,6 +536,7 @@ def run_corpus(registry, registry_path, corpus, report, keep=False):
     errors_before = len(report.errors)
     checked = skipped = 0
     no_lava = []
+    other_mode = []
     for key, (module, info) in sorted(read_artifacts().items()):
         value = (info.get("sample_data") or {}).get(corpus)
         if value is None:
@@ -441,6 +544,11 @@ def run_corpus(registry, registry_path, corpus, report, keep=False):
         expected = declared_rows(value)
         if expected is None:
             skipped += 1
+            continue
+        if bool(KEYCHAIN_RUN_RE.search(value)) != bool(keychain):
+            # Measured with a keychain and run without one, or the reverse: the two runs read
+            # different stores, so the declared count says nothing about this run.
+            other_mode.append(f"{module}:{key}")
             continue
         output_types = info.get("output_types", DEFAULT_OUTPUT_TYPES)
         if writes_to_lava is not None and not writes_to_lava("lava", output_types):
@@ -456,6 +564,13 @@ def run_corpus(registry, registry_path, corpus, report, keep=False):
                          f"but the run's LAVA output holds {actual}")
     report.note(f"--run '{corpus}': compared {checked} artifact(s) against the LAVA "
                 f"manifest, skipped {skipped} without a row count")
+    if other_mode:
+        if keychain:
+            why = "do not say they were run with --keychain"
+        else:
+            why = "say they were run with --keychain, which this run was not given"
+        report.note(f"--run '{corpus}': {len(other_mode)} artifact(s) were not compared because "
+                    f"their values {why}: {', '.join(other_mode)}")
     if no_lava:
         report.note(f"--run '{corpus}': {len(no_lava)} artifact(s) declare a row count but "
                     f"do not write to LAVA, so --run cannot check them: {', '.join(no_lava)}")
@@ -543,7 +658,7 @@ def resolve_emit_modules(modules_arg, artifacts, report):
     return picked
 
 
-def emit_counts(image, key, modules_arg, artifacts, report, keep=False):
+def emit_counts(image, key, modules_arg, artifacts, report, keep=False, input_type=None):
     """Step 4: parse one image and print paste-ready sample_data values.
 
     Prints, never writes: the values go through a person, who prefixes the app
@@ -566,7 +681,11 @@ def emit_counts(image, key, modules_arg, artifacts, report, keep=False):
                     "pick a name that identifies the image to you")
 
     errors_before = len(report.errors)
-    produced, _, _ = execute_tool(source, "--emit", key, report, keep=keep)
+    if input_type is not None and input_type not in RUNNABLE_TYPES:
+        report.error(f"--input-type {input_type} is not one of {', '.join(RUNNABLE_TYPES)}")
+        return
+    produced, _, _ = execute_tool(source, "--emit", key, report, keep=keep,
+                                  declared_type=emit_input_type(source, input_type))
     if produced is None:
         return
 
@@ -607,16 +726,30 @@ def main():
     parser.add_argument("--run", metavar="KEY",
                         help="parse this corpus and compare produced rows to declared rows")
     parser.add_argument("--emit", metavar="IMAGE",
-                        help="parse this image (zip, tar, gz, or extraction directory) and "
-                             "print paste-ready sample_data values; no registry needed")
+                        help="parse this image (zip, tar, gz, extraction directory, or a disk "
+                             "image such as .E01 or .vhdx) and print paste-ready sample_data "
+                             "values; no registry needed")
+    parser.add_argument("--input-type", metavar="TYPE",
+                        help="with --emit: the -t input type to use, for a disk image whose "
+                             "extension does not say so (raw for a .bin, .img, .dd or .raw)")
     parser.add_argument("--key", metavar="NAME",
                         help="image key to print in the emitted values (with --emit)")
     parser.add_argument("--modules", metavar="NAMES",
                         help="comma-separated artifact module file names to emit for; "
                              "defaults to the modules changed on the current branch")
+    parser.add_argument("--keychain", metavar="PATH",
+                        help="with --run: pass this keychain file to the tool, and compare only "
+                             "the values that say \"run with --keychain\"")
     parser.add_argument("--keep", action="store_true",
                         help="keep the run output folder instead of deleting it")
     args = parser.parse_args()
+
+    if args.input_type and not args.emit:
+        parser.error("--input-type only means something with --emit")
+    if args.keychain and not args.run:
+        parser.error("--keychain only means something with --run")
+    if args.keychain and not os.path.isfile(args.keychain):
+        parser.error(f"--keychain {args.keychain} is not a file")
 
     report = Report()
     artifacts = read_artifacts()
@@ -631,7 +764,8 @@ def main():
         report.error("--run and --emit are separate steps; pass one at a time")
     elif args.emit:
         print("Emit")
-        emit_counts(args.emit, args.key, args.modules, artifacts, report, keep=args.keep)
+        emit_counts(args.emit, args.key, args.modules, artifacts, report, keep=args.keep,
+                    input_type=args.input_type)
     elif args.key or args.modules:
         report.error("--key and --modules only mean something with --emit")
 
@@ -642,7 +776,8 @@ def main():
             check_registry(artifacts, registry, args.registry, args.verify_hashes, report)
             if args.run:
                 print("Row counts")
-                run_corpus(registry, args.registry, args.run, report, keep=args.keep)
+                run_corpus(registry, args.registry, args.run, report, keep=args.keep,
+                           keychain=args.keychain)
     elif not args.emit:
         if args.run or args.verify_hashes:
             report.error(f"--run and --verify-hashes need --registry (or {SAMPLES_ENV})")

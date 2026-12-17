@@ -1,0 +1,254 @@
+--- a/scripts/artifacts/preReboot.py
++++ b/scripts/lexis_artifacts/LEXIS_PreRebootDumps.py
+@@ -14,8 +14,9 @@
+                  "seconds at shutdown for the dumps together. There is no completion marker. A partial file can "
+                  "look complete. The contents reflect the saved snapshot and may differ from the device at "
+                  "extraction. Source: AOSP android-11.0.0_r1, "
+-                 "services/core/java/com/android/server/power/PreRebootLogger.java.",
+-        "paths": ('*/misc/prereboot/package',),
++                 "services/core/java/com/android/server/power/PreRebootLogger.java."
++                 "\nLEXIS: the last five columns are LEXIS readings of the same package block of the Packages section (blank on a row of Hidden system packages). In packages.xml (extraction) is yes or no when a packages.xml of the extraction was read and the package name is (or is not) a package element of it, blank when none was read: a package in the dump and absent from packages.xml was removed (or never committed) between the dump and the extraction. Not Launched and Last Disabled Caller are the notLaunched key of each \"User N:\" line and the lastDisabledCaller line printed under it (the package that last changed the enabled state), as \"user: value\", one per user that prints it. Private Flags is privateFlags as printed. Other Fields (as stored) holds, as JSON, every other key=value line of the block and the other keys of each user line and the lines under it (gids as \"User N gids\"). Public Android 12 image (Pixel 3), tier 1: packages.xml of the extraction holds 324 of the 326 packages of the Packages section; Last Disabled Caller was printed for 115 packages (4 distinct callers).",
++        "paths": ('*/misc/prereboot/package', '*/system/packages.xml'),
+         "output_types": ["html", "tsv", "lava"],
+         "artifact_icon": "package",
+         "sample_data": {"pixel3_a12": "Android 12 | 370 rows"},
+@@ -55,7 +56,8 @@
+                  "waits up to 20 seconds at shutdown for the dumps together. There is no completion marker. A "
+                  "partial file can look complete. The contents reflect the saved snapshot and may differ from the "
+                  "device at extraction. Source: AOSP android-11.0.0_r1, "
+-                 "services/core/java/com/android/server/power/PreRebootLogger.java.",
++                 "services/core/java/com/android/server/power/PreRebootLogger.java."
++                 "\nLEXIS: Shared User Packages is, on a Shared user row, the packages of that shared user as the PackageSetting lines of its block list them, comma-separated (the dump prints the runtime permissions of a package that has a sharedUser under the shared user, not in its package block). Public Android 12 image, tier 1: 25 shared users holding 63 packages.",
+         "paths": ('*/misc/prereboot/package',),
+         "output_types": ["html", "tsv", "lava"],
+         "artifact_icon": "key",
+@@ -95,7 +97,8 @@
+                  "PreRebootLogger waits up to 20 seconds at shutdown for the dumps together. There is no "
+                  "completion marker. A partial file can look complete. The contents reflect the saved snapshot and "
+                  "may differ from the device at extraction. Source: AOSP android-11.0.0_r1, "
+-                 "services/core/java/com/android/server/power/PreRebootLogger.java.",
++                 "services/core/java/com/android/server/power/PreRebootLogger.java."
++                 "\nLEXIS: Time With Year From File Time (local) adds a year to Time As Printed by the rule of Device Usage - Logcat Events: the year of a reference time, or the year before, whichever does not put the line more than a day after it (logcat -d writes only lines already in the buffer, so every line is older than the file). The reference is the file modification time the extraction records, which is UTC, moved 14 hours on (the largest UTC offset) so that a line of a zone east of UTC already in the next local year gets that year; blank when the extraction records no file time. A nonblank line that is not a log row is kept as a row of its own with Unparsed Line (as stored) and its Source Line (on the public Android 12 image 1 line, the \"beginning of system\" marker).",
+         "paths": ('*/misc/prereboot/system',),
+         "output_types": ["html", "tsv", "lava"],
+         "artifact_icon": "list",
+@@ -103,12 +106,20 @@
+     },
+ }
+ 
++import datetime
++import json
++import pathlib
++import re
++import xml.etree.ElementTree as ET
++
+ from scripts import dumpstate_reader, dumpstate_permissions, dumpstate_logscrash
+-from scripts.ilapfuncs import artifact_processor, logfunc
++from scripts.artifacts.deviceUsageLogcat import _with_year
++from scripts.ilapfuncs import abxread, artifact_processor, checkabx, logfunc
+ 
+ 
+ def _reports(context, section=('service', 'package')):
+-    return dumpstate_reader.load_section_files(context.get_files_found(), context.get_relative_path, logfunc, section)
++    files = [f for f in context.get_files_found() if not str(f).endswith('.xml')]  # LEXIS: packages.xml is the join
++    return dumpstate_reader.load_section_files(files, context.get_relative_path, logfunc, section)
+ 
+ 
+ def _sources(reports):
+@@ -119,15 +130,21 @@
+ def prereboot_packages(context):
+     headers = ('Package', 'Block', 'App ID', 'Shared User', 'Version Code', 'Version Name', 'Min SDK',
+                'Target SDK', 'Code Path', 'Flags', 'Installer', 'Initiating Package', 'Originating Package',
+-               'Package Source', 'Users Installed', 'User State', 'Source Line', 'Source File')
++               'Package Source', 'Users Installed', 'User State', 'Source Line', 'Source File',
++               'In packages.xml (extraction)', 'Not Launched', 'Last Disabled Caller', 'Private Flags',
++               'Other Fields (as stored)')
+     rows = []
+     reports = _reports(context)
+-    for label, report in reports:
++    known = _lexis_xml_packages(context.get_files_found())
++    for label, report in reports:
++        blocks = _lexis_blocks(report.source.path)
+         for package in report.packages:
++            fields, users = blocks.get(package.line, ({}, [])) if package.block == 'Packages' else ({}, [])
+             rows.append((package.package, package.block, package.app_id, package.shared_user, package.version_code,
+                          package.version_name, package.min_sdk, package.target_sdk, package.code_path, package.flags,
+                          package.installer, package.initiating, package.originating, package.package_source,
+-                         package.users_installed, package.user_states, package.line, label))
++                         package.users_installed, package.user_states, package.line, label)
++                        + _lexis_package(package.package, fields, users, known))
+     return headers, rows, _sources(reports)
+ 
+ 
+@@ -148,14 +165,16 @@
+ @artifact_processor
+ def prereboot_package_permissions(context):
+     headers = ('Package Or Shared User', 'Holder Type', 'App ID', 'Permission Type', 'User', 'Permission', 'Granted',
+-               'Flags (as printed)', 'Source Line', 'Source File')
++               'Flags (as printed)', 'Source Line', 'Source File', 'Shared User Packages')
+     rows = []
+     reports = _reports(context)
+     for label, report in reports:
+         items = dumpstate_permissions.rows_of(report, 'package_permissions')
++        members = _lexis_shared_members(report.source.path)
+         for item in items:
+             rows.append((item.holder, item.holder_type, item.app_id, item.kind, item.user, item.permission, item.granted,
+-                         item.flags, item.line, label))
++                         item.flags, item.line, label,
++                         ', '.join(members.get(item.holder, ())) if item.holder_type == 'Shared user' else ''))
+     return headers, rows, _sources(reports)
+ 
+ 
+@@ -175,7 +194,8 @@
+ 
+ @artifact_processor
+ def prereboot_system_log(context):
+-    headers = ('Time As Printed', 'UID', 'PID', 'TID', 'Level', 'Tag', 'Message', 'Buffer', 'Source Line', 'Source File')
++    headers = ('Time As Printed', 'UID', 'PID', 'TID', 'Level', 'Tag', 'Message', 'Buffer', 'Source Line', 'Source File',
++               'Time With Year From File Time (local)', 'Unparsed Line (as stored)')
+     reports = _reports(context, ('command', 'SYSTEM LOG'))
+     rows = []
+     for label, report in reports:
+@@ -183,6 +203,140 @@
+         skipped = tables.unparsed.get('SYSTEM LOG', 0)
+         if skipped:
+             logfunc(f'Pre-reboot {label}: {skipped} nonblank lines did not match logcat')
++        reference = _lexis_reference(context, report.source.path)
++        parsed = set()
+         for item in tables.system_log:
+-            rows.append((*item[1:], label))
+-    return headers, rows, _sources(reports)
++            rows.append((*item[1:], label, _lexis_year(item[1], reference), ''))
++            parsed.add(item[-1])
++        dump = str(report.source.path).replace('\\', '/').rsplit('/', 1)[-1] == 'system'
++        for number, line in enumerate(_lexis_lines(report.source.path) if dump else (), 1):
++            if line.strip() and number not in parsed:  # LEXIS: a line that is not a log row, kept whole
++                rows.append(('',) * 8 + (number, label, '', line))
++    return headers, rows, _sources(reports)
++
++
++# LEXIS: the readings of the package dump and the system log that the public rows do not carry
++_LX_BLOCK = re.compile(r'^  Package \[(.+?)\] \(\w+\):$')
++_LX_USER = re.compile(r'^    User (\d+): (.*)$')
++_LX_PAIR = re.compile(r'(\w+)=(\S*)')
++_LX_USER_SUB = re.compile(r'^(\w+)(?:=|: ?)(.*)$')
++_LX_SHARED = re.compile(r'^  SharedUser \[(.+?)\] \(\w+\):$')
++_LX_SETTING = re.compile(r'^\s+PackageSetting\{\w+ (.+?)/\d+\}$')
++# keys of a package block and of a user line that the public columns or Package Times already report
++_LX_REPORTED = ('timeStamp', 'firstInstallTime', 'lastUpdateTime', 'versionCode', 'versionName', 'installerPackageName',
++                'userId', 'appId', 'sharedUser', 'minSdk', 'targetSdk', 'codePath', 'flags', 'pkgFlags', 'privateFlags',
++                'initiatingPackageName', 'originatingPackageName', 'packageSource')
++_LX_USER_REPORTED = ('installed', 'hidden', 'suspended', 'stopped', 'enabled', 'notLaunched', 'lastDisabledCaller')
++
++
++def _lexis_lines(path):
++    try:
++        with open(path, 'r', encoding='utf-8', errors='replace') as handle:
++            return handle.read().splitlines()
++    except OSError as ex:
++        logfunc(f'Pre-reboot: {path} not read for the LEXIS columns ({type(ex).__name__})')
++        return []
++
++
++def _lexis_blocks(path):
++    """{line of a Package [name] header of the Packages section: (fields, [(user, {key: value})])}."""
++    blocks, current, user, top = {}, None, None, ''
++    for number, line in enumerate(_lexis_lines(path), 1):
++        if line and not line[0].isspace():
++            top, current = line.strip(), None
++            continue
++        if top != 'Packages:' or not line.strip():
++            continue
++        found = _LX_BLOCK.match(line)
++        if found:
++            current, user = blocks.setdefault(number, ({}, [])), None
++            continue
++        if current is None:
++            continue
++        indent = len(line) - len(line.lstrip())
++        found = _LX_USER.match(line)
++        if found:
++            user = found.group(1)
++            current[1].append((user, dict(_LX_PAIR.findall(found.group(2)))))
++        elif indent == 4 and line.rstrip().endswith(':'):
++            user = None
++        elif indent == 6 and user is not None and not line.rstrip().endswith(':'):
++            # a per-user line under "User N:" (lastDisabledCaller: x, gids=[...]); kept with the user's pairs
++            pair = _LX_USER_SUB.match(line.strip())
++            key, value = pair.groups() if pair else (line.strip(), '')
++            current[1][-1][1].setdefault(key, value)
++        elif indent == 4 and '=' in line:
++            text = line.strip()
++            for key, value in (_LX_PAIR.findall(text) if text.startswith('versionCode=') else [text.split('=', 1)]):
++                current[0].setdefault(key, value)
++    return blocks
++
++
++def _lexis_xml_packages(files):
++    """Names of the package elements of the packages.xml files found (None when none was read)."""
++    names = None
++    for path in map(str, files):
++        if not path.endswith('packages.xml') or 'mirror' in pathlib.PurePath(path).parts:
++            continue
++        try:
++            root = abxread(path, False).getroot() if checkabx(path) else ET.parse(path).getroot()
++        except (ET.ParseError, OSError, ValueError) as ex:
++            logfunc(f'Pre-reboot: {path} not read ({type(ex).__name__})')
++            continue
++        names = (names or set()) | {p.get('name') for p in root.iter('package') if p.get('name')}
++    return names
++
++
++def _lexis_package(name, fields, users, known):
++    """(In packages.xml, Not Launched, Last Disabled Caller, Private Flags, Other Fields) of one package row."""
++    def per_user(key):
++        return '; '.join(f'{user}: {pairs[key]}' for user, pairs in users if pairs.get(key, '') != '')
++    other = {k: v for k, v in fields.items() if k not in _LX_REPORTED}
++    for user, pairs in users:
++        other.update({f'User {user} {k}': v for k, v in pairs.items() if k not in _LX_USER_REPORTED})
++    return ('' if known is None else ('yes' if name in known else 'no'), per_user('notLaunched'),
++            per_user('lastDisabledCaller'), fields.get('privateFlags', '').strip('[] '),
++            json.dumps(other, ensure_ascii=False) if other else '')
++
++
++def _lexis_shared_members(path):
++    """{shared user: [packages]} from the PackageSetting lines of each block of the Shared users section."""
++    members, current, top, listing = {}, None, '', False
++    for line in _lexis_lines(path):
++        if line and not line[0].isspace():
++            top, current = line.strip(), None
++            continue
++        if top != 'Shared users:' or not line.strip():
++            continue
++        found = _LX_SHARED.match(line)
++        if found:
++            current, listing = members.setdefault(found.group(1), []), False
++            continue
++        indent = len(line) - len(line.lstrip())
++        if current is not None and indent == 4:
++            listing = line.strip() == 'Packages'
++        elif current is not None and indent == 6 and listing:
++            setting = _LX_SETTING.match(line)
++            if setting:
++                current.append(setting.group(1))
++    return members
++
++
++def _lexis_reference(context, path):
++    """The file time the seeker recorded (UTC) moved 14 hours on, the largest UTC offset, so that a line of a zone east
++    of UTC already in the next local year gets that year; None when it recorded none."""
++    seeker = context.get_seeker() if hasattr(context, 'get_seeker') else None
++    info = (getattr(seeker, 'file_infos', None) or {}).get(path)
++    value = getattr(info, 'modification_date', None)
++    if isinstance(value, (int, float)) and value > 0:
++        value = datetime.datetime.fromtimestamp(value, datetime.timezone.utc)
++    if not isinstance(value, datetime.datetime):
++        logfunc(f'Pre-reboot: no file time recorded for {path}; no year derived')
++        return None
++    return value.replace(tzinfo=None) + datetime.timedelta(hours=14)
++
++
++def _lexis_year(stamp, reference):
++    if str(stamp)[4:5] == '-':
++        return stamp  # printed with its year
++    return _with_year(stamp, reference) if reference and stamp else ''

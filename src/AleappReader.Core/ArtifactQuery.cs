@@ -11,10 +11,11 @@ public sealed record PageResult(long Total, IReadOnlyList<ColumnInfo> Columns, I
 
 public sealed record PageRequest(int Offset = 0, int Limit = 500, string? Filter = null,
     string? SortColumn = null, bool Descending = false, IReadOnlyCollection<long>? RowIds = null,
-    IReadOnlyList<ColumnFilter>? ColumnFilters = null, IReadOnlyCollection<string>? SkipColumns = null);
+    IReadOnlyList<ColumnFilter>? ColumnFilters = null, IReadOnlyCollection<string>? SkipColumns = null,
+    IReadOnlyCollection<long>? NotRowIds = null);
 
-/// <summary>A condition on one column. <see cref="Op"/>: contains, notcontains, equals, empty, notempty, or between
-/// (numbers, or epoch seconds for datetime columns; either bound may be null).</summary>
+/// <summary>A condition on one column. <see cref="Op"/>: contains, notcontains, equals, anyof (exactly one of the lines of
+/// <see cref="Value"/>), empty, notempty, or between (numbers, or epoch seconds for datetime columns; either bound may be null).</summary>
 public sealed record ColumnFilter(string Sql, string Op, string? Value = null, string? Value2 = null)
 {
     /// <summary>The same condition on a value already in memory (a list the app built itself, e.g. the chats).
@@ -26,20 +27,23 @@ public sealed record ColumnFilter(string Sql, string Op, string? Value = null, s
             case "contains": return value.Contains(Value ?? "", StringComparison.OrdinalIgnoreCase);
             case "notcontains": return !value.Contains(Value ?? "", StringComparison.OrdinalIgnoreCase);
             case "equals": return value == (Value ?? "");
+            case "anyof": return (Value ?? "").Split('\n').Contains(value);
             case "empty": return value == "";
             case "notempty": return value != "";
             case "between":
                 if (value == "") return false;
                 if (dateTime)
                 {
-                    static string At(string epoch) => ValueFormatter.FormatTime(DateTimeOffset.FromUnixTimeSeconds(long.Parse(epoch, CultureInfo.InvariantCulture)))[..19];
+                    // a bound that is not a number counts as 0, as in the SQL filter (ColumnFiltersSql), never an exception
+                    static string At(string epoch) => ValueFormatter.FormatTime(DateTimeOffset.FromUnixTimeSeconds(
+                        long.TryParse(epoch, NumberStyles.Integer, CultureInfo.InvariantCulture, out var s) && s is >= -62135596800 and <= 253402300799 ? s : 0))[..19];
                     var t = value.Length >= 19 ? value[..19] : value;
                     return (Value is not { Length: > 0 } lo || string.CompareOrdinal(t, At(lo)) >= 0) &&
                            (Value2 is not { Length: > 0 } hi || string.CompareOrdinal(t, At(hi)) <= 0);
                 }
                 if (!double.TryParse(value.Replace(",", ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return false;
-                return (Value is not { Length: > 0 } a || d >= double.Parse(a, CultureInfo.InvariantCulture)) &&
-                       (Value2 is not { Length: > 0 } b || d <= double.Parse(b, CultureInfo.InvariantCulture));
+                static double Num(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : 0d;
+                return (Value is not { Length: > 0 } a || d >= Num(a)) && (Value2 is not { Length: > 0 } b || d <= Num(b));
             default: return true;
         }
     }
@@ -83,11 +87,11 @@ public static class ArtifactQuery
 
     /// <summary>Each distinct value of a column (empty for NULL) with its row count, largest first; none when the
     /// table lacks the column.</summary>
-    public static IReadOnlyList<(string Value, long Count)> ValueCounts(SqliteConnection con, ArtifactInfo a, string nameOrDisplay)
+    public static IReadOnlyList<(string Value, long Count)> ValueCounts(SqliteConnection con, ArtifactInfo a, string nameOrDisplay, int limit = 100)
     {
         if (a.Column(nameOrDisplay) is not { } c || !ExistingColumns(con, a).Contains(c)) return [];
         using var cmd = con.CreateCommand();
-        cmd.CommandText = $"SELECT COALESCE(CAST({Q(c.Sql)} AS TEXT), ''), COUNT(*) FROM {Q(a.TableName)} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 100"; // a tree, not a column profile
+        cmd.CommandText = $"SELECT COALESCE(CAST({Q(c.Sql)} AS TEXT), ''), COUNT(*) FROM {Q(a.TableName)} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT {limit}"; // a tree, not a column profile
         using var r = cmd.ExecuteReader();
         var list = new List<(string, long)>();
         while (r.Read()) list.Add((r.GetString(0), r.GetInt64(1)));
@@ -97,8 +101,16 @@ public static class ArtifactQuery
     internal static string Select(IReadOnlyList<ColumnInfo> cols, string table = "") =>
         string.Join(", ", cols.Select(c => table + Q(c.Sql)));
 
-    internal static string Order(IReadOnlyList<ColumnInfo> cols, PageRequest req) =>
-        cols.FirstOrDefault(c => c.Sql == req.SortColumn) is { } sort ? $"{Q(sort.Sql)} {(req.Descending ? "DESC" : "ASC")}, rowid" : "rowid";
+    /// <summary>The sort: a TEXT column holding numbers (sizes, durations, counts: every non-datetime LAVA column is TEXT)
+    /// sorts them as numbers (2 before 10), the same test as the "between" filter; its other values keep text order.</summary>
+    internal static string Order(IReadOnlyList<ColumnInfo> cols, PageRequest req)
+    {
+        if (cols.FirstOrDefault(c => c.Sql == req.SortColumn) is not { } sort) return "rowid";
+        var (col, dir) = (Q(sort.Sql), req.Descending ? "DESC" : "ASC");
+        return sort.IsDateTime ? $"{col} {dir}, rowid"
+            : $"CASE WHEN typeof({col}) IN ('integer', 'real') OR (trim({col}) <> '' AND NOT (ltrim(trim({col}), '-') GLOB '*[^0-9.]*')) " +
+              $"THEN CAST(trim({col}) AS REAL) END {dir}, {col} {dir}, rowid";
+    }
 
     /// <summary>" WHERE ..." for the request's text filter, column filters and row ids ("" when none); values are bound.</summary>
     internal static string Where(SqliteCommand cmd, IReadOnlyList<ColumnInfo> cols, PageRequest req)
@@ -108,6 +120,7 @@ public static class ArtifactQuery
         if (req.ColumnFilters is { Count: > 0 } cf) where.AddRange(ColumnFiltersSql(cmd, cols, cf));
         if (req.RowIds is not null)
             where.Add(req.RowIds.Count == 0 ? "0" : $"rowid IN ({string.Join(',', req.RowIds)})"); // longs, not user text
+        if (req.NotRowIds is { Count: > 0 } not) where.Add($"rowid NOT IN ({string.Join(',', not)})");
         return where.Count > 0 ? " WHERE " + string.Join(" AND ", where) : "";
     }
 
@@ -131,6 +144,9 @@ public static class ArtifactQuery
         int n = 0;
         string P(object v) { var name = $"@c{n++}"; cmd.Parameters.AddWithValue(name, v); return name; }
         static object Num(string s) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0d;
+        // SQLite's LIKE folds case in ASCII only: a value with other cased letters (è, ß, Я) goes to the case-insensitive
+        // REGEXP, as the text filter does, so "contains" finds here what it finds in memory
+        static bool Folds(string v) => v.Any(ch => ch > 127 && char.ToUpperInvariant(ch) != char.ToLowerInvariant(ch));
         foreach (var f in filters)
         {
             if (cols.FirstOrDefault(c => c.Sql == f.Sql) is not { } c) continue;
@@ -138,9 +154,12 @@ public static class ArtifactQuery
             var text = $"CAST({col} AS TEXT)";
             yield return f.Op switch
             {
+                "contains" when Folds(f.Value ?? "") => $"{text} REGEXP {P(System.Text.RegularExpressions.Regex.Escape(f.Value!))}",
+                "notcontains" when Folds(f.Value ?? "") => $"({col} IS NULL OR NOT {text} REGEXP {P(System.Text.RegularExpressions.Regex.Escape(f.Value!))})",
                 "contains" => $"{text} LIKE {P("%" + EscapeLike(f.Value ?? "") + "%")} ESCAPE '\\'",
                 "notcontains" => $"({col} IS NULL OR {text} NOT LIKE {P("%" + EscapeLike(f.Value ?? "") + "%")} ESCAPE '\\')",
                 "equals" => $"{text} = {P(f.Value ?? "")}",
+                "anyof" => $"{text} IN ({string.Join(", ", (f.Value ?? "").Split('\n').Select(v => P(v)))})",
                 "empty" => $"({col} IS NULL OR {text} = '')",
                 "notempty" => $"({col} IS NOT NULL AND {text} <> '')",
                 // every non-datetime LAVA column is TEXT: compare as numbers, not as text
@@ -197,12 +216,33 @@ public static class ArtifactQuery
         return ids;
     }
 
+    /// <summary>Row ids of the artifact's rows: all of them, or those a column filter keeps (an app's part of a table).
+    /// A filter on a column the table lacks finds nothing (a page skips such a filter, which here would give every row).</summary>
+    public static HashSet<long> RowIds(SqliteConnection con, ArtifactInfo a, ColumnFilter? filter = null)
+    {
+        var ids = new HashSet<long>();
+        var cols = ExistingColumns(con, a);
+        if (cols.Count == 0 || filter is not null && cols.All(c => c.Sql != filter.Sql)) return ids;
+        using var cmd = con.CreateCommand();
+        cmd.CommandText = $"SELECT rowid FROM {Q(a.TableName)}{Where(cmd, cols, new PageRequest(ColumnFilters: filter is null ? null : [filter]))}";
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) ids.Add(r.GetInt64(0));
+        return ids;
+    }
+
     /// <summary>Streams every row (optionally filtered) in rowid order, for export and search. Pages continue after
     /// the last rowid seen, so a 20M-row table is read once instead of re-counted and re-skipped per page.</summary>
     public static IEnumerable<RecordRow> All(SqliteConnection con, ArtifactInfo a, string? filter = null,
         IReadOnlyCollection<long>? rowIds = null, IReadOnlyList<ColumnFilter>? columnFilters = null, IReadOnlyCollection<string>? skip = null)
     {
         const int page = 2000;
+        if (rowIds is { Count: > page })
+        {
+            // a page of ids per query: the whole list is not written again into the SQL of every page
+            foreach (var chunk in rowIds.Order().Chunk(page))
+                foreach (var row in All(con, a, filter, chunk, columnFilters, skip)) yield return row;
+            yield break;
+        }
         var cols = ExistingColumns(con, a);
         if (cols.Count == 0) yield break;
         long last = long.MinValue;

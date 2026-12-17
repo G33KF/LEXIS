@@ -9,7 +9,18 @@ namespace AleappReader.Core;
 public sealed record SearchAtom(string Text, bool Regex)
 {
     public bool Matches(string? value) =>
-        value is not null && (Regex ? ArtifactQuery.RegexMatch(Text, value) : value.Contains(Text, StringComparison.OrdinalIgnoreCase));
+        value is not null && (Regex ? ArtifactQuery.RegexMatch(Text, value) : value.Contains(Text, StringComparison.OrdinalIgnoreCase)
+            || Digits is { } d && Unseparated(value).Contains(d, StringComparison.Ordinal));
+
+    /// <summary>A number of at least 8 digits, written with nothing but digits, spaces, dashes, dots, parentheses and a +:
+    /// its digits, found also in a cell that writes them with those separators ("+39 333 …" by 39333…); null otherwise.</summary>
+    public string? Digits => !Regex && Text.Count(char.IsAsciiDigit) >= 8 && Text.All(c => char.IsAsciiDigit(c) || c is '+' || IsSeparator(c))
+        ? string.Concat(Text.Where(char.IsAsciiDigit)) : null;
+
+    /// <summary>The separators a number is written with, dropped from a cell before its digits are compared (the same in
+    /// <see cref="SearchQuery.AtomSql"/>).</summary>
+    internal static bool IsSeparator(char c) => c is ' ' or '-' or '.' or '(' or ')';
+    static string Unseparated(string v) => string.Concat(v.Where(c => !IsSeparator(c)));
 
     /// <summary>The atom as it is typed, so it can be searched again on its own.</summary>
     public override string ToString() =>
@@ -21,7 +32,7 @@ public sealed record SearchClause(IReadOnlyList<SearchAtom> AnyOf, bool Not);
 
 /// <summary>
 /// The search syntax shared by the global search, artifact filters and the timeline:
-/// <c>a b</c> (both), <c>a | b</c> (either), <c>-a</c> (not), <c>"exact phrase"</c>, <c>/regex/</c>.
+/// <c>a b</c> (both), <c>a | b</c> (either), <c>-a</c> (not; never part of an a | b),<c>"exact phrase"</c>, <c>/regex/</c>.
 /// A row matches when every clause holds, each clause looking at all of the row's columns.
 /// </summary>
 public sealed class SearchQuery
@@ -92,7 +103,8 @@ public sealed class SearchQuery
         foreach (var (atom, not) in tokens)
         {
             if (atom is null) { or = clauses.Count > 0; continue; }
-            if (or) clauses[^1] = clauses[^1] with { AnyOf = [.. clauses[^1].AnyOf, atom] };
+            // an exclusion never joins an alternative: "a | -b" is a and not b, "-a | b" is b and not a
+            if (or && !not && !clauses[^1].Not) clauses[^1] = clauses[^1] with { AnyOf = [.. clauses[^1].AnyOf, atom] };
             else clauses.Add(new SearchClause([atom], not));
             or = false;
         }
@@ -172,12 +184,18 @@ public sealed class SearchQuery
         var fold = !a.Regex && a.Text.Any(c => c > 127 && char.ToUpperInvariant(c) != char.ToLowerInvariant(c));
         cmd.Parameters.AddWithValue(p, a.Regex ? a.Text : fold ? Regex.Escape(a.Text) : "%" + ArtifactQuery.EscapeLike(a.Text) + "%");
         var op = a.Regex || fold ? $"REGEXP {p}" : $"LIKE {p} ESCAPE '\\'";
-        // Datetime cells are epochs: also match their UTC text so "2024-05" finds them.
+        // a number: also its digits in the cell with the separators dropped, the one format both are compared in
+        var digits = a.Digits is null ? null : "@q" + cmd.Parameters.Count;
+        if (digits is not null) cmd.Parameters.AddWithValue(digits, "%" + a.Digits + "%");
+        static string Unseparated(string text) => "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(" + text + ", ' ', ''), '-', ''), '.', ''), '(', ''), ')', '')";
+        // Datetime cells are epochs: also match their text as shown (display zone) so "2024-05" finds them.
         return "(" + string.Join(" OR ", cols.Select(c =>
         {
             var q = ArtifactQuery.Q(c.Sql);
-            var text = $"IFNULL(CAST({q} AS TEXT), '') {op}";
-            var date = $"IFNULL(datetime({q}, 'unixepoch'), '') {op}";
+            var text = $"IFNULL(CAST({q} AS TEXT), '') {op}"
+                + (digits is null ? "" : $" OR {Unseparated($"IFNULL(CAST({q} AS TEXT), '')")} LIKE {digits}");
+            var date = ValueFormatter.Zone.HasSameRules(TimeZoneInfo.Utc) && ValueFormatter.DateFormat == "yyyy-MM-dd" ? $"IFNULL(datetime({q}, 'unixepoch'), '') {op}"
+                                                                         : $"IFNULL(shown_time({q}), '') {op}";
             return !c.IsDateTime ? text : a.Regex ? date : $"{text} OR {date}";
         })) + ")";
     }

@@ -1,0 +1,20 @@
+diff --git a/base/packaging/build.py b/local/packaging/build.py
+index bfe0d91..ac00ca2 100644
+--- a/base/packaging/build.py
++++ b/local/packaging/build.py
+@@ -321,9 +321,12 @@ def artifact_modules() -> list[str]:
+     this way; it still ships as source and loads, but what it imports has to be bundled
+     because something else imports it too.
+     """
+-    stems = sorted(p.stem for p in (ROOT / "scripts" / "artifacts").glob("*.py"))
+-    return [f"scripts.artifacts.{stem}" for stem in stems
+-            if stem.isidentifier() and stem != "__init__"]
++    # LEXIS: scripts/lexis_artifacts is loaded the same way, so its imports (the ciphers of
++    # LEXIS_FindMyItems) are followed only when its modules are named too.
++    return [f"scripts.{folder}.{p.stem}"
++            for folder in ("artifacts", "lexis_artifacts")
++            for p in sorted((ROOT / "scripts" / folder).glob("*.py"))
++            if p.stem.isidentifier() and p.stem != "__init__"]
+ 
+ 
+ def hidden_imports() -> list[str]:

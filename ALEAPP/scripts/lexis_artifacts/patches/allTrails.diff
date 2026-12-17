@@ -1,0 +1,639 @@
+--- a/scripts/artifacts/allTrails.py
++++ b/scripts/lexis_artifacts/LEXIS_AllTrails.py
+@@ -1,3 +1,42 @@
++_LEXIS = ('\nLEXIS: read from databases/alltrails (its -wal and -shm sidecars travel with it) of each Android user once '
++          '(the same file under /data/data and /data/user/0 is one), Source File naming it. Every column is read through '
++          'the spelling the table has, NULL for one it lacks. Tested (tier 1) on the public Android 12 image'
++          ' (Pixel 3), databases/alltrails: users 79 rows, maps 29, polylines 6, '
++          'trail_photos 47, reviews 65, trackpoints 0 live. ')
++_LEXIS_TRACKPOINTS = _LEXIS + (
++    'Segment Map ID and Segment Map Name: segment_id joined to line_segments._id and its map. Tier 1 on the public '
++    'Android 12 image: the live table is empty. All carved rows of that image carry one segment_id, whose '
++    'line_segments row names one recording of the account, while their map_id is 0; every position lies within 1 m of '
++    'the decoded geometry of that recording and every time falls inside the stored total time after its created_at; '
++    'all equal the Fix Time of a LocFixRec line of the app log, with the position within 1 m. This fixes both scales. '
++    'systemtime is later than time by under 4 s on every row; neither clock is documented, both are reported. Speed '
++    'and Bearing are 0.0 on every row, Connectivity holds one value. The full track as the app logged it is in '
++    'AllTrails - Log Location Fixes.')
++_LEXIS_ACTIVITIES = _LEXIS + (
++    'Joined also to trails through trail_id (the trail remote_id; 28 of 29 match) and to trail_attributes (type '
++    'activity) through activity_id for the activity name. Created and the line_geo_stats columns are as the standard '
++    'module reports them (line_geo_stats holds 0 on the 4 maps of type map, planned routes). Created (UTC) is '
++    'created_at with its zone offset applied (3 of 29 carry an offset and a zone name, the others end in Z), empty for '
++    'a zoneless text. The Summary columns, pace and calories come from summary_stats_json (29 of 29 carry one), empty '
++    'for a key it lacks (the 4 maps of type map lack speed, pace, moving and total time and calories); units derived '
++    'on the data: speedAverage times timeMoving equals distanceTotal on 23 of 23 maps with a non-zero speed, so '
++    'metres, metres per second and seconds; paceAverage times speedAverage is 1 on the same 23. Start Time and End Time are '
++    'line_geo_stats time_start and time_end: 0 on all 9 rows of the image, so empty. Account is Yes when the owner\'s '
++    'remote_id is the user_id of sync_status_overall or userlists. Rating equals the rating of the review whose '
++    'associated_recording_remote_id is the map on 12 of 12. Place is the location_id row (29 of 29 with coordinates): '
++    'the place the app stored for the map, not a position fix of the device; Place Latitude and Longitude are empty '
++    'where neither is a position (NULL, 0 or NaN). Remote ID and Original Map Remote ID are as stored.')
++_LEXIS_PHOTOS = _LEXIS + (
++    'The user key is read as user_id or user_local_id. User '
++    'Name joins the user key to users._id (47 of 47 trail photos resolve); Trail Name joins trail_id to trails._id (47 '
++    'of 47). Created, Latitude, Longitude and Recorded Place (city, region, country_name) are as the standard module '
++    'reports them; Created (UTC) is created_at with its zone (Z, UTC), Region Name is locations.region_name. On the image local_path is empty on 47 of 47 rows, '
++    'map_photos has 0 rows and the extraction holds no Pictures folder of the app, so no picture is shown; those rows '
++    'are server photos of the trail the app cached, not proof that the account took them.')
++_LEXIS_USER = _LEXIS + (
++    'Account is Yes when remote_id is the user_id of sync_status_overall or userlists: 1 of 79 on the image. The '
++    'others are authors of the maps, photos and reviews the app downloaded, not contacts. Private Profile, Completed '
++    'Count and Map Count are private, completed_count and map_count as stored; a flag is empty where NULL.')
+ __artifacts_v2__ = {
+     "alltrails_trackpoints": {
+         "name": "AllTrails - Trackpoints",
+@@ -31,7 +70,7 @@
+                  "of how the two columns correspond is recorded here.\nThe -wal and -shm "
+                  "sidecars are included "
+                  "in the paths above and must travel with the database, because rows can sit in "
+-                 "the write ahead log.",
++                 "the write ahead log." + _LEXIS_TRACKPOINTS,
+         "paths": ('*/com.alltrails.alltrails/databases/alltrails*',),
+         "output_types": "all",
+         "artifact_icon": "map-pin",
+@@ -78,7 +117,7 @@
+                  "The maps table on pixel3_a12 has no privacy_level column, so Privacy Level is "
+                  "blank there. On pixel3_a12 and hickman_a13 Start Time and End Time are blank on "
+                  "every row: 23 of 29 and 10 of 15 rows have no line record, and on the other 6 "
+-                 "and 5 the stored time_start and time_end are 0, which is shown as blank.",
++                 "and 5 the stored time_start and time_end are 0, which is shown as blank." + _LEXIS_ACTIVITIES,
+         "paths": ('*/com.alltrails.alltrails/databases/alltrails*',),
+         "output_types": "standard",
+         "artifact_icon": "activity",
+@@ -129,7 +168,7 @@
+                  "region and country do not. A place name is not a coordinate and the two are "
+                  "reported in separate columns for that reason.\n"
+                  "Record ID is trail_photos.id where the table has that column (pixel7a_a14, "
+-                 "hickman_a13) and trail_photos._id where it does not (pixel3_a12).",
++                 "hickman_a13) and trail_photos._id where it does not (pixel3_a12)." + _LEXIS_PHOTOS,
+         "paths": ('*/com.alltrails.alltrails/databases/alltrails*',
+                   '*/com.alltrails.alltrails/files/Pictures/*'),
+         "output_types": "standard",
+@@ -161,7 +200,7 @@
+                  "pixel3_a12. No column this artifact reads is established as marking the account "
+                  "signed in on the device. On hickman_a13 Referral Link is filled on 1 of the 25 "
+                  "rows; whether that row is the device's account was not established. The users table on pixel3_a12 has "
+-                 "no referral_link column, so Referral Link is blank there.",
++                 "no referral_link column, so Referral Link is blank there." + _LEXIS_USER,
+         "paths": ('*/com.alltrails.alltrails/databases/alltrails*',),
+         "output_types": ['html', 'tsv', 'lava'],
+         "artifact_icon": "user",
+@@ -173,18 +212,125 @@
+     },
+ }
+ 
++import json
++import math
+ import os
+ import re
++import sqlite3
+ from datetime import datetime, timedelta, timezone
+ 
+ from scripts.artifacts.storagePathViews import user_files
+ from scripts.ilapfuncs import (artifact_processor, check_in_media, does_column_exist_in_db,
+                                does_table_exist_in_db, get_sqlite_db_records)
++from scripts.ilapfuncs import logfunc, open_sqlite_db_readonly
+ 
+ # lat and lng are stored as integers; see the artifact notes for the derivation.
+ COORD_SCALE = 1000000.0
+ 
+ _EPOCH_UTC = datetime(1970, 1, 1, tzinfo=timezone.utc)
++
++
++def _have(db, table):
++    return {row[1] for row in db.execute(f'PRAGMA table_info("{table}")')}
++
++
++def _cols(db, table, alias, wanted):
++    """alias.column for each wanted spelling the table has (a tuple: the first it has), NULL for one it lacks."""
++    have, out = _have(db, table), []
++    for want in wanted:
++        names = (want,) if isinstance(want, str) else want
++        found = next((n for n in names if n in have), None)
++        out.append(f'{alias}.{found}' if found else 'NULL')
++    return ', '.join(out)
++
++
++def _need(db, table):
++    if not _have(db, table):
++        raise sqlite3.OperationalError(f'no {table} table')
++
++
++def _account(db, remote_id):
++    """SQL: 'Yes' when remote_id is the account's (the user_id of sync_status_overall or userlists)."""
++    found = [f'SELECT user_id FROM {t}' for t in ('sync_status_overall', 'userlists') if 'user_id' in _have(db, t)]
++    return f"CASE WHEN {remote_id} IN ({' UNION '.join(found)}) THEN 'Yes' ELSE '' END" if found else "''"
++
++
++def _records(context, label, query):
++    """[(row, relative path of its database, its Android user)] of query(db) over each Android user's database (the
++    public user_files: a copy under two storage views read once), and the source paths. A database the query fails on
++    (a table it lacks) is logged and gives no row."""
++    found, sources = [], []
++    for path, user in user_files(context, 'alltrails'):
++        db = open_sqlite_db_readonly(path)
++        if db is None:
++            continue
++        try:
++            rows = db.execute(query(db)).fetchall()
++        except sqlite3.Error as ex:
++            logfunc(f'AllTrails {label}: {context.get_relative_path(path)}: {ex}')
++            continue
++        finally:
++            db.close()
++        sources.append(path)
++        found += [(row, context.get_relative_path(path), user) for row in rows]
++    return found, '\n'.join(sources)
++
++
++def _blank(value):
++    return '' if value is None else value
++
++
++def _place(*parts):
++    return ', '.join(str(p) for p in parts if p not in (None, ''))
++
++
++def _no_position(value):
++    try:
++        number = float(value or 0)
++    except (TypeError, ValueError):
++        return False
++    return number == 0 or math.isnan(number)
++
++
++def _position(lat, lon):
++    """Coordinates as stored, empty when neither is a position: NULL, 0 or NaN (a DEFAULT NAN is stored as text)."""
++    return ('', '') if _no_position(lat) and _no_position(lon) else (_blank(lat), _blank(lon))
++
++
++_WHEN = re.compile(r'(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.(\d+))?(Z|[+-]\d\d:?\d\d)?')
++
++
++def _when(text):
++    """An ISO time with a Z or an offset as UTC; '' for a zoneless or unreadable text (a local time is not UTC)."""
++    match = _WHEN.match(str(text or ''))
++    if not match or not match.group(8):
++        return ''
++    parts = match.groups()
++    try:
++        value = datetime(*map(int, parts[:6]), int((parts[6] or '0')[:6].ljust(6, '0')), timezone.utc)
++    except ValueError:
++        return ''
++    zone = parts[7].replace(':', '')
++    if zone != 'Z':
++        value -= (1 if zone[0] == '+' else -1) * timedelta(hours=int(zone[1:3]), minutes=int(zone[3:5]))
++    return value
++
++
++def _flag(value):
++    return '' if value is None else ('Yes' if value else 'No')
++
++
++def _number(value):
++    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else ''
++
++
++def _json_of(value):
++    """The JSON object of a text or UTF-8 blob column; an empty one when absent or not one."""
++    try:
++        found = json.loads(value.decode('utf-8') if isinstance(value, bytes) else value)
++    except (ValueError, AttributeError, TypeError):
++        return {}
++    return found if isinstance(found, dict) else {}
+ 
+ 
+ # A path inside the app's external Pictures folder, on the device or in the extraction:
+@@ -272,39 +418,43 @@
+         return ''
+ 
+ 
++_TRACKPOINT = ('time', 'lat', 'lng', 'elevation', 'accuracy', 'speed', 'bearing', 'systemtime', 'track_id',
++               'segment_id', 'map_id', 'connectivity', '_id')
++
++
+ @artifact_processor
+ def alltrails_trackpoints(context):
++    def query(db):
++        _need(db, 'trackpoints')
++        segment, joins = 'NULL, NULL', ''
++        if 'map_id' in _have(db, 'line_segments') and _have(db, 'maps'):
++            segment = 's.map_id, sm.name'
++            joins = ' LEFT JOIN line_segments s ON s._id = t.segment_id LEFT JOIN maps sm ON sm._id = s.map_id'
++        return (f"SELECT {_cols(db, 'trackpoints', 't', _TRACKPOINT)}, {segment} FROM trackpoints t{joins} "
++                'ORDER BY 1')
++
++    records, source_path = _records(context, 'trackpoints', query)
+     data_list = []
+-    sources = []
+-    query = '''
+-    SELECT time, lat, lng, elevation, accuracy, speed, bearing, systemtime,
+-           track_id, segment_id, map_id, connectivity, _id
+-    FROM trackpoints
+-    ORDER BY time
+-    '''
+-    for source_path, user in user_files(context, 'alltrails'):
+-        if not does_table_exist_in_db(source_path, 'trackpoints'):
+-            continue
+-        before = len(data_list)
+-        for record in get_sqlite_db_records(source_path, query):
+-            data_list.append((
+-                _ms(record[0]),
+-                user,
+-                _coord(record[1]),
+-                _coord(record[2]),
+-                record[3],
+-                record[4],
+-                record[5],
+-                record[6],
+-                _ms(record[7]),
+-                record[8],
+-                record[9],
+-                record[10],
+-                record[11] or '',
+-                record[12],
+-            ))
+-        if len(data_list) > before:
+-            sources.append(source_path)
++    for record, source, user in records:
++        data_list.append((
++            _ms(record[0]),
++            user,
++            _coord(record[1]),
++            _coord(record[2]),
++            _blank(record[3]),
++            _blank(record[4]),
++            _blank(record[5]),
++            _blank(record[6]),
++            _ms(record[7]),
++            _blank(record[8]),
++            _blank(record[9]),
++            _blank(record[10]),
++            record[11] or '',
++            _blank(record[12]),
++            _blank(record[13]),
++            _blank(record[14]),
++            source,
++        ))
+ 
+     data_headers = (
+         ('Timestamp', 'datetime'),
+@@ -321,56 +471,78 @@
+         'Map ID',
+         'Connectivity (as stored)',
+         'Record ID',
++        'Segment Map ID',
++        'Segment Map Name',
++        'Source File',
+     )
+     # each database is read in time order; the databases together are put in time order too, blank times last
+     data_list.sort(key=lambda row: (row[0] == '', row[0] if row[0] != '' else 0))
+-    return data_headers, data_list, '\n'.join(sources)
++    return data_headers, data_list, source_path
++
++
++_SUMMARY = ('distanceTotal', 'elevationGain', 'elevationLoss', 'speedAverage', 'paceAverage', 'timeMoving',
++            'timeTotal', 'calories')
++_LINE_STATS = ('time_start', 'time_end', 'distance_total', 'elevation_gain', 'elevation_loss', 'elevation_min',
++               'elevation_max', 'speed_average', 'time_moving', 'time_total')
++_MAP = ('summary_stats_json', 'rating', 'photo_count', 'activity_id', 'privacy_level', 'data_uid', 'remote_id',
++        'original_map_remote_id')
++
++
++def _maps_sql(db):
++    _need(db, 'maps')
++    stats, joins = ', '.join(['NULL'] * 11), ''
++    if _have(db, 'lines') and _have(db, 'line_geo_stats'):
++        joins = ' LEFT JOIN lines l ON l.map_id = m._id LEFT JOIN line_geo_stats s ON s._id = l.line_geo_stats_id'
++        stats = 'l._id, ' + _cols(db, 'line_geo_stats', 's', _LINE_STATS)
++    trail = ('t.name', ' LEFT JOIN trails t ON t.remote_id = m.trail_id') if _have(db, 'trails') else ('NULL', '')
++    activity = (('a.name', " LEFT JOIN trail_attributes a ON a._id = m.activity_id AND a.type = 'activity'")
++                if _have(db, 'trail_attributes') else ('NULL', ''))
++    place = ((_cols(db, 'locations', 'lo', ('lat', 'lng', 'city', 'region_name', 'country_name')),),
++             ' LEFT JOIN locations lo ON lo._id = m.location_id') if _have(db, 'locations') else (('NULL',) * 5, '')
++    return (f"SELECT m.created_at, {_cols(db, 'maps', 'm', ('name', 'type'))}, u.user_name, "
++            f"{_account(db, 'u.remote_id')}, {trail[0]}, {activity[0]}, "
++            f"{_cols(db, 'maps', 'm', _MAP)}, "
++            f"{stats}, {', '.join(place[0])}, m._id "
++            f"FROM maps m LEFT JOIN users u ON u._id = m.user_id{trail[1]}{activity[1]}{place[1]}{joins}")
+ 
+ 
+ @artifact_processor
+ def alltrails_recorded_activities(context):
++    records, source_path = _records(context, 'maps', _maps_sql)
+     data_list = []
+-    sources = []
+-    for source_path, user in user_files(context, 'alltrails'):
+-        if not does_table_exist_in_db(source_path, 'maps'):
+-            continue
+-        before = len(data_list)
+-        privacy = _column(source_path, 'maps', 'privacy_level', 'm.privacy_level')
+-        query = f'''
+-        SELECT m.created_at, m.name, u.user_name, s.time_start, s.time_end,
+-               s.distance_total, s.elevation_gain, s.elevation_loss, s.elevation_min,
+-               s.elevation_max, s.speed_average, s.time_moving, s.time_total,
+-               m.type, m.activity_id, {privacy}, l._id, m.data_uid, m._id
+-        FROM maps m
+-        LEFT JOIN users u ON m.user_id = u._id
+-        LEFT JOIN lines l ON l.map_id = m._id
+-        LEFT JOIN line_geo_stats s ON s._id = l.line_geo_stats_id
+-        '''
+-        for record in get_sqlite_db_records(source_path, query):
+-            data_list.append((
+-                record[0],
+-                user,
+-                record[1],
+-                record[2],
+-                _ms(record[3]),
+-                _ms(record[4]),
+-                record[5],
+-                record[6],
+-                record[7],
+-                record[8],
+-                record[9],
+-                record[10],
+-                record[11],
+-                record[12],
+-                record[13],
+-                record[14],
+-                record[15],
+-                record[16],
+-                record[17],
+-                record[18],
+-            ))
+-        if len(data_list) > before:
+-            sources.append(source_path)
++    for record, source, user in records:
++        summary = _json_of(record[7])
++        line = record[15:26]  # track id, time_start, time_end, distance, gain, loss, min, max, speed, moving, total
++        value = {k: _number(summary[k]) if k in summary else '' for k in _SUMMARY}
++        lat, lon = _position(record[26], record[27])
++        data_list.append((
++            _blank(record[0]),
++            user,
++            _blank(record[1]),
++            _blank(record[3]),
++            _ms(line[1]),
++            _ms(line[2]),
++            *(_blank(v) for v in line[3:11]),
++            _blank(record[2]),
++            _blank(record[10]),
++            _blank(record[11]),
++            _blank(line[0]),
++            _blank(record[12]),
++            record[31],
++            _when(record[0]),
++            record[4],
++            _blank(record[5]),
++            _blank(record[6]),
++            *(value[k] for k in _SUMMARY),
++            _blank(record[8]),
++            _blank(record[9]),
++            lat,
++            lon,
++            _place(*record[28:31]),
++            _blank(record[13]),
++            _blank(record[14]),
++            source,
++        ))
+ 
+     data_headers = (
+         'Created',
+@@ -393,16 +565,33 @@
+         'Track ID',
+         'Data UID',
+         'Map ID',
++        ('Created (UTC)', 'datetime'),
++        'Account',
++        'Trail',
++        'Activity',
++        'Summary Total Distance (derived metres)',
++        'Summary Elevation Gain (as stored)',
++        'Summary Elevation Loss (as stored)',
++        'Summary Average Speed (derived metres per second)',
++        'Average Pace (derived seconds per metre)',
++        'Summary Moving Time (derived seconds)',
++        'Summary Total Time (derived seconds)',
++        'Calories (as stored)',
++        'Rating (as stored)',
++        'Photo Count',
++        'Place Latitude',
++        'Place Longitude',
++        'Place',
++        'Remote ID',
++        'Original Map Remote ID',
++        'Source File',
+     )
+-    return data_headers, data_list, '\n'.join(sources)
++    return data_headers, data_list, source_path
+ 
+ 
+ @artifact_processor
+ def alltrails_photos(context):
+-    files_found = context.get_files_found()
+-    data_list = []
+-    sources = []
+-    pictures = _pictures(files_found)
++    pictures = _pictures(context.get_files_found())
+ 
+     def media_for(local_path, owner):
+         if not local_path:
+@@ -413,57 +602,44 @@
+             return '', name
+         return check_in_media(path, name) or '', name
+ 
+-    for source_path, user in user_files(context, 'alltrails'):
+-        before = len(data_list)
+-
+-        def place(location_id, source_path=source_path):
+-            """Return (coordinates, place names). A locations row may carry either, or
+-            neither; they are different kinds of claim and are kept apart."""
+-            if not location_id:
+-                return '', '', ''
+-            query = ('SELECT lat, lng, city, region, country_name FROM locations '
+-                     f'WHERE _id = {int(location_id)}')
+-            for record in get_sqlite_db_records(source_path, query):
+-                names = ', '.join(str(part) for part in record[2:] if part)
+-                lat = record[0] if record[0] is not None else ''
+-                lng = record[1] if record[1] is not None else ''
+-                return lat, lng, names
+-            return '', '', ''
+-
+-        if does_table_exist_in_db(source_path, 'map_photos'):
+-            query = '''
+-            SELECT p.created_at, p.local_path, p.title, p.description, m.name, p.location_id,
+-                   p.remote_id, p.like_count, p._id
+-            FROM map_photos p LEFT JOIN maps m ON p.map_id = m._id
+-            '''
+-            for record in get_sqlite_db_records(source_path, query):
+-                media, name = media_for(record[1], user)
+-                lat, lng, names = place(record[5])
+-                data_list.append((
+-                    record[0], user, media, name, lat, lng, record[2] or '', record[3] or '',
+-                    record[4] or '', names, record[6], record[7], 'map_photos', record[8],
+-                    record[1] or '',
+-                ))
+-
+-        if does_table_exist_in_db(source_path, 'trail_photos'):
+-            record_id = _column(source_path, 'trail_photos', 'id', alternatives=('_id',))
+-            query = f'''
+-            SELECT created_at, local_path, title, description, location_id, remote_id,
+-                   like_count, {record_id}
+-            FROM trail_photos
+-            '''
+-            for record in get_sqlite_db_records(source_path, query):
+-                media, name = media_for(record[1], user)
+-                lat, lng, names = place(record[4])
+-                data_list.append((
+-                    record[0], user, media, name, lat, lng, record[2] or '', record[3] or '',
+-                    '', names, record[5], record[6], 'trail_photos', record[7],
+-                    record[1] or '',
+-                ))
+-        if len(data_list) > before:
+-            sources.append(source_path)
+-
+-    return _PHOTO_HEADERS, data_list, '\n'.join(sources)
++    def query(db):
++        parts, loc = [], _have(db, 'locations')
++        for table, key, other, join in (('map_photos', 'map_id', 'm.name, NULL',
++                                         ' LEFT JOIN maps m ON m._id = p.map_id'),
++                                        ('trail_photos', 'trail_id', 'NULL, t.name',
++                                         ' LEFT JOIN trails t ON t._id = p.trail_id')):
++            cols = _have(db, table)
++            if not cols:
++                continue
++            if key not in cols:  # a build without the map or trail key (trail_photos on Android 13): that name is blank
++                other, join = 'NULL, NULL', ''
++            place = (_cols(db, 'locations', 'lo', ('lat', 'lng', 'city', 'region', 'country_name', 'region_name')),
++                     ' LEFT JOIN locations lo ON lo._id = p.location_id') if loc else (', '.join(['NULL'] * 6), '')
++            # the user key is user_id or user_local_id (users._id); a build with neither leaves User Name blank
++            owner = next((c for c in ('user_id', 'user_local_id') if c in cols), None)
++            user = ('u.user_name', f' LEFT JOIN users u ON u._id = p.{owner}') \
++                if owner and _have(db, 'users') else ('NULL', '')
++            parts.append(f"SELECT {_cols(db, table, 'p', ('created_at', 'local_path', 'title', 'description'))}, "
++                         f"{other}, {user[0]}, {place[0]}, "
++                         f"{_cols(db, table, 'p', ('remote_id', 'like_count', ('id', '_id') if table == 'trail_photos' else ('_id', 'id')))}, '{table}' "
++                         f"FROM {table} p{user[1]}{join}{place[1]}")
++        if not parts:
++            raise sqlite3.OperationalError('no map_photos or trail_photos table')
++        return ' UNION ALL '.join(parts)
++
++    records, source_path = _records(context, 'photos', query)
++    data_list = []
++    for record, source, user in records:
++        media, name = media_for(record[1], user)
++        data_list.append((
++            _blank(record[0]), user, media, name, _blank(record[7]), _blank(record[8]), _blank(record[2]),
++            _blank(record[3]), _blank(record[4]), _place(*record[9:12]), _blank(record[13]), _blank(record[14]),
++            record[16], _blank(record[15]), _blank(record[1]), _blank(record[6]), _blank(record[5]),
++            _when(record[0]), _blank(record[12]), source,
++        ))
++
++
++    return _PHOTO_HEADERS, data_list, source_path
+ 
+ 
+ _PHOTO_HEADERS = (
+@@ -482,47 +658,54 @@
+     'Record Source',
+     'Record ID',
+     'Recorded Local Path',
++    'User Name',
++    'Trail Name',
++    ('Created (UTC)', 'datetime'),
++    'Region Name',
++    'Source File',
+ )
++_USER = ('private', 'pro', 'metric', 'review_count', 'completed_count', 'follower_count', 'following_count',
++         'track_count', 'map_count', 'photo_count', 'garmin_connected', 'facebook_connected', 'referral_link', 'slug',
++         '_id')
+ 
+ 
+ @artifact_processor
+ def alltrails_user(context):
++    def query(db):
++        _need(db, 'users')
++        place = (_cols(db, 'locations', 'l', ('city', 'region', 'country_name', 'postal_code')),
++                 ' LEFT JOIN locations l ON l._id = u.location_id') if _have(db, 'locations') else ('NULL, ' * 3 + 'NULL', '')
++        return (f"SELECT {_cols(db, 'users', 'u', ('user_name', 'first_name', 'last_name', 'remote_id'))}, "
++                f"{_account(db, 'u.remote_id')}, {place[0]}, {_cols(db, 'users', 'u', _USER)} "
++                f"FROM users u{place[1]}")
++
++    records, source_path = _records(context, 'users', query)
+     data_list = []
+-    sources = []
+-    for source_path, user in user_files(context, 'alltrails'):
+-        if not does_table_exist_in_db(source_path, 'users'):
+-            continue
+-        before = len(data_list)
+-        referral = _column(source_path, 'users', 'referral_link', 'u.referral_link')
+-        query = f'''
+-        SELECT u.user_name, u.first_name, u.last_name, u.remote_id, l.city, l.region,
+-               l.country_name, l.postal_code, u.pro, u.metric, u.review_count,
+-               u.follower_count, u.following_count, u.track_count, u.photo_count,
+-               u.garmin_connected, u.facebook_connected, {referral}, u.slug, u._id
+-        FROM users u LEFT JOIN locations l ON u.location_id = l._id
+-        '''
+-        for record in get_sqlite_db_records(source_path, query):
+-            data_list.append((
+-                user,
+-                record[0],
+-                ' '.join(p for p in (record[1], record[2]) if p),
+-                record[3],
+-                ', '.join(str(p) for p in (record[4], record[5], record[6], record[7]) if p),
+-                'Yes' if record[8] else 'No',
+-                'Yes' if record[9] else 'No',
+-                record[10],
+-                record[11],
+-                record[12],
+-                record[13],
+-                record[14],
+-                'Yes' if record[15] else 'No',
+-                'Yes' if record[16] else 'No',
+-                record[17] or '',
+-                record[18] or '',
+-                record[19],
+-            ))
+-        if len(data_list) > before:
+-            sources.append(source_path)
++    for record, source, user in records:
++        data_list.append((
++            user,
++            _blank(record[0]),
++            ' '.join(str(p) for p in (record[1], record[2]) if p),
++            _blank(record[3]),
++            _place(*record[5:9]),
++            'Yes' if record[10] else 'No',
++            'Yes' if record[11] else 'No',
++            _blank(record[12]),
++            _blank(record[14]),
++            _blank(record[15]),
++            _blank(record[16]),
++            _blank(record[18]),
++            'Yes' if record[19] else 'No',
++            'Yes' if record[20] else 'No',
++            _blank(record[21]),
++            _blank(record[22]),
++            record[23],
++            record[4],
++            _flag(record[9]),
++            _blank(record[13]),
++            _blank(record[17]),
++            source,
++        ))
+ 
+     data_headers = (
+         'Android User',
+@@ -542,5 +725,10 @@
+         'Referral Link',
+         'Slug',
+         'Record ID',
++        'Account',
++        'Private Profile',
++        'Completed Count',
++        'Map Count',
++        'Source File',
+     )
+-    return data_headers, data_list, '\n'.join(sources)
++    return data_headers, data_list, source_path

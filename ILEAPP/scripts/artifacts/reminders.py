@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-24",
         "last_update_date": "2026-09-27",
         "requirements": "none",
-        "category": "Reminders",
+        "category": "Productivity",
         "notes": ("Two store generations are read. On the iOS 16 and later test images reminders "
                   "are rows of a ZREMCDREMINDER table and each property is read from its "
                   "unnumbered column (ZCREATIONDATE, ZTITLE and so on), which on every tested "
@@ -65,7 +65,7 @@ __artifacts_v2__ = {
             "jess_ios15": "iOS 15.0.2 | 0 rows",
             "hickman_ios15": "iOS 15.3.1 | 0 rows",
             "magnet_ios16": "iOS 16.1.1 | 0 rows",
-            "belkactf6": "iOS 16.3 | 14 rows (run against the decrypted filesystem copy)",
+            "belkactf6_tar": "iOS 16.3 | 14 rows",
             "abe_ios16": "iOS 16.5 | 2 rows",
             "felix23_ios16": "iOS 16.5 | 0 rows",
             "hexordia_ios1651": "iOS 16.5.1 | 0 rows",
@@ -301,4 +301,4 @@ def reminders(context):
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

@@ -1,8 +1,9 @@
-<Window x:Class="AleappReader.App.Views.SqliteWindow"
+﻿<Window x:Class="AleappReader.App.Views.SqliteWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="{Binding Title, StringFormat={}{0} · SQLite reader (read-only copy)}" Width="1280" Height="820"
-        WindowStartupLocation="CenterOwner" Background="White">
+        xmlns:local="clr-namespace:AleappReader.App"
+        Title="{Binding Title, StringFormat={local:T '{}{0} · SQLite reader (read-only copy)'}}" Width="1280" Height="820"
+        WindowStartupLocation="CenterOwner" Background="{StaticResource SurfaceBrush}">
     <DockPanel>
         <Border DockPanel.Dock="Top" Padding="12,8" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
             <StackPanel>
@@ -10,8 +11,8 @@
                 <TextBlock Text="{Binding Origin}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding FileInfo}" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <CheckBox Content="Apply the write-ahead log" IsChecked="{Binding ApplyWal}" IsEnabled="{Binding HasWal}" VerticalAlignment="Center"
-                              ToolTip="Checked: what the app saw last (mode=ro). Unchecked: the main file alone (immutable=1), as before the log's transactions"/>
+                    <CheckBox Content="{local:T 'Apply the write-ahead log'}" IsChecked="{Binding ApplyWal}" IsEnabled="{Binding HasWal}" VerticalAlignment="Center"
+                              ToolTip="{local:T 'Checked: what the app saw last (mode=ro). Unchecked: the main file alone (immutable=1), as before the log\'s transactions'}"/>
                     <TextBlock Text="{Binding WalText}" Margin="12,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource TagTextBrush}"/>
                 </StackPanel>
             </StackPanel>
@@ -21,8 +22,8 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="260"/><ColumnDefinition Width="4"/><ColumnDefinition Width="*"/><ColumnDefinition Width="4"/><ColumnDefinition Width="380"/></Grid.ColumnDefinitions>
             <DockPanel>
                 <TextBox DockPanel.Dock="Bottom" Text="{Binding Schema, Mode=OneWay}" IsReadOnly="True" TextWrapping="Wrap" Height="200" FontFamily="Consolas"
-                         VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Schema of the selected object"/>
-                <ListBox ItemsSource="{Binding Objects}" SelectedItem="{Binding Selected}" BorderThickness="0" AutomationProperties.Name="Tables, views and indexes">
+                         VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{local:T 'Schema of the selected object'}"/>
+                <ListBox ItemsSource="{Binding Objects}" SelectedItem="{Binding Selected}" BorderThickness="0" AutomationProperties.Name="{local:T 'Tables, views and indexes'}">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <DockPanel>
@@ -36,38 +37,43 @@
             <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch"/>
             <DockPanel Grid.Column="2">
                 <WrapPanel DockPanel.Dock="Top" Margin="6,6,6,2">
-                    <TextBlock Text="Filter rows" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource MutedBrush}"/>
+                    <TextBlock Text="{local:T 'Filter rows'}" VerticalAlignment="Center" Margin="0,0,4,0" Foreground="{StaticResource MutedBrush}"/>
                     <TextBox Style="{StaticResource SearchBox}" Width="220" Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" VerticalAlignment="Center"
-                             ToolTip="Filter the table's rows (Enter): words, a | b, -word, &quot;phrase&quot;, /regex/">
+                             ToolTip="{local:T 'Filter the table\'s rows (Enter): words, a | b, -word, &quot;phrase&quot;, /regex/'}">
                         <TextBox.InputBindings><KeyBinding Key="Enter" Command="{Binding ShowTableCommand}"/></TextBox.InputBindings>
                     </TextBox>
-                    <Button Style="{StaticResource FlatButton}" Content="Table" Command="{Binding ShowTableCommand}" ToolTip="The selected table's rows"/>
-                    <Button Style="{StaticResource FlatButton}" Content="◀" Command="{Binding PreviousCommand}" ToolTip="Previous 500 rows"/>
-                    <Button Style="{StaticResource FlatButton}" Content="▶" Command="{Binding NextCommand}" ToolTip="Next 500 rows"/>
-                    <Button Style="{StaticResource FlatButton}" Content="Recovered (table)" Command="{Binding CarveCommand}" CommandParameter="table" Margin="12,2,2,2"
-                            ToolTip="Records of the selected table that a query no longer returns: older page versions (main file and WAL frames), free space, rollback journal"/>
-                    <Button Style="{StaticResource FlatButton}" Content="Recovered (all tables)" Command="{Binding CarveCommand}" CommandParameter="all"/>
-                    <Button Style="{StaticResource FlatButton}" Content="Export CSV…" Command="{Binding ExportCsvCommand}" Margin="12,2,2,2"/>
+                    <Button Style="{StaticResource FlatButton}" Content="{local:T 'Table'}" Command="{Binding ShowTableCommand}" ToolTip="{local:T 'The selected table\'s rows'}"/>
+                    <Button Style="{StaticResource FlatButton}" Content="◀" Command="{Binding PreviousCommand}" ToolTip="{local:T 'Previous 500 rows'}"/>
+                    <Button Style="{StaticResource FlatButton}" Content="▶" Command="{Binding NextCommand}" ToolTip="{local:T 'Next 500 rows'}"/>
+                    <Button Style="{StaticResource FlatButton}" Content="{local:T 'Recovered (table)'}" Command="{Binding CarveCommand}" CommandParameter="table" Margin="12,2,2,2"
+                            ToolTip="{local:T 'Records of the selected table that a query no longer returns: older page versions (main file and WAL frames), free space, rollback journal'}"/>
+                    <Button Style="{StaticResource FlatButton}" Content="{local:T 'Recovered (all tables)'}" Command="{Binding CarveCommand}" CommandParameter="all"/>
+                    <Button Style="{StaticResource FlatButton}" Content="{local:T 'Export CSV…'}" Command="{Binding ExportCsvCommand}" Margin="12,2,2,2"/>
                     <ProgressBar IsIndeterminate="True" Width="80" Height="4" Margin="8,0" Visibility="{Binding Busy, Converter={StaticResource Vis}}"/>
                 </WrapPanel>
                 <DockPanel DockPanel.Dock="Bottom" Margin="6,2,6,6">
-                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="Run" Command="{Binding RunSqlCommand}" VerticalAlignment="Top"
-                            ToolTip="One SELECT, WITH, PRAGMA or EXPLAIN, on a read-only, query_only connection to the copy (Ctrl+Enter)"/>
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,4" Visibility="{Binding HasSavedQueries, Converter={StaticResource Vis}}">
+                        <TextBlock Text="{local:T 'Saved query'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{StaticResource MutedBrush}"/>
+                        <ComboBox ItemsSource="{Binding SavedQueries}" SelectedItem="{Binding SelectedQuery}" DisplayMemberPath="Name" MinWidth="320"
+                                  ToolTip="{Binding SelectedQuery.Note}" AutomationProperties.Name="{local:T 'Saved query'}"/>
+                    </StackPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource FlatButton}" Content="{local:T 'Run'}" Command="{Binding RunSqlCommand}" VerticalAlignment="Top"
+                            ToolTip="{local:T 'One SELECT, WITH, PRAGMA or EXPLAIN, on a read-only, query_only connection to the copy (Ctrl+Enter)'}"/>
                     <TextBox Text="{Binding Sql, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" Height="70" FontFamily="Consolas" TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto" AutomationProperties.Name="SQL (read-only)">
+                             VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{local:T 'SQL (read-only)'}">
                         <TextBox.InputBindings><KeyBinding Key="Enter" Modifiers="Control" Command="{Binding RunSqlCommand}"/></TextBox.InputBindings>
                     </TextBox>
                 </DockPanel>
                 <TextBlock DockPanel.Dock="Bottom" Text="{Binding Notes}" Margin="6,2" TextWrapping="Wrap" Foreground="{StaticResource TagTextBrush}"/>
                 <DataGrid x:Name="Grid" ItemsSource="{Binding Rows}" AutoGenerateColumns="False" IsReadOnly="True" SelectionUnit="Cell" SelectionMode="Single"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" EnableRowVirtualization="True" EnableColumnVirtualization="True"
-                          CanUserSortColumns="True" Sorting="OnSorting" CurrentCellChanged="OnCellChanged" SelectedCellsChanged="OnCellChanged" AutomationProperties.Name="Rows"/>
+                          CanUserSortColumns="True" Sorting="OnSorting" CurrentCellChanged="OnCellChanged" SelectedCellsChanged="OnCellChanged" AutomationProperties.Name="{local:T 'Rows'}"/>
             </DockPanel>
             <GridSplitter Grid.Column="3" HorizontalAlignment="Stretch"/>
             <DockPanel Grid.Column="4">
                 <Image DockPanel.Dock="Top" Source="{Binding CellImage}" MaxHeight="260" Stretch="Uniform" Margin="6"/>
                 <TextBox Text="{Binding Cell, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" TextWrapping="NoWrap" BorderThickness="0"
-                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Selected cell, decoded"/>
+                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{local:T 'Selected cell, decoded'}"/>
             </DockPanel>
         </Grid>
     </DockPanel>

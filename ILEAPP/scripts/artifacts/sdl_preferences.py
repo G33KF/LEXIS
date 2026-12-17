@@ -6,7 +6,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-01",
         "last_update_date": "2026-09-18",
         "requirements": "none",
-        "category": "Sysdiagnose - Settings & Preferences",
+        "category": "Sysdiagnose",
         "notes": (
             "ComputerName and HostName are read from System/System, and Model and __VERSION__ from "
             "the top level, all as stored. Model "
@@ -17,7 +17,7 @@ __artifacts_v2__ = {
         ),
         "paths": (
             '*/Networking/preferences.plist',
-            '*/sysdiagnose_*.tar.gz',
+            '*/sysdiagnose_*.tar.gz', '*/*_sysdiagnose.tar.gz',
         ),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "settings",
@@ -38,7 +38,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-01",
         "last_update_date": "2026-09-18",
         "requirements": "none",
-        "category": "Sysdiagnose - Settings & Preferences",
+        "category": "Sysdiagnose",
         "notes": (
             "One row per NetworkServices entry carrying an Interface dictionary: the service GUID "
             "and the interface's UserDefinedName, Type, Hardware and DeviceName, as stored, sorted "
@@ -48,7 +48,7 @@ __artifacts_v2__ = {
         ),
         "paths": (
             '*/Networking/preferences.plist',
-            '*/sysdiagnose_*.tar.gz',
+            '*/sysdiagnose_*.tar.gz', '*/*_sysdiagnose.tar.gz',
         ),
         "output_types": ["html", "tsv", "lava"],
         "artifact_icon": "settings",

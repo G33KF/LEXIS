@@ -4,15 +4,17 @@ __artifacts_v2__ = {
         'description': 'Messages from the Potato Chat tgdata.db messages table',
         'author': '@C_Peter',
         'creation_date': '2025-08-21',
-        'last_update_date': '2025-08-30',
+        'last_update_date': '2026-11-01',
         'requirements': 'none',
-        'category': 'Potato Chat',
+        'category': 'Messaging',
         'notes': 'Timestamp is the date column read as Unix seconds in UTC. From Me is the stored '
                  'outgoing value. Message Type, the call kind and duration, coordinates and the '
                  '(Secret Chat) chat label are derived by this parser from byte patterns in the '
                  'media blob; no vendor source or test image is recorded for them, so treat them '
                  'as the parser\'s reading and check the raw row. Message-ID is transformed from '
-                 'the stored mid.',
+                 'the stored mid: a value whose decimal text starts with 8 is cut to the digits '
+                 'after its last 0, and a negative value is decremented and masked to 16 bits. '
+                 'No source is recorded for that transformation, so the cell is not the stored mid.',
         'paths': (
             '*/mobile/Containers/Shared/AppGroup/*/Documents/tgdata.db*',
             '*/mobile/Containers/Shared/AppGroup/*/Documents/files/*',
@@ -38,10 +40,19 @@ __artifacts_v2__ = {
         'description': 'Messages from the Potato Chat channel_messages table, with group names from shareDialogList.db. Blob decoding is based on work by Forrest Cook, https://github.com/Whee30/AppParsers/blob/c4eebc373764eeedccc4d6a73bc9501fb20ed89e/Potato/decode_BLOB.py',
         'author': '@C_Peter',
         'creation_date': '2025-08-21',
-        'last_update_date': '2025-08-30',
+        'last_update_date': '2026-11-01',
         'requirements': 'none',
-        'category': 'Potato Chat',
-        'notes': '',
+        'category': 'Messaging',
+        'notes': 'Each row is decoded from the data blob of one channel_messages row. Timestamp is '
+                 'the blob field d read as Unix seconds in UTC. From Me is the blob field out, Message '
+                 'the field t, From ID the field fi, and Group-ID the absolute value of the first four '
+                 'bytes of the field ti or ci. Message Type, the reply id, file names and the attachment '
+                 'match are derived by this parser from byte patterns in the blob; no vendor source or '
+                 'test image is recorded for them, so treat them as the parser\'s reading and check the '
+                 'raw row. Message-ID is transformed from the blob field i: a value whose decimal text '
+                 'starts with 8 is cut to the digits after its last 0. No source is recorded for that '
+                 'transformation. A field the blob does not carry gives a blank cell. Sender Name shows '
+                 'the group name when the sender id is not in the users table.',
         'paths': (
             '*/mobile/Containers/Shared/AppGroup/*/Documents/tgdata.db*',
             '*/mobile/Containers/Shared/AppGroup/*/Documents/shareDialogList.db*',
@@ -68,10 +79,14 @@ __artifacts_v2__ = {
         'description': 'Extract known users from Potato Chat',
         'author': '@C_Peter',
         'creation_date': '2025-08-21',
-        'last_update_date': '2025-08-21',
+        'last_update_date': '2026-12-07',
         'requirements': 'none',
-        'category': 'Potato Chat',
-        'notes': '',
+        'category': 'Messaging',
+        'notes': 'Rows are the users table of tgdata.db, as stored. Contact is yes when the same uid '
+                 'is also in the contacts table and no otherwise. Last Seen is the last_seen column '
+                 'read as Unix seconds in UTC and is blank when the stored value is 1 or lower; what '
+                 'event sets last_seen is not established here. No test image is recorded for this '
+                 'artifact.',
         'paths': (
             '*/mobile/Containers/Shared/AppGroup/*/Documents/tgdata.db*',
         ),
@@ -86,7 +101,7 @@ import json
 from pathlib import Path
 from scripts.ilapfuncs import artifact_processor, \
     get_file_path, get_sqlite_db_records, \
-    check_in_media, get_plist_content
+    check_in_media, get_plist_content, logfunc
 
 def extract_attachment_message(media_blob):
     if media_blob is None:
@@ -126,19 +141,82 @@ def decode_varint(source_data, offset): # Taken from https://github.com/Whee30/A
             break
     return value, offset
 
+
+def _table_name(path, *patterns):
+    """The first table matching the LIKE patterns, tried in the order given, or None.
+
+    The table names carry a version suffix that changes between app versions, so they are
+    looked up. next() on an empty lookup raised StopIteration and stopped the artifact;
+    a missing table now yields None, which the artifacts log and report as no rows.
+    Within one pattern the table listed first in sqlite_master wins, as before.
+    """
+    if not path:
+        return None
+    for pattern in patterns:
+        query = f"SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '{pattern}' ORDER BY rowid"
+        record = next(iter(get_sqlite_db_records(path, query)), None)
+        if record:
+            return record['name']
+    return None
+
+
+def _missing_tables(path, **tables):
+    """Log each looked-up table that was not found; True when any was missing."""
+    missing = [label for label, name in tables.items() if name is None]
+    for label in missing:
+        logfunc(f'PotatoChat: no {label} table found in {path}; its rows cannot be read')
+    return bool(missing)
+
+
+_CHATS_HEADERS = (
+    ('Timestamp', 'datetime'),
+    'From Me',
+    'Sender Name',
+    'Chat',
+    'Message',
+    ('Attachment File', 'media'),
+    'Chat-ID',
+    'Message-ID',
+    'From ID',
+    'Receiver',
+    'To ID',
+    'Message Type',
+    'Reply (Message-ID)',
+    'Latitude',
+    'Longitude',
+)
+_USERS_HEADERS = (
+    ('Last Seen', 'datetime'), 'User-ID', 'First Name', 'Last Name', 'Access Hash', 'Username', 'Contact')
+_GROUP_CHATS_HEADERS = (
+    ('Timestamp', 'datetime'),
+    'From Me',
+    'Sender Name',
+    'Group Name',
+    'Message',
+    ('Attachment File', 'media'),
+    'Group-ID',
+    'Message-ID',
+    'From ID',
+    'Message Type',
+    'Reply (Message-ID)',
+)
+
+
 @artifact_processor
 def potatochat_chats(context):
     source_path = get_file_path(context.get_files_found(), 'tgdata.db')
     data_list = []
     #The table names aren't fix and change the trailing number from time to time
-    messages_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'messages_v__';"
-    messages_nr = next( get_sqlite_db_records(source_path, messages_query) )['name']
-    media_cache_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'media_cache_v__';"
-    media_cache_nr = next( get_sqlite_db_records(source_path, media_cache_query) )['name']
-    users_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'users_v__';"
-    users_nr = next( get_sqlite_db_records(source_path, users_query) )['name']
-    conversations_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'convesations_v__' OR 'conversations_v__';"
-    conversations_nr = next( get_sqlite_db_records(source_path, conversations_query) )['name']
+    messages_nr = _table_name(source_path, 'messages_v__')
+    media_cache_nr = _table_name(source_path, 'media_cache_v__')
+    users_nr = _table_name(source_path, 'users_v__')
+    # Looked up under both spellings, convesations_v__ first as before. The earlier lookup
+    # ended in "OR 'conversations_v__'", a bare string that SQLite reads as false, so
+    # conversations_v__ never matched.
+    conversations_nr = _table_name(source_path, 'convesations_v__', 'conversations_v__')
+    if _missing_tables(source_path, messages=messages_nr, media_cache=media_cache_nr,
+                       users=users_nr, conversations=conversations_nr):
+        return _CHATS_HEADERS, data_list, source_path
 
     media_query = f'''
         SELECT
@@ -411,23 +489,7 @@ def potatochat_chats(context):
         
 
 
-    data_headers = (
-        ('Timestamp', 'datetime'),
-        'From Me',
-        'Sender Name',
-        'Chat',
-        'Message',
-        ('Attachment File', 'media'),
-        'Chat-ID',
-        'Message-ID',
-        'From ID',
-        'Receiver',
-        'To ID',
-        'Message Type',
-        'Reply (Message-ID)',
-        'Latitude',
-        'Longitude',
-    )
+    data_headers = _CHATS_HEADERS
 
     return data_headers, data_list, source_path
 
@@ -435,10 +497,10 @@ def potatochat_chats(context):
 def potatochat_users(context):
     source_path = get_file_path(context.get_files_found(), 'tgdata.db')
     data_list = []
-    users_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'users_v__';"
-    users_nr = next( get_sqlite_db_records(source_path, users_query) )['name']
-    contact_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'contacts_v__';"
-    contact_nr = next( get_sqlite_db_records(source_path, contact_query) )['name']
+    users_nr = _table_name(source_path, 'users_v__')
+    contact_nr = _table_name(source_path, 'contacts_v__')
+    if _missing_tables(source_path, users=users_nr, contacts=contact_nr):
+        return _USERS_HEADERS, data_list, source_path
     list_query = f'''
         SELECT
             u.uid,
@@ -468,10 +530,9 @@ def potatochat_users(context):
             last_seen = datetime.datetime.fromtimestamp(record['last_seen'], tz=datetime.timezone.utc)
         else:
             last_seen = ''
-        data_list.append((user_id, first_name, last_name, acc_hash, username, last_seen, contact))
+        data_list.append((last_seen, user_id, first_name, last_name, acc_hash, username, contact))
     
-    data_headers = (
-        'User-ID', 'First Name', 'Last Name', 'Access Hash', 'Username', ('Last Seen', 'datetime'), 'Contact')
+    data_headers = _USERS_HEADERS
 
     return data_headers, data_list, source_path
 
@@ -480,19 +541,20 @@ def potatochat_group_chats(context):
     source_path = get_file_path(context.get_files_found(), 'tgdata.db')
     share_dialog = get_file_path(context.get_files_found(), 'shareDialogList.db')
     data_list = []
-    media_cache_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'media_cache_v__';"
-    media_cache_nr = next( get_sqlite_db_records(source_path, media_cache_query) )['name']
-    users_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'users_v__';"
-    users_nr = next( get_sqlite_db_records(source_path, users_query) )['name']
-    group_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'share_dialog_list_users_v__';"
-    group_nr = next( get_sqlite_db_records(share_dialog, group_query) )['name']
-    channels_query = "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'channel_messages_v__';"
-    channels_nr = next( get_sqlite_db_records(source_path, channels_query) )['name']
+    media_cache_nr = _table_name(source_path, 'media_cache_v__')
+    users_nr = _table_name(source_path, 'users_v__')
+    group_nr = _table_name(share_dialog, 'share_dialog_list_users_v__')
+    channels_nr = _table_name(source_path, 'channel_messages_v__')
+    if _missing_tables(source_path, media_cache=media_cache_nr, users=users_nr,
+                       share_dialog_list_users=group_nr, channel_messages=channels_nr):
+        return _GROUP_CHATS_HEADERS, data_list, source_path
     group_query = f"SELECT userInfosJson FROM {group_nr} WHERE typeId=2"
     try:
-        group_json = next( get_sqlite_db_records(share_dialog, group_query) )['userInfosJson'] 
+        # next() with no default raised StopIteration, which this did not catch, when the
+        # store held no typeId 2 row.
+        group_json = next(iter(get_sqlite_db_records(share_dialog, group_query)), {})['userInfosJson']
         groups = json.loads(group_json)
-    except (IndexError, KeyError):
+    except (IndexError, KeyError, TypeError, ValueError):
         group_json = None
         groups = []
 
@@ -534,6 +596,15 @@ def potatochat_group_chats(context):
         reply = ""
         m_type = 'Unknown/System-Message'
         filename = None
+        # Reset per row so a field this blob lacks is blank, not the previous row's value.
+        message = None
+        message_date = ''
+        outgoing = ''
+        user_name = None
+        group_name = ''
+        group_ID = ''
+        message_id = ''
+        user_ID = ''
         while working_offset < blob_length:
             title_length = int.from_bytes(blob_data[working_offset:working_offset + working_length], byteorder='big')
             working_offset += working_length
@@ -681,24 +752,12 @@ def potatochat_group_chats(context):
                     break
             except ValueError:
                 pass
-        if user_name == "None":
+        if user_name is None or user_name == "None":
             user_name = group_name
         if reply != "":
             m_type = "Reply"
         data_list.append((message_date, outgoing, user_name, group_name, message, attach_file, group_ID, message_id, user_ID, m_type, reply))
 
-    data_headers = (
-        ('Timestamp', 'datetime'),
-        'From Me',
-        'Sender Name',
-        'Group Name',
-        'Message',
-        ('Attachment File', 'media'),
-        'Group-ID',
-        'Message-ID',
-        'From ID',
-        'Message Type',
-        'Reply (Message-ID)',
-    )
+    data_headers = _GROUP_CHATS_HEADERS
 
     return data_headers, data_list, source_path

@@ -1,0 +1,233 @@
+--- a/scripts/artifacts/networkPolicy.py
++++ b/scripts/lexis_artifacts/LEXIS_NetworkPolicy.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/networkPolicy.py with the LEXIS changes (marked LEXIS). It declares the same
++# artifact keys, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "networkPolicySettings": {
+         "name": "Network Policy - Settings",
+@@ -89,8 +91,49 @@
+             "galaxys10_a10": "Android 10 | 13 rows",
+         },
+     },
++    # LEXIS: the whitelist entries named from packages.xml and the subscription plans one row each
++    "lexisNetworkPolicyWhitelist": {
++        "name": "Network Policy - Whitelist Entries",
++        "description": "The entries of the whitelist element of netpolicy.xml (restrict-background and "
++                       "revoked-restrict-background uids), with the package from packages.xml",
++        "author": "@G33KF, Claude",
++        "creation_date": "2026-11-15",
++        "last_update_date": "2026-12-14",
++        "requirements": "none",
++        "category": "Network & Connectivity",
++        "notes": "One row per child of the whitelist element (any tag, as stored); Network Policy - Settings gives "
++                 "the attributes of the restrict-background and revoked-restrict-background entries. "
++                 "NetworkPolicyManagerService.java (AOSP android-12.0.0_r1): TAG_WHITELIST, TAG_RESTRICT_BACKGROUND, "
++                 "TAG_REVOKED_RESTRICT_BACKGROUND, ATTR_UID; what the service does with each list is not established "
++                 "here beyond the names. Package and Name Source as in Network Policy - App Policies. The public "
++                 "Android 12 image held an empty whitelist (synthetic test only). File Time (modified, UTC) is the "
++                 "time the extraction recorded for the file, blank when none.",
++        "paths": ('*/system/netpolicy.xml', '*/system/packages.xml'),
++        "output_types": "standard",
++        "artifact_icon": "list",
++    },
++    "lexisNetworkPolicySubscriptionPlans": {
++        "name": "Network Policy - Subscription Plans",
++        "description": "The subscription-plan elements of netpolicy.xml (carrier plans: subscription id, owner "
++                       "package, title, cycle, limit and usage), as stored",
++        "author": "@G33KF, Claude",
++        "creation_date": "2026-11-15",
++        "last_update_date": "2026-12-14",
++        "requirements": "none",
++        "category": "Network & Connectivity",
++        "notes": "One row per subscription-plan element, attribute names from NetworkPolicyManagerService.java (AOSP "
++                 "android-12.0.0_r1): subId, ownerPackage, title, summary, cycleStart, cycleEnd, cyclePeriod, "
++                 "limitBytes, limitBehavior, usageBytes, usageTime, networkTypes. Values are kept as stored. The "
++                 "public Android 12 image held no plan (synthetic test only). File Time (modified, UTC) is the time "
++                 "the extraction recorded for the file, blank when none.",
++        "paths": ('*/system/netpolicy.xml',),
++        "output_types": "standard",
++        "artifact_icon": "credit-card",
++    },
+ }
+ 
++import datetime
++import hashlib
+ import json
+ import os
+ import re
+@@ -109,6 +152,48 @@
+             'lastWarningSnooze', 'lastLimitSnooze', 'metered', 'inferred', 'networkTypes')
+ _MINUS_ONE = {'warningBytes': 'WARNING_DISABLED', 'limitBytes': 'LIMIT_DISABLED',
+               'lastWarningSnooze': 'SNOOZE_NEVER', 'lastLimitSnooze': 'SNOOZE_NEVER'}
++# LEXIS: the older attributes also get columns; NetworkPolicy.java declares CYCLE_NONE and SNOOZE_NEVER as -1 too.
++_OLDER = ('cycleDay', 'cycleTimezone', 'lastSnooze')
++_MINUS_ONE.update(cycleDay='CYCLE_NONE', lastSnooze='SNOOZE_NEVER')
++_PLAN = ('subId', 'ownerPackage', 'title', 'summary', 'cycleStart', 'cycleEnd', 'cyclePeriod', 'limitBytes',
++         'limitBehavior', 'usageBytes', 'usageTime', 'networkTypes')
++_KNOWN_TAGS = ('policy-list', 'network-policy', 'subscription-plan', 'uid-policy', 'app-policy', 'whitelist',
++               'restrict-background', 'revoked-restrict-background')
++_FILE_TIME = ('File Time (modified, UTC)', 'datetime')
++
++
++def _file_time(context, path):
++    """LEXIS: the modification time the seeker recorded for the file, '' when none."""
++    info = getattr(context.get_seeker(), 'file_infos', None) or {}
++    value = getattr(info.get(path), 'modification_date', None)
++    if isinstance(value, datetime.datetime):
++        return value if value.tzinfo else ''
++    if isinstance(value, (int, float)) and value > 0:
++        try:
++            return datetime.datetime.fromtimestamp(value, datetime.timezone.utc)
++        except (OverflowError, ValueError, OSError):
++            return ''
++    return ''
++
++
++def _sha256(path):
++    try:
++        with open(path, 'rb') as handle:
++            return hashlib.sha256(handle.read()).hexdigest()
++    except OSError:
++        return ''
++
++
++def _unknown(element, where):
++    """LEXIS: (Element, Attribute, Value) of each element the source does not name; whitelist children excluded."""
++    place = f'{where}/{element.tag}' if where else element.tag
++    if element.tag not in _KNOWN_TAGS:
++        yield from ((place, name, value) for name, value in element.attrib.items())
++        if not element.attrib:
++            yield place, '', (element.text or '').strip()
++    if element.tag != 'whitelist':
++        for child in element:
++            yield from _unknown(child, place)
+ 
+ 
+ def xml_root(path, label, relative, multi_root=False):
+@@ -158,13 +243,17 @@
+ 
+ def _policies(context, label):
+     """Read each policy file and retain the registry path by system directory."""
+-    files, registries = [], {}
++    files, registries, seen = [], {}, set()
+     for file_found in unique_files(context):
+         path = str(file_found)
+         name = os.path.basename(path).casefold()
+         if name == 'packages.xml':
+             registries[os.path.dirname(path)] = path
+         elif name == 'netpolicy.xml':
++            digest = _sha256(path)  # LEXIS: a second copy with identical bytes is read once
++            if digest and digest in seen:
++                continue
++            seen.add(digest)
+             root = xml_root(path, label, context.get_relative_path(path), multi_root=True)
+             if root is not None:
+                 files.append((path, list(root)))
+@@ -215,9 +304,11 @@
+     data_list, sources = [], []
+     if len(files) > 1:
+         data_headers += ('Source File',)
++    data_headers += (_FILE_TIME,)  # LEXIS
+     for path, tops in files:
+         sources.append(path)
+         source = (context.get_relative_path(path),) if len(files) > 1 else ()
++        source += (_file_time(context, path),)
+         plan = 0
+         for top in tops:
+             if top.tag == 'policy-list':
+@@ -232,6 +323,8 @@
+                 prefix = 'policy-list/' if top.tag == 'policy-list' else ''
+                 place = f'{prefix}subscription-plan[{plan}]'
+                 data_list.extend((place, name, value) + source for name, value in elem.attrib.items())
++        for top in tops:  # LEXIS: elements the source does not name
++            data_list.extend(row + source for row in _unknown(top, ''))
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 
+@@ -246,9 +339,11 @@
+     data_list, sources = [], []
+     if len(files) > 1:
+         data_headers += ('Source File',)
++    data_headers += (_FILE_TIME, 'Cycle Day', 'Cycle Timezone', 'Last Snooze')  # LEXIS
+     for path, tops in files:
+         sources.append(path)
+         source = (context.get_relative_path(path),) if len(files) > 1 else ()
++        source += (_file_time(context, path),)
+         for elem in _children(tops, 'network-policy'):
+             get = elem.attrib.get
+             template = get('networkTemplate', '')
+@@ -256,7 +351,8 @@
+                               get('subscriberId', ''), _named(get('subscriberIdMatchRule', ''), _SUB_RULE),
+                               get('networkId', ''), get('templateMetered', ''))
+                              + tuple(_minus_one(name, get(name, '')) for name in _NETWORK[7:])
+-                             + (_other(elem, _NETWORK),) + source)
++                             + (_other(elem, _NETWORK),) + source
++                             + tuple(_minus_one(name, get(name, '')) for name in _OLDER))
+     return data_headers, data_list, '\n'.join(sources)
+ 
+ 
+@@ -269,18 +365,59 @@
+     data_list, sources = [], []
+     if len(files) > 1:
+         data_headers += ('Source File',)
++    data_headers += (_FILE_TIME, 'Element')  # LEXIS
+     for path, tops in files:
+         sources.append(path)
+         relative = context.get_relative_path(path)
+         source = (relative,) if len(files) > 1 else ()
++        source += (_file_time(context, path),)
+         registry = registries.get(os.path.dirname(path))
+         names = _uid_names(context, registry, label) if registry else {}
+         if names:
+             sources.append(registry)
+         else:
+             logfunc(f'{label}: {relative} has no readable packages.xml. UIDs keep a blank package.')
+-        for elem in _children(tops, 'uid-policy'):
+-            number, policy = elem.get('uid', ''), elem.get('policy', '')
+-            data_list.append((number,) + _package(names, number)
+-                             + (policy, policy_flags(policy), _other(elem, ('uid', 'policy'))) + source)
++        for tag, attr in (('uid-policy', 'uid'), ('app-policy', 'appId')):  # LEXIS: app-policy, older versions
++            for elem in _children(tops, tag):
++                number, policy = elem.get(attr, ''), elem.get('policy', '')
++                named = _package(names, number)
++                if tag == 'app-policy':  # an app id names no Android user
++                    named = ('',) + named[1:]
++                data_list.append((number,) + named
++                                 + (policy, policy_flags(policy), _other(elem, (attr, 'policy'))) + source + (tag,))
+     return data_headers, data_list, '\n'.join(sources)
++
++
++@artifact_processor
++def lexisNetworkPolicyWhitelist(context):  # pylint: disable=invalid-name
++    label = 'Network Policy - Whitelist Entries'
++    files, registries = _policies(context, label)
++    data_list, sources = [], []
++    for path, tops in files:
++        sources.append(path)
++        registry = registries.get(os.path.dirname(path))
++        names = _uid_names(context, registry, label) if registry else {}
++        if names:
++            sources.append(registry)
++        when = _file_time(context, path)
++        for whitelist in _children(tops, 'whitelist'):
++            for elem in whitelist:
++                uid = elem.get('uid', '')
++                data_list.append((when, elem.tag, uid) + _package(names, uid)[1:] + (_other(elem, ('uid',)),))
++    data_headers = (_FILE_TIME, 'Element (as stored)', 'UID', 'Package', 'Name Source', 'Other Attributes (as stored)')
++    return data_headers, data_list, '\n'.join(sources)
++
++
++@artifact_processor
++def lexisNetworkPolicySubscriptionPlans(context):  # pylint: disable=invalid-name
++    files, _ = _policies(context, 'Network Policy - Subscription Plans')
++    data_list = []
++    for path, tops in files:
++        when = _file_time(context, path)
++        for elem in _children(tops, 'subscription-plan'):
++            data_list.append((when,) + tuple(elem.get(name, '') for name in _PLAN) + (_other(elem, _PLAN),))
++    data_headers = (_FILE_TIME, 'Subscription ID', 'Owner Package', 'Title', 'Summary', 'Cycle Start (as stored)',
++                    'Cycle End (as stored)', 'Cycle Period', 'Limit Bytes (as stored)', 'Limit Behavior (as stored)',
++                    'Usage Bytes (as stored)', 'Usage Time (as stored)', 'Network Types (as stored)',
++                    'Other Attributes (as stored)')
++    return data_headers, data_list, '\n'.join(path for path, _ in files)

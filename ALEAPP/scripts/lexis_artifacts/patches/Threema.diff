@@ -1,0 +1,107 @@
+--- a/scripts/artifacts/Threema.py
++++ b/scripts/lexis_artifacts/LEXIS_Threema.py
+@@ -1,3 +1,6 @@
++# LEXIS copy of scripts/artifacts/Threema.py (ALEAPP upstream 15c887f5) with the LEXIS changes: Contacts' ID State and
++# Messages' Modified, after the public columns. It declares the same artifact keys, so it replaces the original, which
++# stays as upstream ships it.
+ __artifacts_v2__ = {
+     "threema_account": {
+         "name": "Threema - Account",
+@@ -49,9 +52,9 @@
+         "description": "Contacts recorded in Threema's local, SQLCipher-encrypted database, "
+                        "with each one's stored verification level and the date the contact "
+                        "record was created locally.",
+-        "author": "@Gear-I & Claude, @AlexisBrignoni, Codex, @kalink0",
++        "author": "@Gear-I & Claude, @AlexisBrignoni, Codex, @kalink0, @G33KF, Claude",
+         "creation_date": "2026-08-17",
+-        "last_update_date": "2026-11-16",
++        "last_update_date": "2026-12-14",
+         "requirements": "sqlcipher3",
+         "category": "Messaging",
+         "notes": "threema4.db is SQLCipher-encrypted and is opened read-only with its "
+@@ -114,7 +117,9 @@
+                  "(Android contact)' held no value on any row; on hickman_a13 (2 rows) "
+                  "'Profile Picture (Android contact)' held no value on any row. 'Profile "
+                  "Picture (set locally)' and 'Archived' held no value on any row of any test "
+-                 "image; they are exercised only by casesynthetic_v2.",
++                 "image; they are exercised only by casesynthetic_v2. LEXIS: 'ID State' is "
++                 "contacts.state as stored, not decoded; it reads ACTIVE on all five contacts of "
++                 "pixel7a_a14 and pixel3_a12 and no other value has been observed.",
+         "paths": (
+             '*/ch.threema.app*/files/key.dat',
+             '*/ch.threema.app*/files/master_key.dat',
+@@ -138,9 +143,9 @@
+                        "locations, calls and status messages, with direction, delivery/read "
+                        "status, any quote-reply relationship between messages, and the "
+                        "attached media where its file is in the extraction.",
+-        "author": "@Gear-I & Claude, @AlexisBrignoni, Codex, @kalink0, @G33KF",
++        "author": "@Gear-I & Claude, @AlexisBrignoni, Codex, @kalink0, @G33KF, Claude",
+         "creation_date": "2026-08-17",
+-        "last_update_date": "2026-12-07",
++        "last_update_date": "2026-12-14",
+         "requirements": "sqlcipher3",
+         "category": "Messaging",
+         "notes": "The database is opened as for Threema - Contacts, with the same key files "
+@@ -239,7 +244,10 @@
+                  "Measured on pixel7a_a14, to the second: on received text, file and location "
+                  "rows Posted is 1 to 193 seconds before Created; on sent rows and call rows the "
+                  "two are equal. modifiedAtUtc is not reported: on pixel7a_a14 it equals "
+-                 "readAtUtc on every row that has it and is blank where readAtUtc is blank.",
++                 "readAtUtc on every row that has it and is blank where readAtUtc is blank. "
++                 "LEXIS: 'Modified' is modifiedAtUtc read as Unix milliseconds, blank where the "
++                 "schema lacks the column: on hickman_a13 one sent row holds a Modified equal to "
++                 "Delivered with Read At blank, so it is not always a copy of readAtUtc.",
+         "paths": (
+             '*/ch.threema.app*/files/key.dat',
+             '*/ch.threema.app*/files/master_key.dat',
+@@ -1123,7 +1131,7 @@
+         ("Date Created", "datetime"), "Threema ID", "Display Name", "Verification Level",
+         "Group-Only / Removed", "Archived",
+         ("Profile Picture (from contact)", "media"), ("Profile Picture (set locally)", "media"),
+-        ("Profile Picture (Android contact)", "media"),
++        ("Profile Picture (Android contact)", "media"), "ID State",
+     )
+ 
+     files_found = unique_files(context)
+@@ -1146,7 +1154,7 @@
+                                else 'isArchived')
+             rows = _select(cur, 'contacts', (
+                 'identity', 'firstName', 'lastName', 'publicNickName',
+-                'verificationLevel', 'dateCreated', acquaintance_column, archived_column),
++                'verificationLevel', 'dateCreated', acquaintance_column, archived_column, 'state'),
+                 present=present)
+             for row in rows:
+                 level = row['verificationLevel']
+@@ -1163,6 +1171,7 @@
+                     _profile_picture(container, row['identity'], '.p-'),
+                     _profile_picture(container, row['identity'], '.c-'),
+                     _profile_picture(container, row['identity'], '.a-'),
++                    row['state'] if row['state'] is not None else '',
+                 ))
+         finally:
+             con.close()
+@@ -1537,7 +1546,7 @@
+     'id', 'uid', 'identity', 'outbox', 'type', 'body', 'caption', 'apiMessageId',
+     'quotedMessageId', 'state', 'isRead', 'isStatusMessage', 'createdAtUtc',
+     'deliveredAtUtc', 'readAtUtc', 'editedAtUtc', 'deletedAtUtc',
+-    'postedAtUtc',
++    'postedAtUtc', 'modifiedAtUtc',
+ )
+ 
+ 
+@@ -1557,6 +1566,7 @@
+         "Call Status", "Call ID", "Call Duration (s)", "State", "Read",
+         "Quoted Message",
+         "Conversation", "Media Status", "Media Duration (s)", "Reactions", "Identical File in Gallery Folder",
++        ("Modified", "datetime"),  # LEXIS
+     )
+ 
+     files_found = unique_files(context)
+@@ -1658,6 +1668,7 @@
+                     content['media_duration'],
+                     '; '.join(row_reactions),
+                     '\n'.join(copies.get(re.sub(r'[^A-Za-z0-9]', '', row['uid'] or ''), [])),
++                    _epoch_ms_to_utc(row['modifiedAtUtc']),  # LEXIS
+                 ))
+         finally:
+             con.close()

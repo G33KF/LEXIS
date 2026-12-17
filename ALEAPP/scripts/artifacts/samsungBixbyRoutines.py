@@ -12,9 +12,9 @@ __artifacts_v2__ = {
         ),
         "author": "@Gear-I, @AlexisBrignoni, Claude",
         "creation_date": "2026-08-18",
-        "last_update_date": "2026-08-27",
+        "last_update_date": "2026-12-07",
         "requirements": "none",
-        "category": "Samsung Bixby Routines",
+        "category": "Device Activity",
         "notes": (
             (
             (
@@ -75,7 +75,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-26",
         "last_update_date": "2026-08-27",
         "requirements": "none",
-        "category": "Samsung Bixby Routines",
+        "category": "Device Activity",
         "notes": (
             (
             (
@@ -119,7 +119,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-26",
         "last_update_date": "2026-08-27",
         "requirements": "none",
-        "category": "Samsung Bixby Routines",
+        "category": "Device Activity",
         "notes": (
             (
             (
@@ -161,7 +161,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-26",
         "last_update_date": "2026-08-27",
         "requirements": "none",
-        "category": "Samsung Bixby Routines",
+        "category": "Device Activity",
         "notes": (
             (
             (
@@ -201,7 +201,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-26",
         "last_update_date": "2026-08-27",
         "requirements": "none",
-        "category": "Samsung Bixby Routines",
+        "category": "Device Activity",
         "notes": (
             (
             (
@@ -246,7 +246,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-18",
         "last_update_date": "2026-08-27",
         "requirements": "none",
-        "category": "Samsung Bixby Routines",
+        "category": "Device Activity",
         "notes": (
             (
             (
@@ -298,7 +298,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-18",
         "last_update_date": "2026-08-27",
         "requirements": "none",
-        "category": "Samsung Bixby Routines",
+        "category": "Device Activity",
         "notes": (
             (
             (
@@ -325,7 +325,7 @@ __artifacts_v2__ = {
         )
         ),
         "paths": ('*/com.samsung.android.app.routines/databases/routine.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "settings",
         "sample_data": {
             "anne_a15": "Android 15 | com.samsung.android.app.routines vc 480221000 | 44 rows",
@@ -347,7 +347,7 @@ from scripts.ilapfuncs import (
     does_table_exist_in_db,
     get_sqlite_db_records,
     logfunc,
-    null_absent_columns,
+    null_absent_columns, is_sqlite_sidecar,
 )
 
 # Keys in the `preference` table observed across the tested extractions to hold
@@ -374,7 +374,7 @@ def _target_dbs(context):
     targets = []
     for file_found in unique_files(context):
         file_found = str(file_found)
-        if file_found.endswith(('-wal', '-shm', '-journal')):
+        if is_sqlite_sidecar(file_found):
             continue
         targets.append((file_found, context.get_relative_path(file_found)))
     return targets
@@ -419,13 +419,13 @@ def _ts(value):
 @artifact_processor
 def samsungBixbyRoutinesUserRoutines(context):
     data_headers = (
+        ('Toggle Time', 'datetime'),
         'Routine ID',
         'Name',
         'Is Running',
         'Is Manual Routine',
         'Is Favorite Routine',
         'Is Show Notification',
-        ('Toggle Time', 'datetime'),
         'Tag',
         'Icon Resource ID (as stored)',
         'Color (as stored)',
@@ -440,8 +440,8 @@ def samsungBixbyRoutinesUserRoutines(context):
     def build(row):
         (routine_id, name, is_running, is_manual, is_favorite,
          is_show_notification, toggle_time, tag, icon, color) = row
-        return (routine_id, name, is_running, is_manual, is_favorite,
-                is_show_notification, _ts(toggle_time), tag, icon, color)
+        return (_ts(toggle_time), routine_id, name, is_running, is_manual, is_favorite,
+                is_show_notification, tag, icon, color)
 
     return _collect(context, 'routine', query, data_headers, build)
 

@@ -1,5 +1,6 @@
-"""LEXIS_WeChatMultiAccount opens every WeChat account database, reading the uin also from
-the cdninfo caches in the account's own directory, and replaces the weChat.py artifacts."""
+"""LEXIS_WeChatMultiAccount reads every WeChat account database stored as plain SQLite, reading the uin also
+from the cdninfo caches in the account's own directory, and replaces the weChat.py artifacts. The encrypted
+databases are in test_lexis_wechat_cipher.py (private tree, the source of the reserved WCdec_LE)."""
 import hashlib
 import pathlib
 import sqlite3
@@ -52,46 +53,6 @@ class TestCdninfoUin(unittest.TestCase):
             self.assertEqual(lexis._cdninfo_uin([str(path)], account_dir(unsigned)), unsigned)  # pylint: disable=protected-access
 
 
-IMEI = '490154203237518'  # the textbook Luhn-valid IMEI
-
-
-def cfg(*strings):
-    """A Java-serialized HashMap stand-in holding the strings as TC_STRING records."""
-    body = b''.join(b'\x74' + len(s).to_bytes(2, 'big') + s.encode() for s in strings)
-    return b'\xac\xed\x00\x05sr\x00\x11java.util.HashMap' + body + b'\x78'
-
-
-class TestImeiFallbacks(unittest.TestCase):
-    def test_luhn(self):
-        self.assertTrue(lexis._luhn(IMEI))  # pylint: disable=protected-access
-        for value in ('490154203237519', '49015420323751', 'abcdefghijklmno', '４９0154203237518'):
-            self.assertFalse(lexis._luhn(value), value)  # pylint: disable=protected-access
-
-    def test_cfg_strings_and_preferences(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = pathlib.Path(directory)
-            compatible = root / 'CompatibleInfo.cfg'
-            write_bytes(compatible, cfg('x', IMEI))
-            prefs = root / 'shared_prefs/DENGTA_META.xml'
-            prefs.parent.mkdir(parents=True)
-            prefs.write_text('<map><string name="IMEI_DENGTA">AAA</string><string name="other">'
-                             f'{IMEI[:-1]}9</string><string name="any">{IMEI}</string></map>', encoding='utf-8')
-            found = lexis._imei_fallbacks([str(prefs)], [str(compatible)])  # pylint: disable=protected-access
-            self.assertEqual(found, ['x', IMEI, 'AAA', IMEI])
-
-
-def make_db(path, imei, uin):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    connection = base.sqlcipher.connect(str(path))  # pylint: disable=no-member
-    connection.execute(f"PRAGMA key = '{base._db_key(imei, uin)}';")  # pylint: disable=protected-access
-    for pragma in base._CIPHER_PRAGMAS:  # pylint: disable=protected-access
-        connection.execute(pragma)
-    connection.execute('CREATE TABLE marker (uin TEXT)')
-    connection.execute('INSERT INTO marker VALUES (?)', (uin,))
-    connection.commit()
-    connection.close()
-
-
 class Context:
     def __init__(self, root, files):
         self.root, self.files = root, [str(f) for f in files]
@@ -103,72 +64,71 @@ class Context:
         return str(pathlib.Path(path).relative_to(self.root)).replace('\\', '/')
 
 
-@unittest.skipUnless(base._SQLCIPHER_AVAILABLE, 'sqlcipher3 not installed')  # pylint: disable=protected-access
+def plain_db(path, uin):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute('CREATE TABLE marker (uin TEXT)')
+    connection.execute('INSERT INTO marker VALUES (?)', (uin,))
+    connection.commit()
+    connection.close()
+
+
 class TestConnections(unittest.TestCase):
-    def test_every_account_with_a_database_opens_once(self):
-        fallback = base._FALLBACK_IMEI  # pylint: disable=protected-access
+    def test_plain_databases_read_encrypted_ones_need_the_cipher(self):
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             home = root / 'data/data/com.tencent.mm'
-            view = root / 'data/user/0/com.tencent.mm'      # same container, other spelling
-            tenant = root / 'data/user/10/com.tencent.mm'   # second Android user
             prefs = home / 'shared_prefs/auth_info_key_prefs.xml'
             signed_in = home / f'MicroMsg/{account_dir(222)}/EnMicroMsg.db'
             other = home / f'MicroMsg/{account_dir(-777)}/EnMicroMsg.db'
             other_cache = home / f'MicroMsg/{account_dir(-777)}/cdninfo_new.cache'
-            other_view = view / f'MicroMsg/{account_dir(-777)}/EnMicroMsg.db'
-            other_view_cache = view / f'MicroMsg/{account_dir(-777)}/cdninfo_new.cache'
-            wrong = home / f'MicroMsg/{account_dir(888)}/EnMicroMsg.db'
-            wrong_cache = home / f'MicroMsg/{account_dir(888)}/cdninfo_mobile_net_new.cache'
-            tenant_db = tenant / f'MicroMsg/{account_dir(999)}/EnMicroMsg.db'
-            tenant_cache = tenant / f'MicroMsg/{account_dir(999)}/cdninfo_mobile_net_new.cache'
-            other_imei = home / f'MicroMsg/{account_dir(-555)}/EnMicroMsg.db'   # keyed with a cfg IMEI
-            other_imei_cache = home / f'MicroMsg/{account_dir(-555)}/cdninfo_new.cache'
-            compatible = home / 'MicroMsg/CompatibleInfo.cfg'
-            prefs.parent.mkdir(parents=True, exist_ok=True)
-            prefs.write_text('<map><int name="_auth_uin" value="222" /></map>', encoding='utf-8')
-            make_db(signed_in, fallback, '222')
-            make_db(other, fallback, '-777')
-            make_db(other_view, fallback, '-777')
-            make_db(wrong, fallback, '888')
-            make_db(tenant_db, fallback, '999')
-            make_db(other_imei, IMEI, '-555')
-            write_bytes(other_imei_cache, cdninfo(-555))
-            write_bytes(compatible, cfg(IMEI))
+            unknown = home / f'MicroMsg/{account_dir(888)}/EnMicroMsg.db'       # plain, uin found nowhere
+            locked = home / f'MicroMsg/{account_dir(333)}/EnMicroMsg.db'        # not SQLite: encrypted
+            write_bytes(prefs, b'<map><int name="_auth_uin" value="222" /></map>')
+            plain_db(signed_in, '222')
+            plain_db(other, '-777')
+            plain_db(unknown, '888')
             write_bytes(other_cache, cdninfo(-777))
-            write_bytes(other_view_cache, cdninfo(-777))
-            write_bytes(wrong_cache, cdninfo(887))       # does not reproduce the directory
-            write_bytes(tenant_cache, cdninfo(999))
-            files = [prefs, signed_in, other, other_cache, other_view, other_view_cache,
-                     wrong, wrong_cache, tenant_db, tenant_cache, other_imei, other_imei_cache, compatible]
+            write_bytes(locked, bytes(range(256)) * 8)
+            files = [prefs, signed_in, other, other_cache, unknown, locked]
 
             base._logged.clear()  # pylint: disable=protected-access
-            with patch.object(base, 'logfunc') as log:
+            with patch.object(base, 'logfunc') as log, patch.object(lexis, 'cipher', None):
                 opened = {}
                 for connection, uin, db_path in base._connections(Context(root, files)):  # pylint: disable=protected-access
                     opened[db_path] = (uin, connection.execute('SELECT uin FROM marker').fetchone()[0])
                     connection.close()
             self.assertEqual(opened, {str(signed_in): ('222', '222'), str(other): ('-777', '-777'),
-                                      str(tenant_db): ('999', '999'), str(other_imei): ('-555', '-555')})
+                                      str(unknown): ('', '888')})
+            self.assertEqual(lexis._KEYS[str(signed_in)], '')  # pylint: disable=protected-access
             messages = [call.args[0] for call in log.call_args_list]
             self.assertEqual(len(messages), 1, messages)
-            self.assertIn(str(wrong), messages[0])
+            self.assertIn(str(locked), messages[0])
+            self.assertIn('decrypting it needs an LE licence', messages[0])
             self.assertIs(base._connections, lexis._connections)  # pylint: disable=protected-access
 
 
 class TestArtifacts(unittest.TestCase):
     def test_same_keys_names_and_columns(self):
-        self.assertEqual(set(lexis.__artifacts_v2__), set(base.__artifacts_v2__))
+        # plus the category's Unattributed Carved Records and Recovered Chats (spec 2026-11-03 §3.2, §3.3)
+        self.assertEqual(set(lexis.__artifacts_v2__), set(base.__artifacts_v2__) |
+                         {'wechat_unattributed_carved_records', 'wechat_recovered_chats'})
+        self.assertEqual(lexis.__artifacts_v2__['wechat_unattributed_carved_records']['name'],
+                         'WeChat - Unattributed Carved Records')
         for key, info in base.__artifacts_v2__.items():
             mine = lexis.__artifacts_v2__[key]
             for field in ('name', 'category', 'output_types', 'artifact_icon'):
                 self.assertEqual(mine.get(field), info.get(field), (key, field))
             cdninfo_paths = tuple(f'*/com.tencent.mm/MicroMsg/*/{c}'
                                   for c in lexis._CDNINFO)  # pylint: disable=protected-access
-            cfg_paths = tuple(f'*/com.tencent.mm/MicroMsg/{c}' for c in lexis._CFG)  # pylint: disable=protected-access
+            cfg_paths = lexis.cipher.PATHS if lexis.cipher else ()
             self.assertEqual(mine['paths'], tuple(info['paths']) + cdninfo_paths + cfg_paths)
             self.assertIn('cdninfo', mine['notes'])
+            if not lexis.cipher:
+                self.assertEqual(mine['requirements'], info['requirements'])
             self.assertTrue(hasattr(getattr(lexis, key), '__wrapped__'), key)
+        if not lexis.cipher:
+            self.assertIn(base.OPEN_NOTE, lexis.__artifacts_v2__['wechat_messages']['notes'])
 
     def test_paths_ignore_a_decoy_package(self):
         import fnmatch  # pylint: disable=import-outside-toplevel
@@ -223,6 +183,30 @@ class TestCallText(unittest.TestCase):
         self.assertEqual(got_messages[0][18], 'voip_content_voice')   # Content (as stored) is kept
 
 
+class TestSystemTemplate(unittest.TestCase):
+    """A group system message (sysmsgtemplate) reads as its template, each $name$ filled from the link of that name
+    in the same document."""
+    DOC = ('<sysmsg type="sysmsgtemplate"><sysmsgtemplate><content_template type="tmpl_type_profile">'
+           '<plain><![CDATA[]]></plain><template><![CDATA["$username$" invited "$names$" to the group chat '
+           '$other$ $gone$]]></template><link_list>'
+           '<link name="username" type="link_profile"><memberlist><member><username>wxid_a</username>'
+           '<nickname>Anna</nickname></member></memberlist></link>'
+           '<link name="names" type="link_profile"><memberlist>'
+           '<member><username>wxid_b</username><nickname>Bea</nickname></member>'
+           '<member><username>wxid_c</username><nickname></nickname></member></memberlist>'
+           '<separator>、</separator></link>'
+           '<link name="other" type="link_plain"><title>see more</title></link>'
+           '</link_list></content_template></sysmsgtemplate></sysmsg>')
+
+    def test_template_filled_from_its_links(self):
+        self.assertEqual(base._readable_content(self.DOC),  # pylint: disable=protected-access
+                         ('"Anna" invited "Bea、wxid_c" to the group chat see more $gone$', 'sysmsgtemplate', ''))
+
+    def test_a_group_row_keeps_the_sender_prefix_out(self):
+        _, body = base._split_sender('1@chatroom', 0, 'wxid_x:\n' + self.DOC)  # pylint: disable=protected-access
+        self.assertTrue(base._readable_content(body)[0].startswith('"Anna"'))  # pylint: disable=protected-access
+
+
 class TestVoiceMedia(unittest.TestCase):
     def test_a_voice_row_checks_in_its_own_file_as_media(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -237,8 +221,7 @@ class TestVoiceMedia(unittest.TestCase):
             def connections(_context):
                 con = sqlite3.connect(':memory:')
                 con.executescript('CREATE TABLE voiceinfo (MsgLocalId INTEGER, FileName TEXT);'
-                                  "INSERT INTO voiceinfo VALUES (1, 'v1'), (2, 'v2');"
-                                  'CREATE TABLE userinfo (id INTEGER, value TEXT);')
+                                  "INSERT INTO voiceinfo VALUES (1, 'v1'), (2, 'v2');")
                 yield con, '1', str(db_a)
 
             def row(kind, msg_id):
@@ -249,6 +232,7 @@ class TestVoiceMedia(unittest.TestCase):
             with patch.object(base, '_connections', connections), \
                     patch.object(base, '_query', side_effect=lambda _c, _s, keep_path=False: (rows if keep_path else [], [])), \
                     patch.object(base, '_contact_names', return_value={}), \
+                    patch.object(base, '_accounts', return_value={}), \
                     patch.object(base, 'unique_files', return_value=[db_a, voice_a, voice_b]), \
                     patch.object(base, 'check_in_media', side_effect=lambda path, name: f'ref:{name}') as check_in:
                 _, got, _ = lexis.wechat_messages.__wrapped__(None)
@@ -256,6 +240,114 @@ class TestVoiceMedia(unittest.TestCase):
         self.assertEqual([r[12] for r in got], ['msg_v1.amr', '', '', ''])      # Attachment File
         self.assertEqual(got[0][13], 'SILK audio')
         check_in.assert_called_once_with(str(voice_a), 'msg_v1.amr')
+
+
+PAY = ('<msg><appmsg><wcpayinfo><transferid>T1</transferid></wcpayinfo></appmsg></msg>')
+
+
+def account_tables(key, old_remittance=False):
+    """One account's EnMicroMsg.db: it knows wxid_x under its own remark, holds transfer T1 with its
+    own status, and one row in each table the artifacts read; old_remittance: a RemittanceRecord without receiveTime."""
+    con = sqlite3.connect(':memory:')
+    con.executescript(f'''
+        CREATE TABLE rcontact (username TEXT, alias TEXT, nickname TEXT, conRemark TEXT, type INTEGER,
+                               verifyFlag INTEGER, createTime INTEGER);
+        INSERT INTO rcontact VALUES ('wxid_x', '', 'X', 'remark {key}', 3, 0, 0);
+        CREATE TABLE userinfo (id INTEGER, value TEXT);
+        INSERT INTO userinfo VALUES (2, 'wxid_{key}'), (4, 'Name {key}');
+        CREATE TABLE voiceinfo (MsgLocalId INTEGER, FileName TEXT);
+        CREATE TABLE rconversation (conversationTime INTEGER, username TEXT, msgCount INTEGER,
+                                    unReadCount INTEGER, digest TEXT, digestUser TEXT, status INTEGER);
+        INSERT INTO rconversation VALUES (1700000000000, 'wxid_x', 1, 0, 'hi', '', 0);
+        CREATE TABLE message (createTime INTEGER, isSend INTEGER, talker TEXT, type INTEGER, content TEXT,
+                              imgPath TEXT, status INTEGER, msgId INTEGER);
+        INSERT INTO message VALUES (1700000000000, 0, 'wxid_x', 50, '<voipmsg/>', '', 3, 1),
+                                   (1700000000000, 0, 'wxid_x', 48, '<msg><location x="1" y="2"/></msg>', '', 3, 2),
+                                   (1700000000000, 0, 'wxid_x', 419430449, '{PAY}', '', 3, 3);
+        CREATE TABLE RemittanceRecord (transferId TEXT, receiveStatus INTEGER, receiveTime INTEGER);
+        INSERT INTO RemittanceRecord VALUES ('T1', {1 if key == 'a' else 2}, 0);
+        CREATE TABLE chatroom (chatroomname TEXT, memberlist TEXT, roomowner TEXT, memberCount INTEGER,
+                               roomdata BLOB);
+        INSERT INTO chatroom VALUES ('room', 'wxid_x', 'wxid_x', 1, NULL);
+    ''')
+    if old_remittance:
+        con.executescript('''DROP TABLE RemittanceRecord;
+            CREATE TABLE RemittanceRecord (transferId TEXT, receiveStatus INTEGER);
+            INSERT INTO RemittanceRecord VALUES ('T1', 2);''')
+    return con
+
+
+class TestAccountsApart(unittest.TestCase):
+    def test_a_remittance_record_without_receive_time_still_gives_its_status(self):
+        HEAD = (0,) + ('',) * len(base._HEAD_HEADERS)  # pylint: disable=protected-access
+        def connections(_context):
+            yield account_tables('a'), 'a', '/a/EnMicroMsg.db'
+            yield account_tables('b', old_remittance=True), 'b', '/b/EnMicroMsg.db'
+
+        with patch.object(base, '_connections', connections), patch.object(base, 'unique_files', return_value=[]), \
+                patch.object(base, '_container_of', side_effect=lambda p: p.split('/')[1]), \
+                patch.object(base, '_message_rows', return_value=(
+                    [(HEAD, PAY, 3, 'k', 'a'), (HEAD, PAY, 3, 'k', 'b')], [])), \
+                patch.object(base, '_accounts', return_value={}), patch.object(base, 'logfunc') as log:
+            headers, rows, _ = base.wechat_payments.__wrapped__(None)
+        names = [h if isinstance(h, str) else h[0] for h in headers]
+        status = names.index('Record Status (as stored)')
+        self.assertEqual(sorted(r[status] for r in rows), [1, 2])
+        log.assert_not_called()
+
+    """Two accounts both know wxid_x, each under its own remark: every row takes the name, the
+    transfer record and the Account ID and Name of its own account folder, never the other's."""
+
+    def test_each_row_reads_its_own_account(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            folder = {k: root / f'data/data/com.tencent.mm/MicroMsg/{k * 32}' for k in 'ab'}
+            files = []
+            for k in 'ab':
+                sns = folder[k] / 'SnsMicroMsg.db'
+                sns.parent.mkdir(parents=True)
+                con = sqlite3.connect(sns)
+                con.execute('CREATE TABLE SnsInfo (createTime INTEGER, userName TEXT, content BLOB, type INTEGER, '
+                            'sourceType INTEGER, snsId INTEGER, attrBuf BLOB)')
+                con.execute("INSERT INTO SnsInfo VALUES (1700000000, 'wxid_x', NULL, 1, 0, 7, ?)",
+                            (bytes([0x4a, 0x04, 0x0a, 0x02]) + b'wx',))  # field 9: one like by "wx"
+                con.commit()
+                con.close()
+                files += [folder[k] / 'EnMicroMsg.db', sns]
+
+            def connections(_context):
+                for k in 'ab':
+                    yield account_tables(k), k, str(folder[k] / 'EnMicroMsg.db')
+
+            context = Context(root, files)
+            got = {}
+            with patch.object(base, '_connections', connections), \
+                    patch.object(base, 'unique_files', return_value=files), \
+                    patch.object(base, 'logfunc'):
+                for name in ('wechat_messages', 'wechat_contacts', 'wechat_conversations', 'wechat_calls',
+                             'wechat_payments', 'wechat_locations', 'wechat_moments', 'wechat_moments_reactions',
+                             'wechat_group_members'):
+                    headers, rows, _ = getattr(base, name).__wrapped__(context)
+                    got[name] = (headers, rows)
+
+        for name, (headers, rows) in got.items():
+            self.assertEqual(tuple(headers[-2:]), ('Account ID', 'Account Name'), name)
+            self.assertEqual(sorted({r[-2:] for r in rows}), [('wxid_a', 'Name a'), ('wxid_b', 'Name b')], name)
+        for name in ('wechat_calls', 'wechat_locations', 'wechat_payments'):   # Sender, Conversation Name
+            self.assertEqual(sorted((r[2], r[3], r[-2]) for r in got[name][1]),
+                             [('remark a', 'remark a', 'wxid_a'), ('remark b', 'remark b', 'wxid_b')], name)
+        self.assertEqual(sorted((r[2], r[3], r[-2]) for r in got['wechat_messages'][1])[::3],
+                         [('remark a', 'remark a', 'wxid_a'), ('remark b', 'remark b', 'wxid_b')])
+        names = [h if isinstance(h, str) else h[0] for h in got['wechat_payments'][0]]
+        status = names.index('Record Status (as stored)')
+        self.assertEqual(sorted((r[status], r[-2]) for r in got['wechat_payments'][1]),
+                         [(1, 'wxid_a'), (2, 'wxid_b')])
+        self.assertEqual(sorted((r[2], r[-2]) for r in got['wechat_moments'][1]),
+                         [('remark a', 'wxid_a'), ('remark b', 'wxid_b')])
+        self.assertEqual(sorted((r[8], r[-2]) for r in got['wechat_moments_reactions'][1]),   # Post Author Name
+                         [('remark a', 'wxid_a'), ('remark b', 'wxid_b')])
+        self.assertEqual(sorted((r[3], r[-2]) for r in got['wechat_group_members'][1]),       # Member Name
+                         [('remark a', 'wxid_a'), ('remark b', 'wxid_b')])
 
 
 class TestLoader(unittest.TestCase):

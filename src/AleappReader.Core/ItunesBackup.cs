@@ -34,14 +34,18 @@ public static class ItunesBackup
         }
         byte[] Need(string tag) => top.GetValueOrDefault(tag) ?? throw new InvalidDataException($"Backup keybag without {tag}.");
         var pw = Encoding.UTF8.GetBytes(password);
-        if (top.TryGetValue("DPSL", out var dpsl)) pw = Rfc2898DeriveBytes.Pbkdf2(pw, dpsl, Int(Need("DPIC")), HashAlgorithmName.SHA256, 32);
-        var kek = Rfc2898DeriveBytes.Pbkdf2(pw, Need("SALT"), Int(Need("ITER")), HashAlgorithmName.SHA1, 32);
+        if (top.TryGetValue("DPSL", out var dpsl)) pw = Rfc2898DeriveBytes.Pbkdf2(pw, dpsl, Rounds(Need("DPIC")), HashAlgorithmName.SHA256, 32);
+        var kek = Rfc2898DeriveBytes.Pbkdf2(pw, Need("SALT"), Rounds(Need("ITER")), HashAlgorithmName.SHA1, 32);
         var keys = new Dictionary<int, byte[]>();
         foreach (var c in classes)
             if (c.TryGetValue("CLAS", out var cls) && c.TryGetValue("WPKY", out var wpky) && c.TryGetValue("WRAP", out var wrap) && (Int(wrap) & 2) != 0)
-                keys[Int(cls)] = Unwrap(kek, wpky) ?? throw new CryptographicException("Wrong backup password.");
+                keys[Int(cls)] = Unwrap(kek, wpky) is not { } key ? throw new CryptographicException("Wrong backup password.")
+                    : key.Length == 32 ? key : throw new InvalidDataException("Damaged backup keybag: a class key is not 32 bytes.");
         return keys.Count > 0 ? keys : throw new InvalidDataException("The backup keybag has no key the password can unlock.");
     }
+
+    /// <summary>A PBKDF2 round count, refused outside 1..50,000,000 (Apple writes 10,000 and 10,000,000): a damaged keybag must not hang the reading.</summary>
+    static int Rounds(byte[] v) => Int(v) is var n and >= 1 and <= 50_000_000 ? n : throw new InvalidDataException("Damaged backup keybag: round count out of range.");
 
     static int Int(byte[] v) => v.Length is > 0 and <= 4 ? (int)v.Aggregate(0u, (a, x) => a << 8 | x) : throw new InvalidDataException("Damaged backup keybag.");
 
@@ -86,19 +90,24 @@ public static class ItunesBackup
         return new Head(new CryptoStream(encrypted, aes.CreateDecryptor(), CryptoStreamMode.Read, leaveOpen: true), size, aes);
     }
 
-    /// <summary>The (size, wrapped key) of a backup file from its Files.file record (an NSKeyedArchiver plist).</summary>
-    public static (long Size, byte[] Key)? FileRecord(byte[] blob)
+    /// <summary>A backup file's Files.file record (an NSKeyedArchiver plist): its size, its wrapped key (an encrypted backup)
+    /// and the times Manifest.db records, as Unix seconds; each null when the record lacks it.</summary>
+    public sealed record BackupFile(long? Size, byte[]? Key, long? Modified, long? Birth, long? Changed);
+
+    /// <summary>The record of a backup file, or null when the blob is not one.</summary>
+    public static BackupFile? FileRecord(byte[] blob)
     {
         if (Bplist.Parse(blob) is not Dictionary<string, object?> d || d.GetValueOrDefault("$objects") is not List<object?> objs) return null;
         object? At(object? uid) => uid is Bplist.Uid u && u.Value >= 0 && u.Value < objs.Count ? objs[(int)u.Value] : null;
-        var root = (d.GetValueOrDefault("$top") as Dictionary<string, object?>)?.GetValueOrDefault("root") is { } r ? At(r) as Dictionary<string, object?> : null;
-        var key = At(root?.GetValueOrDefault("EncryptionKey")) switch
+        if ((d.GetValueOrDefault("$top") as Dictionary<string, object?>)?.GetValueOrDefault("root") is not { } r || At(r) is not Dictionary<string, object?> root) return null;
+        var key = At(root.GetValueOrDefault("EncryptionKey")) switch
         {
             Dictionary<string, object?> ns => ns.GetValueOrDefault("NS.data") as byte[],
             byte[] raw => raw,
             _ => null,
         };
-        return root?.GetValueOrDefault("Size") is long size && key is not null ? (size, key) : null;
+        long? L(string k) => root.GetValueOrDefault(k) as long?;
+        return new(L("Size"), key, L("LastModified"), L("Birth"), L("LastStatusChange"));
     }
 
     /// <summary>At most <c>size</c> bytes of a stream; owns the stream and the cipher.</summary>

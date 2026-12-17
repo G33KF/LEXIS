@@ -22,6 +22,7 @@ public static class RawFiles
         ([0xFF, 0xD8, 0xFF], 0, "JPEG image"), ([0x89, 0x50, 0x4E, 0x47], 0, "PNG image"), (Encoding.ASCII.GetBytes("GIF8"), 0, "GIF image"),
         (Encoding.ASCII.GetBytes("WEBP"), 8, "WebP image"), (Encoding.ASCII.GetBytes("WAVE"), 8, "WAV audio"),
         (Encoding.ASCII.GetBytes("OggS"), 0, "Ogg audio"), (Encoding.ASCII.GetBytes("ID3"), 0, "MP3 audio"), (Encoding.ASCII.GetBytes("#!AMR"), 0, "AMR audio"),
+        ([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1], 0, "OLE compound file (also DOC, XLS, PPT)"),
         (Encoding.ASCII.GetBytes("%PDF"), 0, "PDF document"), ([0x50, 0x4B, 0x03, 0x04], 0, "ZIP archive (also APK, JAR, Office)"),
         ([0x1F, 0x8B], 0, "gzip"), (Encoding.ASCII.GetBytes("BZh"), 0, "bzip2"), ([0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00], 0, "xz"),
         ([0x28, 0xB5, 0x2F, 0xFD], 0, "zstd"), ([0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C], 0, "7-Zip archive"),
@@ -47,8 +48,8 @@ public static class RawFiles
     }
 
     /// <summary>The kinds of file the file browser filters on.</summary>
-    public const string Pictures = "Pictures", Videos = "Videos", Audio = "Audio", Documents = "Documents", Databases = "Databases",
-        Plists = "Property lists", Archives = "Archives", Structured = "JSON, XML, HTML", PlainText = "Text", Executables = "Executables", Other = "Other";
+    public const string Pictures = /*choice*/"Pictures", Videos = /*choice*/"Videos", Audio = /*choice*/"Audio", Documents = /*choice*/"Documents", Databases = /*choice*/"Databases",
+        Plists = /*choice*/"Property lists", Archives = /*choice*/"Archives", Structured = /*choice*/"JSON, XML, HTML", PlainText = /*choice*/"Text", Executables = /*choice*/"Executables", Other = /*choice*/"Other";
     public static readonly IReadOnlyList<string> Categories = [Pictures, Videos, Audio, Documents, Databases, Plists, Archives, Structured, PlainText, Executables, Other];
 
     /// <summary>The kind of a file: from its content type (<see cref="Sniff"/>) when that is telling, else from its name.</summary>
@@ -60,7 +61,7 @@ public static class RawFiles
             ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".heic" or ".heif" or ".bmp" or ".tif" or ".tiff" or ".avif" => Pictures,
             ".mp4" or ".mov" or ".3gp" or ".mkv" or ".webm" or ".avi" => Videos,
             ".mp3" or ".m4a" or ".aac" or ".amr" or ".opus" or ".ogg" or ".wav" or ".caf" => Audio,
-            ".pdf" or ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx" or ".odt" or ".ods" or ".rtf" or ".pages" or ".numbers" or ".key" => Documents,
+            ".pdf" or ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx" or ".odt" or ".ods" or ".rtf" or ".pages" or ".numbers" => Documents, // not ".key": on a phone it is a key or a cache (map_cache.key), seldom Keynote
             ".db" or ".sqlite" or ".sqlite3" or ".sqlitedb" or ".storedata" or ".realm" or ".db-wal" or ".db-shm" or ".db-journal" => Databases,
             ".plist" => Plists,
             ".zip" or ".tar" or ".gz" or ".tgz" or ".7z" or ".rar" or ".bz2" or ".xz" or ".zst" or ".apk" or ".jar" or ".ipa" => Archives,
@@ -82,6 +83,9 @@ public static class RawFiles
         if (type == "Text") return byName is Structured or Other ? (byName == Other ? PlainText : Structured) : byName;
         return byName;
     }
+
+    /// <summary>A report file the Documents view lists: a document by its name on the device, or a PDF by its MIME type.</summary>
+    public static bool IsDocument(MediaRef m) => Category(m.FileName, m.MimeType == "application/pdf" ? "PDF document" : "") == Documents;
 
     /// <summary>The bytes as text when they look like it: UTF-8, or UTF-16 with its byte order mark; null for binary data.</summary>
     public static string? AsText(ReadOnlySpan<byte> b)
@@ -138,9 +142,12 @@ public static class RawFiles
     static byte[] Fold(byte[] b) { for (int i = 0; i < b.Length; i++) if (b[i] is >= (byte)'A' and <= (byte)'Z') b[i] += 32; return b; }
 
     /// <summary>Every file of <paramref name="paths"/> holding <paramref name="keyword"/> as UTF-8 or UTF-16LE text,
-    /// ASCII letters case-insensitive. Each file's type is sniffed on the way.</summary>
+    /// ASCII letters case-insensitive. Each file's type is sniffed on the way. <paramref name="unreadable"/> gets the files
+    /// that could not be read to their end: the keyword is not known to be absent from them (the matches read before
+    /// the failure are kept).</summary>
     public static IReadOnlyList<FileHit> Search(ExtractionFiles x, IReadOnlyList<string> paths, string keyword,
-                                                IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default)
+                                                IProgress<(int Done, int Total)>? progress = null, CancellationToken ct = default,
+                                                ICollection<string>? unreadable = null)
     {
         var k = keyword.ToLowerInvariant();
         byte[][] needles = [Fold(Encoding.UTF8.GetBytes(k)), Fold(Encoding.Unicode.GetBytes(k))]; // folded as the data is
@@ -154,27 +161,35 @@ public static class RawFiles
             int count = 0, carry = 0, n;
             long first = -1, at = 0; // file offset of buf[0]
             string? type = null;
-            while ((n = s.Read(buf, carry, buf.Length - carry)) > 0)
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                var len = carry + n;
-                type ??= Sniff(buf.AsSpan(0, Math.Min(len, 4096)));
-                for (int i = carry; i < len; i++) if (buf[i] is >= (byte)'A' and <= (byte)'Z') buf[i] += 32;
-                var span = buf.AsSpan(0, len);
-                foreach (var needle in needles)
-                    for (int i = span.IndexOf(needle); i >= 0; i = span[(i + 1)..].IndexOf(needle) is var j and >= 0 ? i + 1 + j : -1)
-                        if (i + needle.Length > carry) // a match wholly inside the carried tail was counted last round
-                        {
-                            count++;
-                            if (first < 0 || at + i < first) first = at + i;
-                        }
-                carry = Math.Min(keep, len);
-                span[(len - carry)..].CopyTo(buf);
-                at += len - carry;
+                while ((n = s.Read(buf, carry, buf.Length - carry)) > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var len = carry + n;
+                    type ??= Sniff(buf.AsSpan(0, Math.Min(len, 4096)));
+                    for (int i = carry; i < len; i++) if (buf[i] is >= (byte)'A' and <= (byte)'Z') buf[i] += 32;
+                    var span = buf.AsSpan(0, len);
+                    foreach (var needle in needles)
+                        for (int i = span.IndexOf(needle); i >= 0; i = span[(i + 1)..].IndexOf(needle) is var j and >= 0 ? i + 1 + j : -1)
+                            if (i + needle.Length > carry) // a match wholly inside the carried tail was counted last round
+                            {
+                                count++;
+                                if (first < 0 || at + i < first) first = at + i;
+                            }
+                    carry = Math.Min(keep, len);
+                    span[(len - carry)..].CopyTo(buf);
+                    at += len - carry;
+                }
+            }
+            catch (Exception e) when ((e is IOException or InvalidDataException) && count > 0)
+            {
+                hits.Add(new FileHit(rel, type ?? "Empty", count, first)); // found before the read failed: kept, and the file listed as unreadable
+                throw;
             }
             if (count > 0) hits.Add(new FileHit(rel, type ?? "Empty", count, first));
             Next();
-        }, ct, _ => Next());
+        }, ct, rel => { unreadable?.Add(rel); Next(); });
         return hits;
     }
 }

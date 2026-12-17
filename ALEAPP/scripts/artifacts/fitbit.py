@@ -5,7 +5,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                          'creation_date': '2021-04-23',
                          'last_update_date': '2026-08-01',
                          'requirements': 'none',
-                         'category': 'Fitbit',
+                         'category': 'Health & Fitness',
                          'notes': 'ACTIVITY_LOG_ENTRY.DURATION is reported as stored and again divided '
                                   'by 60. The sleep summary in this same module divides its own '
                                   'DURATION column by 60000, so the unit of the activity DURATION '
@@ -23,7 +23,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                        'creation_date': '2021-04-23',
                        'last_update_date': '2026-01-12',
                        'requirements': 'none',
-                       'category': 'Fitbit',
+                       'category': 'Health & Fitness',
                        'notes': 'No sample_data is recorded for this artifact; its timestamps are read '
                                 'as Unix milliseconds without a tested sample, and only the first '
                                 'matching database is read.',
@@ -36,7 +36,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                          'creation_date': '2021-04-23',
                          'last_update_date': '2026-01-12',
                          'requirements': 'none',
-                         'category': 'Fitbit',
+                         'category': 'Health & Fitness',
                          'notes': 'No sample_data is recorded for this artifact; its timestamps are '
                                   'read as Unix milliseconds without a tested sample, and only the '
                                   'first matching database is read.',
@@ -47,12 +47,15 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                        'description': 'Per-session exercise route map (phone)',
                        'author': '@AlexisBrignoni / @segumarc / Ganeshbs17, @AlexisBrignoni, Codex',
                        'creation_date': '2021-04-23',
-                       'last_update_date': '2026-01-12',
+                       'last_update_date': '2026-12-08',
                        'requirements': 'none',
-                       'category': 'Fitbit',
-                       'notes': 'No sample_data is recorded for this artifact; its timestamps are read '
-                                'as Unix milliseconds without a tested sample, and only the first '
-                                'matching database is read.',
+                       'category': 'Health & Fitness',
+                       'notes': 'It returned rows on the two images in sample_data. Its timestamps are '
+                                'read as Unix milliseconds; no source for that unit is recorded here '
+                                'and it was not compared with known data. Only the first matching '
+                                'database is read.',
+                       'sample_data': {'pixel7a_a14': 'Android 14 | com.fitbit.FitbitMobile | 2 rows',
+                                       'russell_pixel6a_a13': 'Android 13 | com.fitbit.FitbitMobile | 7 rows'},
                        'paths': ('*/com.fitbit.FitbitMobile/databases/exercise_db*',),
                        'output_types': 'standard',
                        'artifact_icon': 'map'},
@@ -62,7 +65,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                       'creation_date': '2021-04-23',
                       'last_update_date': '2026-01-12',
                       'requirements': 'none',
-                      'category': 'Fitbit',
+                      'category': 'Health & Fitness',
                       'notes': 'No sample_data is recorded for this artifact; its timestamps are read '
                                'as Unix milliseconds without a tested sample, and only the first '
                                'matching database is read.',
@@ -76,7 +79,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                              'creation_date': '2021-04-23',
                              'last_update_date': '2026-01-12',
                              'requirements': 'none',
-                             'category': 'Fitbit',
+                             'category': 'Health & Fitness',
                              'notes': 'No sample_data is recorded for this artifact; its timestamps are '
                                       'read as Unix milliseconds without a tested sample, and only the '
                                       'first matching database is read.',
@@ -90,7 +93,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                               'creation_date': '2021-04-23',
                               'last_update_date': '2026-08-01',
                               'requirements': 'none',
-                              'category': 'Fitbit',
+                              'category': 'Health & Fitness',
                               'notes': 'SLEEP_LOG.DURATION is reported as stored and again divided by '
                                        '60000. The divisor assumes the column holds milliseconds; the '
                                        'activity log in this same module divides its own DURATION '
@@ -107,13 +110,13 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                         'creation_date': '2021-04-23',
                         'last_update_date': '2026-01-12',
                         'requirements': 'none',
-                        'category': 'Fitbit',
+                        'category': 'Health & Fitness',
                         'notes': "The table's own FRIEND column is shown in the Friend column as "
                                  'stored, so a row is not by itself a friend. No sample_data is '
                                  'recorded for this artifact, and only the first matching database is '
                                  'read.',
                         'paths': ('*/com.fitbit.FitbitMobile/databases/social_db*',),
-                        'output_types': 'standard',
+                        'output_types': ['html', 'tsv', 'lava'],
                         'artifact_icon': 'users'},
  'get_fitbit_user': {'name': 'Fitbit - User Profile',
                      'description': 'User profile (phone)',
@@ -121,7 +124,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                      'creation_date': '2021-04-23',
                      'last_update_date': '2026-10-04',
                      'requirements': 'none',
-                     'category': 'Fitbit',
+                     'category': 'Health & Fitness',
                      'notes': 'Joined Date (UTC) and Date of Birth (UTC) show USER_PROFILE.JOINED_DATE '
                               'and DATE_OF_BIRTH read as Unix milliseconds and written out in UTC as '
                               'plain text. The two columns are not typed as date-times, so a report '
@@ -154,7 +157,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                       'creation_date': '2021-04-23',
                       'last_update_date': '2026-01-12',
                       'requirements': 'none',
-                      'category': 'Fitbit',
+                      'category': 'Health & Fitness',
                       'notes': 'No sample_data is recorded for this artifact; its timestamps are read '
                                'as Unix milliseconds without a tested sample, and only the first '
                                'matching database is read.',
@@ -166,9 +169,9 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                                'author': '@AlexisBrignoni / @segumarc / Ganeshbs17, @AlexisBrignoni, '
                                          'Codex',
                                'creation_date': '2021-04-23',
-                               'last_update_date': '2026-01-12',
+                               'last_update_date': '2026-12-08',
                                'requirements': 'none',
-                               'category': 'Fitbit',
+                               'category': 'Health & Fitness',
                                'notes': 'No sample_data is recorded for this artifact; its values are '
                                         'reported as stored, and only the first matching database is '
                                         'read.',
@@ -182,7 +185,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                                 'creation_date': '2021-04-23',
                                 'last_update_date': '2026-10-04',
                                 'requirements': 'none',
-                                'category': 'Fitbit',
+                                'category': 'Health & Fitness',
                                 'notes': 'ActivityExerciseEntity.duration is reported as stored under '
                                          "'Duration (as stored)' and again divided by 60000 under "
                                          "'Duration / 60000', with any remainder dropped. The divisor "
@@ -203,7 +206,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                              'creation_date': '2021-04-23',
                              'last_update_date': '2026-08-01',
                              'requirements': 'none',
-                             'category': 'Fitbit',
+                             'category': 'Health & Fitness',
                              'notes': 'SedentaryDataEntity.longestDuration is reported as stored; the '
                                       'database does not record its unit, so it is not labelled as '
                                       'minutes. The two totalMinutes* columns are named as minutes by '
@@ -220,7 +223,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                               'creation_date': '2021-04-23',
                               'last_update_date': '2026-01-12',
                               'requirements': 'none',
-                              'category': 'Fitbit',
+                              'category': 'Health & Fitness',
                               'notes': 'No sample_data is recorded for this artifact; its values are '
                                        'reported as stored, and only the first matching database is '
                                        'read.',
@@ -234,7 +237,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                                   'creation_date': '2021-04-23',
                                   'last_update_date': '2026-01-12',
                                   'requirements': 'none',
-                                  'category': 'Fitbit',
+                                  'category': 'Health & Fitness',
                                   'notes': 'No sample_data is recorded for this artifact; its '
                                            'timestamps are read as Unix milliseconds without a tested '
                                            'sample, and only the first matching database is read.',
@@ -248,7 +251,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                                 'creation_date': '2021-04-23',
                                 'last_update_date': '2026-10-04',
                                 'requirements': 'none',
-                                'category': 'Fitbit',
+                                'category': 'Health & Fitness',
                                 'notes': 'The column headed Time is ExerciseSummaryEntity.time; what '
                                          'that time marks is not established. No registered image was '
                                          'found to hold this database (20 zip images and 2 phone tar '
@@ -265,7 +268,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                            'creation_date': '2021-04-23',
                            'last_update_date': '2026-01-12',
                            'requirements': 'none',
-                           'category': 'Fitbit',
+                           'category': 'Health & Fitness',
                            'notes': 'No sample_data is recorded for this artifact; its timestamps are '
                                     'read as Unix milliseconds without a tested sample, and only the '
                                     'first matching database is read.',
@@ -277,12 +280,19 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                                  'author': '@AlexisBrignoni / @segumarc / Ganeshbs17, @AlexisBrignoni, '
                                            'Codex',
                                  'creation_date': '2021-04-23',
-                                 'last_update_date': '2026-01-12',
+                                 'last_update_date': '2026-12-08',
                                  'requirements': 'none',
-                                 'category': 'Fitbit',
+                                 'category': 'Health & Fitness',
                                  'notes': 'No sample_data is recorded for this artifact; its timestamps '
                                           'are read as Unix milliseconds without a tested sample, and '
-                                          'only the first matching database is read.',
+                                          'only the first matching database is read. Every selected '
+                                          'trackpoint in the table is drawn as one route in time order; '
+                                          'the query reads no session column, so the route is not split '
+                                          'by exercise session and can join points from separate '
+                                          'sessions. Latitude and Longitude are those of the first '
+                                          'selected trackpoint.'
+                                          " Start Time and End Time are the times of the first and last rows the query returns,"
+                                          " including rows whose latitude or longitude is empty or zero, which are not drawn.",
                                  'paths': ('*/com.fitbit.FitbitMobile/databases/passive_stats.db*',),
                                  'output_types': 'standard',
                                  'artifact_icon': 'map'},
@@ -292,7 +302,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                           'creation_date': '2021-04-23',
                           'last_update_date': '2026-08-01',
                           'requirements': 'none',
-                          'category': 'Fitbit',
+                          'category': 'Health & Fitness',
                           'notes': 'HeartRateStatEntity.value is reported as stored under the header '
                                    "'Value'; the database does not record its unit, so it is not "
                                    'published as BPM. No sample_data is recorded for this artifact; its '
@@ -307,7 +317,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                             'creation_date': '2021-04-23',
                             'last_update_date': '2026-08-01',
                             'requirements': 'none',
-                            'category': 'Fitbit',
+                            'category': 'Health & Fitness',
                             'notes': 'LivePaceEntity.timeSeconds is decoded as a Unix epoch in seconds, '
                                      'following the column name; this decoding has not been checked '
                                      'against a sample database. LivePaceEntity.value is reported as '
@@ -324,7 +334,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                              'creation_date': '2021-04-23',
                              'last_update_date': '2026-01-12',
                              'requirements': 'none',
-                             'category': 'Fitbit',
+                             'category': 'Health & Fitness',
                              'notes': 'No sample_data is recorded for this artifact; its timestamps are '
                                       'read as Unix milliseconds without a tested sample, and only the '
                                       'first matching database is read.',
@@ -337,7 +347,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                            'creation_date': '2021-04-23',
                            'last_update_date': '2026-08-01',
                            'requirements': 'none',
-                           'category': 'Fitbit',
+                           'category': 'Health & Fitness',
                            'notes': 'PassiveAzmEntity.value is reported as stored under the header '
                                     "'Value'; the database does not record what it counts, so it is not "
                                     'published as points. No sample_data is recorded for this artifact; '
@@ -353,7 +363,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                               'creation_date': '2021-04-23',
                               'last_update_date': '2026-01-12',
                               'requirements': 'none',
-                              'category': 'Fitbit',
+                              'category': 'Health & Fitness',
                               'notes': 'No sample_data is recorded for this artifact; its timestamps '
                                        'are read as Unix milliseconds without a tested sample, and only '
                                        'the first matching database is read.',
@@ -368,7 +378,7 @@ __artifacts_v2__ = {'get_fitbit_activity': {'name': 'Fitbit - Activity',
                                  'creation_date': '2021-04-23',
                                  'last_update_date': '2026-01-12',
                                  'requirements': 'none',
-                                 'category': 'Fitbit',
+                                 'category': 'Health & Fitness',
                                  'notes': 'No sample_data is recorded for this artifact; its timestamps '
                                           'are read as Unix milliseconds without a tested sample, and '
                                           'only the first matching database is read.',
@@ -512,9 +522,9 @@ def get_fitbit_routes(context):
         title = f'Fitbit session {session_id}'
         subtitle = start.strftime('%Y-%m-%d %H:%M UTC') if start else ''
         route_map, route_kml = _route_media(src, coords, title, subtitle, f'{session_id}_route')
-        data_list.append((session_id, len(coords), start, end, coords[0][0], coords[0][1],
+        data_list.append((start, end, session_id, len(coords), coords[0][0], coords[0][1],
                           route_map, route_kml))
-    data_headers = ('Session ID', 'Points', ('Start Time', 'datetime'), ('End Time', 'datetime'),
+    data_headers = (('Start Time', 'datetime'), ('End Time', 'datetime'), 'Session ID', 'Points',
                     'Latitude', 'Longitude', ('Route Map', 'media'), ('Route KML', 'media'))
     return data_headers, data_list, src
 
@@ -611,9 +621,10 @@ def get_fitbit_wearos_profile(context):
     src = _find(files_found, 'user.db')
     rows = _run(src, '''SELECT fullName, displayName, email, gender, dateOfBirth, height, weight,
         memberSince, userId FROM FitbitProfileEntity''')
-    data_list = [tuple(r) for r in rows]
-    data_headers = ('Full Name', 'Display Name', 'Email', 'Gender', 'DOB', 'Height', 'Weight',
-                    'Member Since', 'User ID')
+    # memberSince, the eighth selected column, leads the row; dateOfBirth follows it.
+    data_list = [(r[7], r[4], *r[:4], *r[5:7], r[8]) for r in rows]
+    data_headers = ('Member Since', 'DOB', 'Full Name', 'Display Name', 'Email', 'Gender', 'Height',
+                    'Weight', 'User ID')
     return data_headers, data_list, src
 
 
@@ -716,8 +727,8 @@ def get_fitbit_wearos_gps_route(context):
         subtitle = start.strftime('%Y-%m-%d %H:%M UTC') if start else ''
         route_map, route_kml = _route_media(src, coords, 'Fitbit Wear OS GPS route', subtitle,
                                              'wearos_gps_route')
-        data_list.append((len(coords), start, end, coords[0][0], coords[0][1], route_map, route_kml))
-    data_headers = ('Points', ('Start Time', 'datetime'), ('End Time', 'datetime'), 'Latitude',
+        data_list.append((start, end, len(coords), coords[0][0], coords[0][1], route_map, route_kml))
+    data_headers = (('Start Time', 'datetime'), ('End Time', 'datetime'), 'Points', 'Latitude',
                     'Longitude', ('Route Map', 'media'), ('Route KML', 'media'))
     return data_headers, data_list, src
 

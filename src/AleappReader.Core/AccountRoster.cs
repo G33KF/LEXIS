@@ -7,7 +7,7 @@ namespace AleappReader.Core;
 public sealed record AccountId(string Label, string Value)
 {
     static readonly Regex Email = new(@"^[^@\s]+@[^@\s]+\.[a-z]{2,}$", RegexOptions.IgnoreCase);
-    static readonly Regex PhoneLabel = new(@"phone|mobile|msisdn", RegexOptions.IgnoreCase);
+    internal static readonly Regex PhoneLabel = new(@"phone|mobile|msisdn", RegexOptions.IgnoreCase);
     static readonly Regex PhoneValue = new(@"^\+?[\d\s\-().]+$");
 
     public bool IsEmail => Email.IsMatch(Value);
@@ -53,25 +53,35 @@ public static class AccountRoster
     // the label an app gives the account it keeps for itself, not the user's (Google Meet's "Meet", Microsoft's "Work account")
     // ponytail: the labels seen so far; add one when a report shows it
     static readonly Regex AppLabel = new(@"^(meet|duo|work account|personal account)$", RegexOptions.IgnoreCase);
+    // the apps' own-account stores named otherwise (Deepseek User Info, Bumble - User Settings), Google's check of the device's
+    // numbers (Constellation), an iTunes backup's Info.plist (in clear also when the backup is encrypted)
+    // ponytail: the names seen so far; add one when a report shows it
+    static readonly Regex OwnStore = new(@"\buser (info|settings)\b|constellation|backup information", RegexOptions.IgnoreCase);
+    // a phone column that is not the user's number: someone else's (Contact Phone, Business Phone) or a part of it (Phone Country)
+    static readonly Regex OtherPhone = new(@"business|contact|store|parent|emergency|support|country|prefix|\bid\b", RegexOptions.IgnoreCase);
+    static bool UserPhone(string label) => AccountId.PhoneLabel.IsMatch(label) && !OtherPhone.IsMatch(label);
 
     /// <summary>A value that names no account of the user: a placeholder, an app's own label, or the app's name itself
     /// (WhatsApp's account on Android is called "WhatsApp", a bank's "Intesa Sanpaolo" for com.….intesasanpaolo).</summary>
-    internal static bool NotAnId(string value, string family) =>
-        Placeholder.IsMatch(value) || AppLabel.IsMatch(value) || family != "" && string.Equals(Letters(value), Letters(family), StringComparison.OrdinalIgnoreCase);
+    // the app's own name in place of an account: its family, or any part of its account type (com.example.someapp → "Some App")
+    internal static bool NotAnId(string value, string family, string service = "") =>
+        Placeholder.IsMatch(value) || AppLabel.IsMatch(value) || (Package.IsMatch(service) ? service.Split('.') : []).Append(family)
+            .Any(p => p != "" && string.Equals(Letters(value), Letters(p), StringComparison.OrdinalIgnoreCase));
 
     static string Letters(string v) => new(v.Where(char.IsLetterOrDigit).ToArray());
 
     static readonly string[] IdColumns = ["account name", "username", "user name", "email", "e mail", "email address", "google account email",
-        "apple id", "account", "mobile number", "phone number", "phone", "handle", "user id", "account id", "uid", "registration screen phone number"];
+        "apple id", "account", "mobile number", "phone number", "phone", "handle", "user id", "account id", "uid", "registration screen phone number",
+        "username appstorage", "user id appstorage", "username prefs xml", "user id prefs xml", "account uid", "email addresses", "default email"];
     static readonly string[] ServiceColumns = ["account type", "origin", "origin url", "signon realm", "account desc", "account description", "bundle id"];
-    static readonly string[] NameColumns = ["full name", "display name", "holder name", "name", "nickname", "given name"];
+    static readonly string[] NameColumns = ["full name", "display name", "holder name", "name", "nickname", "given name", "display name appstorage", "display name prefs xml"];
 
     internal static string Norm(ColumnInfo c) => Regex.Replace(Regex.Replace(c.Display.ToLowerInvariant(), "[^a-z0-9]", " "), @"\s+", " ").Trim();
 
     public static IReadOnlyList<AccountEntry> Collect(SqliteConnection con, IEnumerable<ArtifactInfo> artifacts)
     {
         var found = new Dictionary<(string, string), (string Service, string Account, SortedSet<string> Names, SortedSet<string> Sources, List<AccountId> Ids)>();
-        foreach (var a in artifacts.Where(a => a.RecordCount is > 0 and <= MaxRows && a.Conversation is null && AccountArtifact.IsMatch(a.Name) && !NotTheUser.IsMatch(a.Name)))
+        foreach (var a in artifacts.Where(a => a.RecordCount is > 0 and <= MaxRows && a.Conversation is null && (AccountArtifact.IsMatch(a.Name) || OwnStore.IsMatch(a.Name)) && !NotTheUser.IsMatch(a.Name)))
         {
             IReadOnlyList<ColumnInfo> cols;
             try { cols = ArtifactQuery.ExistingColumns(con, a); }
@@ -81,9 +91,14 @@ public static class AccountRoster
             var app = a.Name.Split(" - ")[0].Trim();
             if (KeyValueFields.TryGetValue(app, out var fields)) { KeyValue(con, a, cols, app, fields, found); continue; }
             var ids = All(IdColumns);
-            if (ids.Length == 0) continue;
+            // the user's number under another label (Linked Mobile Number, Login Phone), after the identifiers
+            var phones = Enumerable.Range(0, cols.Count).Where(i => !ids.Contains(i) && !cols[i].IsMedia && !Secret.IsMatch(cols[i].Display) && UserPhone(Norm(cols[i]))).ToArray();
+            // a property list (iTunes Backup Information: Property, Property Value): the property naming a number
+            var (prop, propValue) = (Find(["property"]), Find(["property value"]));
+            if (ids.Length == 0 && phones.Length == 0 && (prop < 0 || propValue < 0)) continue;
             var service = Find(ServiceColumns);
-            var name = Find(NameColumns);
+            var appCol = Find(["app"]); // LEXIS WhatsApp: the app of each row, WhatsApp Business never under WhatsApp
+            var names = All(NameColumns);
             var (first, last) = (Find(["first name"]), Find(["last name"]));
             try
             {
@@ -91,11 +106,14 @@ public static class AccountRoster
                 {
                     string V(int i) => i < 0 ? "" : ValueFormatter.Format(r.Values[i], cols[i]).Trim();
                     // every identifier the row fills, the first one naming the account; "tel:+39…" is the number
-                    var svc = V(service) is { Length: > 0 } s ? s : app;
+                    var svc = V(service) is { Length: > 0 } s ? s : AppCatalog.LabelOf(V(appCol)) ?? app;
                     var family = Family(svc, [a.Name]);
-                    var rowIds = ids.Select(i => new AccountId(cols[i].Display, Regex.Replace(V(i), "^tel:", "", RegexOptions.IgnoreCase).Trim()))
-                        .Where(x => x.Value != "" && !NotAnId(x.Value, family)).DistinctBy(x => x.Value, StringComparer.OrdinalIgnoreCase).ToList();
-                    Add(found, svc, rowIds, [V(name), $"{V(first)} {V(last)}".Trim()], a.Name);
+                    string Id(int i) => Regex.Replace(V(i), "^tel:", "", RegexOptions.IgnoreCase).Trim();
+                    var rowIds = ids.Select(i => new AccountId(cols[i].Display, Id(i)))
+                        .Concat(phones.Select(i => new AccountId(cols[i].Display, Id(i))).Where(x => x.IsPhone))
+                        .Concat(prop >= 0 && propValue >= 0 && UserPhone(V(prop)) ? new[] { new AccountId(V(prop), Id(propValue)) } : [])
+                        .Where(x => x.Value != "" && !NotAnId(x.Value, family, svc)).DistinctBy(x => x.Value, StringComparer.OrdinalIgnoreCase).ToList();
+                    Add(found, svc, rowIds, [names.Select(V).FirstOrDefault(n => n != "") ?? "", $"{V(first)} {V(last)}".Trim()], a.Name); // first name column filled
                 }
             }
             catch (SqliteException) { } // an unreadable artifact adds nothing
@@ -157,7 +175,7 @@ public static class AccountRoster
     static readonly (string Name, Regex Match)[] Families = [.. new[]
     {
         // Chrome's signed-in account is a Google account; WhatsApp Business is an account of its own
-        ("Google", @"google|gmail|com\.android\.vending|youtube|chrome preferences - accounts"), ("WhatsApp Business", @"com\.whatsapp\.w4b|whatsapp business"), ("WhatsApp", "whatsapp"), ("Telegram", @"telegram|telegra\.ph"),
+        ("Google", @"google|gmail|com\.android\.vending|youtube|chrome preferences - accounts|^chrome accounts$|constellation"), ("WhatsApp Business", @"com\.whatsapp\.w4b|whatsapp business"), ("WhatsApp", "whatsapp"), ("Telegram", @"telegram|telegra\.ph"),
         ("Messenger", @"facebook\.orca|messenger"), ("Facebook", "facebook"), ("Instagram", "instagram"), ("WeChat", @"wechat|tencent\.mm"),
         ("Signal", @"\bsignal\b|thoughtcrime"), ("Snapchat", "snapchat"), ("TikTok", "tiktok|musically|zhiliaoapp"), ("X (Twitter)", "twitter"),
         ("Microsoft", "microsoft|outlook|skype|hotmail|exchange"), ("Samsung", @"samsung|com\.osp\.app\.signin"), ("Viber", "viber"), ("Chrome", "chrome"),
@@ -175,8 +193,9 @@ public static class AccountRoster
     internal static string Family(string service, IReadOnlyList<string> sources)
     {
         if (Families.FirstOrDefault(f => f.Match.IsMatch(service) || sources.Any(f.Match.IsMatch)) is { Name: { } known }) return known;
+        // an account type names its maker after the domain (com.reddit.account, com.garmin.di): the maker, not the last part
         if (Package.IsMatch(service))
-            return service.Split('.').Reverse().FirstOrDefault(p => !Regex.IsMatch(p, "^(android|app|apps|mobile|client|activity)$", RegexOptions.IgnoreCase)) ?? service;
+            return service.Split('.').Skip(1).FirstOrDefault(p => !Regex.IsMatch(p, "^(android|app|apps|mobile|client|activity)$", RegexOptions.IgnoreCase)) ?? service;
         var app = sources[0].Split(" - ")[0].Trim();
         return GenericSource.IsMatch(app) ? service : app;
     }
@@ -194,7 +213,18 @@ public static class AccountRoster
         return string.Join('.', p.TakeLast(keep));
     }
 
-    static string Digits(string v) => new(v.Where(char.IsDigit).ToArray());
+    internal static string Digits(string v) => new(v.Where(char.IsDigit).ToArray());
+
+    /// <summary>The number each phone value of a set is: with its country code every digit equal; without, the only
+    /// international number of the set ending with it (<see cref="CrossDevice.PhoneAliases"/>); a value too short for a
+    /// phone key by its digits.</summary>
+    internal static Func<string, string> PhoneGroups(IEnumerable<string> values)
+    {
+        var alias = CrossDevice.PhoneAliases(values.Select(v => CrossDevice.PhoneKey(v, true)).OfType<string>());
+        return v => CrossDevice.PhoneKey(v, true) is { } k ? alias.GetValueOrDefault(k, k) : "digits:" + Digits(v);
+    }
+
+    static readonly Regex PackageName = new(@"^(com|org|net|android|io)\.[a-z0-9_]+(\.[a-z0-9_]+)*$", RegexOptions.IgnoreCase);
 
     /// <summary>
     /// What identifies the user, each once: the names recorded (a name whose words are all in a longer one goes), the phone
@@ -220,31 +250,31 @@ public static class AccountRoster
                 return new AccountLine(g.Key, Where(es), Arts(es));
             });
 
-        // phone numbers: by their digits, a national number joining the international one it ends ("3001234567" in "+39 300 123 4567")
+        // phone numbers: with the country code by every digit; a national number joins the only international one it ends
+        // ("3001234567" in "+39 300 123 4567"), else it is a line of its own
         var phones = entries.SelectMany(e => e.Ids.Where(i => i.IsPhone).Select(i => (i.Value, E: e))).ToList();
-        var phoneLines = phones.Where(p => !phones.Any(o => Digits(o.Value).Length > Digits(p.Value).Length && Digits(o.Value).EndsWith(Digits(p.Value))))
-            .GroupBy(p => Digits(p.Value)).OrderBy(g => g.Key)
-            .Select(g =>
-            {
-                var es = phones.Where(o => g.Key.EndsWith(Digits(o.Value))).Select(o => o.E).ToList();
-                return new AccountLine(g.OrderByDescending(p => p.Value.StartsWith('+')).First().Value, Where(es), Arts(es));
-            });
+        var number = PhoneGroups(phones.Select(p => p.Value));
+        var phoneLines = phones.GroupBy(p => number(p.Value), StringComparer.Ordinal)
+            .Select(g => (Shown: g.OrderByDescending(p => p.Value.StartsWith('+')).ThenByDescending(p => Digits(p.Value).Length).First().Value, Es: g.Select(o => o.E).ToList()))
+            .OrderBy(x => Digits(x.Shown), StringComparer.Ordinal)
+            .Select(x => new AccountLine(x.Shown, Where(x.Es), Arts(x.Es)));
 
         var emailLines = entries.SelectMany(e => e.Ids.Where(i => i.IsEmail).Select(i => (i.Value, E: e)))
             .GroupBy(x => x.Value, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
             .Select(g => new AccountLine(g.First().Value, Where(g.Select(x => x.E)), Arts(g.Select(x => x.E))));
 
         // the apps' own identifiers: what is not a number or an address, those being listed above
-        var appLines = entries.Where(e => family[e] != "" && e.Ids[0] is { IsEmail: false, IsPhone: false })
+        // an app's package name ("com.whatsapp") is where the account is kept, not an identifier of the user
+        var appLines = entries.Where(e => family[e] != "" && e.Ids[0] is { IsEmail: false, IsPhone: false } && !PackageName.IsMatch(e.Account))
             .GroupBy(e => (Family: family[e], Account: e.Account.ToLowerInvariant()))
             .OrderBy(g => g.Key.Family, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Key.Account, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
             {
                 var account = g.First().Account;
-                var also = g.SelectMany(e => e.Ids.Skip(1)).Where(i => !i.IsEmail && !i.IsPhone && i.Value.Length >= 3 && !string.Equals(i.Value, account, StringComparison.OrdinalIgnoreCase))
-                    .DistinctBy(i => i.Value, StringComparer.OrdinalIgnoreCase).Select(i => $"{i.Label} {i.Value}");
+                var also = g.SelectMany(e => e.Ids.Skip(1)).Where(i => !i.IsEmail && !i.IsPhone && i.Value.Length >= 3 && !string.Equals(i.Value, account, StringComparison.OrdinalIgnoreCase) && !PackageName.IsMatch(i.Value))
+                    .DistinctBy(i => i.Value, StringComparer.OrdinalIgnoreCase).Select(i => $"{i.Label}: {i.Value}");
                 var rest = new[] { string.Join(", ", g.SelectMany(NameList).Distinct(StringComparer.OrdinalIgnoreCase)), string.Join(", ", also) };
-                return new AccountLine($"{g.First().Ids[0].Label} {account}", g.Key.Family, string.Join("   ·   ", rest.Where(p => p != "")));
+                return new AccountLine($"{g.First().Ids[0].Label}: {account}", g.Key.Family, string.Join("   ·   ", rest.Where(p => p != "")));
             });
 
         var siteLines = entries.Where(e => family[e] == "").GroupBy(e => SiteOf(e.Service), StringComparer.OrdinalIgnoreCase).OrderBy(s => s.Key, StringComparer.OrdinalIgnoreCase)

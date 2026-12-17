@@ -1,3 +1,3 @@
 Upstream: https://github.com/abrignoni/ALEAPP
-Commit: 43818524e23137810a98966963ceac816aa2a993
-Vendored: 2026-10-08. Local changes are committed in this repo on top of that commit.
+Commit: eed4c44a038c523df0fbef8d9d83ddad6536e28c
+Vendored: 2026-12-04 (previously ae674ccf, 2026-11-26). Upgraded with tools/leapp/rebase.py; local changes are committed in this repo on top of that commit.

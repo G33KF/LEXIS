@@ -1,0 +1,73 @@
+--- a/scripts/artifacts/gmailEmails.py
++++ b/scripts/lexis_artifacts/LEXIS_Gmail.py
+@@ -80,10 +80,18 @@
+                  "earlier, and on 19 no message in the same store has that id. Field 10 held the same value as field 9 on all 33, so it is "
+                  "not reported, and which email header each of the two copies is not established. "
+                  "Android User was uniform on 15 of the 17 images, 0 on every row; russell_a14 and "
+-                 "russell_pixel6a_a13 have rows for users 0 and 10.",
++                 "russell_pixel6a_a13 have rows for users 0 and 10.\n"
++                 "LEXIS: the public columns keep their order and values; Folder, Read, To, Field 3 Addresses "
++                 "and Source File (the store the row came from) are added after them. Folder is the first of ^k Trash, ^s Spam, ^r Drafts, ^f Sent, ^i Inbox "
++                 "in Labels, else All Mail when Labels holds ^all; Read is No with ^u, Yes without, blank when "
++                 "Labels is blank. The label names are those of the older Gmail mail store's labels table, not "
++                 "of this store. To lists every entry of field 1 (Recipient keeps field 1 only when it holds a "
++                 "single entry) and Field 3 Addresses every entry of field 3, both as \"Name <address>\", one "
++                 "per line, address 2 and name 3 read as text; what field 3 holds is not established. "
++                 "Synthetic tests: test_lexis_gmail.py.",
+         "paths": ('*/com.google.android.gm/databases/bigTopDataDB.*','*/com.google.android.gm/files/downloads/*/attachments/*/*.*','*/com.google.android.gm/shared_prefs/Gmail.xml'),
+         "output_types": "standard",
+-        "multiline_columns": ["Message", "Links", "Field 2 Addresses", "Field 4 Addresses"],
++        "multiline_columns": ["Message", "Links", "Field 2 Addresses", "Field 4 Addresses", "To", "Field 3 Addresses"],
+         "artifact_icon": "inbox",
+         "sample_data": {
+             "anne_a15": "Android 15 | com.google.android.gm vc 65346694 | 200 rows",
+@@ -463,6 +471,24 @@
+     return '\n'.join(out)
+ 
+ 
++# LEXIS: Gmail's system label ids, as the older Gmail mail store named them in its labels table (canonicalName); the
++# first one a message carries, in this order, is its Folder
++FOLDERS = (('^k', 'Trash'), ('^s', 'Spam'), ('^r', 'Drafts'), ('^f', 'Sent'), ('^i', 'Inbox'))
++# LEXIS: fields 1 and 3, decoded apart so the public columns keep the public decoding of field 1
++_LEXIS_TYPEDEF = {'1': _ADDRESS, '3': _ADDRESS}
++
++
++def _lexis_fields(data):
++    """LEXIS: (To, Field 3 Addresses): every entry of fields 1 and 3 of the decompressed record."""
++    try:
++        fields, _typedef = decode_protobuf(data, _LEXIS_TYPEDEF)
++    except Exception as ex:  # pylint: disable=broad-exception-caught
++        # the public columns of the record are still reported
++        logfunc(f'LEXIS: Gmail fields 1 and 3 not decoded: {type(ex).__name__}')
++        return '', ''
++    return _addresses(fields.get('1')), _addresses(fields.get('3'))
++
++
+ def _thread_summaries(cursor, source_file):
+     """{items row_id: the entries of its thread summary}. items.item_summary_proto field 2 holds
+     one entry per message of the thread: 2.1 its server id, 2.2 its sender (address 2.2.2, name
+@@ -627,6 +653,9 @@
+             summary = _summary_entry(summaries, row[2], serverid)
+             thread_sender = summary.get('2') if isinstance(summary.get('2'), dict) else {}
+             labels = [_text(label) for label in _entries(summary.get('4')) if isinstance(label, bytes)]
++            folder = next((name for label, name in FOLDERS if label in labels), 'All Mail' if '^all' in labels else '')
++            read = '' if not labels else 'No' if '^u' in labels else 'Yes'
++            to_all, field_3 = _lexis_fields(decompressed_data)
+ 
+             if not isinstance(message.get('1'), dict):
+                 message = {key: value for key, value in message.items() if key != '1'}
+@@ -706,11 +735,12 @@
+             data_list.append((timestamp,account,account_id,serverid,message_text,message_links,attachment,attachname,to,toname,replyto,replytoname,subjectline,mailedby,signedby,
+                               field_2,field_4,_text(thread_sender.get('2')),
+                               _text(thread_sender.get('3')),' '.join(labels),_text(message.get('8')),_text(message.get('9')),
+-                              android_user(source_file)))
++                              android_user(source_file),folder,read,to_all,field_3,source_file))
+ 
+     data_headers = (('Timestamp','datetime'),'Account','Account ID','Email ID','Message','Links',('Attachment','media'),'Attachment Name','Recipient','Recipient Name','Reply To','Reply To Name','Subject Line','Mailed By','Signed by',
+                     'Field 2 Addresses','Field 4 Addresses','Thread Sender',
+-                    'Thread Sender Name','Labels','Message ID','In Reply To ID','Android User')
++                    'Thread Sender Name','Labels','Message ID','In Reply To ID','Android User',
++                    'Folder','Read','To','Field 3 Addresses','Source File')
+     return data_headers, data_list, '\n'.join(sorted(source_paths))
+ 
+ @artifact_processor

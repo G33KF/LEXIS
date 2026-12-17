@@ -1,78 +1,81 @@
 __artifacts_v2__ = {
     "google_password_manager": {
         "name": "Google Password Manager - Saved Logins",
-        "description": "Saved login entries indexed in Google Play services' chromesync.data_store, "
-                       "with the site or app, the sign-on realm and the user name",
-        "author": "@AlexisBrignoni, @gk-forensics",
+        "description": "Saved login entries indexed in Google Play services' chromesync.data_store, with the "
+                       "site or app, the sign-on realm and the user name",
+        "author": "@G33KF, Claude",
         "creation_date": "2026-10-08",
-        "last_update_date": "2026-10-08",
+        "last_update_date": "2026-12-06",
         "requirements": "none",
-        "category": "Accounts",
-        "notes": "One row per password_index row: Account, Origin, Signon Realm and Username are "
-                 "the account, idx_origin, idx_signon_realm and idx_username columns as stored. An "
-                 "origin beginning android:// names an Android app rather than a web site. The "
-                 "saved password is not reported: the entry's sync_entities value is a protobuf "
-                 "blob that is not decoded here, so whether it holds the password, and in what "
-                 "form, is not established. In Sync Entities says whether a sync_entities row "
-                 "with the same account and id exists, and Deleted Locally (as stored) is that "
-                 "row's is_deleted_locally column. Account is the column as stored "
-                 "and its form is not interpreted. Whether an entry was "
-                 "saved on this device or synced from another signed in to the same account is "
-                 "not established. affiliation_data and "
-                 "facet_group_data, which map sites to apps, and password_local_chrome_data are "
-                 "not reported.",
+        "category": "Accounts & Credentials",
+        "notes": "One row per password_index row of com.google.android.gms/databases/chromesync.data_store: "
+                 "Origin, Username, Signon Realm and Account are the idx_origin, idx_username, idx_signon_realm "
+                 "and account columns as stored, and Entry ID is the id column. The saved password is not "
+                 "reported: the entry's sync_entities value is a protobuf blob that is not decoded here, so "
+                 "whether it holds the password, and in what form, is not established. In Sync Entities says "
+                 "whether a sync_entities row with the same account and id exists (empty when the entry's account "
+                 "or its id is NULL, as a NULL value cannot be matched), and Deleted Locally (as stored) is that "
+                 "row's is_deleted_locally column. Whether an entry was saved on this device or synced from "
+                 "another device signed in to the same account is not established. The affiliation_data and "
+                 "facet_group_data tables, which map sites to apps, and password_local_chrome_data are not "
+                 "reported, nor are the protobuf values. Each Android user's database is read; copies of one "
+                 "database under several storage views give their shared rows once, and a database goes to the "
+                 "source paths once it gave rows. The table holds no time, so the artifact is off the timeline.",
         "paths": ('*/com.google.android.gms/databases/chromesync.data_store*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "key",
+        "sample_data": {
+            "galaxys10_a10": "Android 10 | 4 rows",
+            "pixel3_a11": "Android 11 | 20 rows",
+            "pixel3_a12": "Android 12 | 24 rows",
+            "hickman_a13": "Android 13 | 24 rows",
+            "userb2_a13": "Android 13 | 5 rows",
+            "samsunga53_a14": "Android 14 | 0 rows",
+            "pixel7a_a14": "Android 14 | 9 rows"
+        }
     },
 }
 
-import os
+import sqlite3
 
+from scripts.artifacts.storagePathViews import union_view_rows, user_files
 from scripts.ilapfuncs import artifact_processor, logfunc, open_sqlite_db_readonly
+
+_SYNC = '''
+    SELECT p.idx_origin, p.idx_username, p.idx_signon_realm, p.account,
+           CASE WHEN p.account IS NULL OR p.id IS NULL THEN NULL ELSE s.id IS NOT NULL END,
+           s.is_deleted_locally, p.id
+    FROM password_index p
+    LEFT JOIN sync_entities s ON s.account = p.account AND s.id = p.id
+    ORDER BY p.idx_origin
+'''
+
+
+def _blank(value):
+    return '' if value is None else value
 
 
 @artifact_processor
 def google_password_manager(context):
-    data_list, source_paths = [], []
-    for file_found in context.get_files_found():
-        file_found = str(file_found)
-        if os.path.basename(file_found) != 'chromesync.data_store':
-            continue
+    data_headers = ('Android User', 'Origin', 'Username', 'Signon Realm', 'Account', 'In Sync Entities',
+                    'Deleted Locally (as stored)', 'Entry ID')
+    file_rows, sources = [], []
+    for file_found, user in user_files(context, 'chromesync.data_store', keep_differing_views=True):
         db = open_sqlite_db_readonly(file_found)
         if db is None:
             continue
         try:
-            rows = db.execute('''
-                SELECT p.account, p.idx_origin, p.idx_signon_realm, p.idx_username, p.id,
-                       s.id IS NOT NULL, s.is_deleted_locally
-                FROM password_index p
-                LEFT JOIN sync_entities s ON s.account = p.account AND s.id = p.id
-                ORDER BY p.idx_origin
-            ''').fetchall()
-        except Exception as error:  # pylint: disable=broad-except
-            logfunc(f'Google Password Manager: could not read {file_found}: {error}')
-            rows = []
+            rows = db.execute(_SYNC).fetchall()
+        except sqlite3.Error as ex:
+            logfunc(f'Google Password Manager: {context.get_relative_path(file_found)} not read: '
+                    f'{type(ex).__name__}')
+            continue
         finally:
             db.close()
-        source_paths.append(context.get_relative_path(file_found))
-        for account, origin, realm, username, entry_id, in_sync, deleted in rows:
-            data_list.append((
-                origin or '',
-                username or '',
-                realm or '',
-                account or '',
-                'Yes' if in_sync else 'No',
-                deleted if deleted is not None else '',
-                entry_id or '',
-            ))
-    data_headers = (
-        'Origin',
-        'Username',
-        'Signon Realm',
-        'Account',
-        'In Sync Entities',
-        'Deleted Locally (as stored)',
-        'Entry ID',
-    )
-    return data_headers, data_list, '\n'.join(source_paths)
+        file_rows.append((file_found, [
+            (user, _blank(origin), _blank(username), _blank(realm), _blank(account),
+             '' if in_sync is None else ('Yes' if in_sync else 'No'), _blank(deleted), _blank(entry_id))
+            for origin, username, realm, account, in_sync, deleted, entry_id in rows]))
+        if rows:
+            sources.append(file_found)
+    return data_headers, union_view_rows(context, file_rows), '\n'.join(sources)

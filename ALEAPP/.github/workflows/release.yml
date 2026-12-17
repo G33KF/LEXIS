@@ -14,9 +14,13 @@ name: Release
 # .app is codesigned between phase 1 and phase 2, smoke-tested again as signed, then the
 # .dmg is signed, notarised and stapled. A tag refuses to publish an unsigned Mac build;
 # a workflow_dispatch rehearsal without the secrets still builds, unsigned.
-# The Windows executable and installer are not signed: that belongs between the phases
-# too, through packaging/build.py's --sign-tool for Inno Setup, and needs credentials of
-# its own.
+#
+# Windows ships one download, a portable zip holding the program as a single aleapp.exe.
+# No installer: it would be a second file to sign, as well as the folder build inside it.
+# The build legs leave it unsigned. sign-windows signs both with Azure Artifact Signing,
+# check-windows runs each one as signed, and only what passed there goes to the release. A
+# tag refuses to build when signing is not set up; a rehearsal without it leaves the
+# Windows zips unsigned and does not name them as release assets.
 
 on:
   push:
@@ -66,7 +70,8 @@ jobs:
             platform: linux
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Room for Apple's notarisation to answer.
+    timeout-minutes: 90
     # A step's `if` cannot read `secrets`, so whether macOS can be signed is decided here.
     env:
       MACOS_SIGN: ${{ secrets.MACOS_CERT_P12 != '' && 'yes' || '' }}
@@ -80,6 +85,14 @@ jobs:
         shell: bash
         run: |
           echo "::error::MACOS_CERT_P12 is not set; a tagged release must be signed and notarised on macOS"
+          exit 1
+
+      # The same for Windows: the release notes say the executable is signed.
+      - name: Windows, refuse an unsigned release
+        if: runner.os == 'Windows' && github.ref_type == 'tag' && vars.AZURE_SIGNING_ACCOUNT == ''
+        shell: bash
+        run: |
+          echo "::error::AZURE_SIGNING_ACCOUNT is not set; a tagged release must be signed on Windows"
           exit 1
 
       - name: Checkout code
@@ -98,7 +111,7 @@ jobs:
           python -c "import tkinter" || { echo "tkinter unavailable in this Python"; exit 1; }
 
       # The tag names the version the assets will be published under, and
-      # scripts/version_info.py names the version the app reports and writes into every
+      # data/leapp_config.json names the version the app reports and writes into every
       # report. A release where those disagree ships a binary that tells the examiner one
       # thing while the download page says another, so the mismatch stops the build here
       # rather than being found in the report of a case.
@@ -106,11 +119,11 @@ jobs:
         shell: bash
         run: |
           VERSION="$(python -c "import sys; sys.path.insert(0, 'packaging'); import build; print(build.read_version())")"
-          echo "scripts/version_info.py leapp_version = $VERSION"
+          echo "data/leapp_config.json version = $VERSION"
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             echo "tag = $GITHUB_REF_NAME"
             if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
-              echo "::error::tag $GITHUB_REF_NAME does not match leapp_version $VERSION (expected tag v$VERSION)"
+              echo "::error::tag $GITHUB_REF_NAME does not match version $VERSION in data/leapp_config.json (expected tag v$VERSION)"
               exit 1
             fi
           fi
@@ -120,7 +133,9 @@ jobs:
       # requirements-msl-lock.txt over them with --no-deps: a release carries the
       # mister_skinnylegs chain that was tested, not whatever its unversioned
       # dependencies resolve to on the day of the tag.
-      - name: Phase 1, the aleapp executable
+      # macOS and Linux ship the one-folder build, inside the .app and the AppImage.
+      - name: Phase 1, the aleapp executable (macOS, Linux)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           python -m pip install --upgrade pip
@@ -128,7 +143,8 @@ jobs:
 
       # The same checks test_builds.yml runs. An asset that fails any of them never
       # reaches the release.
-      - name: Smoke test the build
+      - name: Smoke test the build (macOS, Linux)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -136,6 +152,22 @@ jobs:
           else
             python packaging/build.py smoke
           fi
+
+      # Windows ships the program as a single file, with no _internal folder beside it for a
+      # user to wonder about. It unpacks itself to %TEMP% on every start, so it does not run
+      # where AppLocker or WDAC forbid executing from %TEMP%; the footer sends those users
+      # to the source.
+      - name: Phase 1, the aleapp executable (Windows, a single file)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python packaging/build.py exe --onefile
+
+      - name: Smoke test the build (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python packaging/build.py smoke --onefile
 
       # A throwaway keychain holding only the Developer ID certificate, deleted by the
       # last macOS step whatever happens.
@@ -192,17 +224,27 @@ jobs:
         shell: bash
         run: python packaging/build.py smoke
 
-      - name: Phase 2, the installer (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          choco install innosetup --no-progress -y
-          python packaging/build.py installer
-
       - name: Phase 2, the disk image (macOS) or the AppImage (Linux)
         if: runner.os != 'Windows'
         shell: bash
         run: python packaging/build.py installer
+
+      # The .deb and the .rpm are made in their own job from this same folder build, so a
+      # packaging failure cannot stop the AppImage or any other platform from shipping.
+      # A tar keeps the executable bit and the symlinks, which an artifact zip drops.
+      - name: Linux, hand the folder build to the native packages job
+        if: runner.os == 'Linux'
+        shell: bash
+        run: tar -C dist -cf linux-folder.tar ALEAPP
+
+      - name: Linux, upload the folder build
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-folder-${{ matrix.name }}
+          path: linux-folder.tar
+          retention-days: 1
+          if-no-files-found: error
 
       # Notarising the .dmg covers the signed .app inside it, and the stapled ticket lets
       # Gatekeeper accept it offline. A rejection prints Apple's log, which names the file.
@@ -229,8 +271,19 @@ jobs:
             echo "::error::notarisation $STATUS"
             exit 1
           fi
-          xcrun stapler staple "$DMG"
-          xcrun stapler validate "$DMG"
+          # Stapling and validating both fetch the ticket from Apple's servers. That connection
+          # sometimes drops after notarisation succeeded, so each gets three tries.
+          for step in staple validate; do
+            for try in 1 2 3; do
+              xcrun stapler "$step" "$DMG" && break
+              if [ "$try" = 3 ]; then
+                echo "::error::stapler $step failed three times"
+                exit 1
+              fi
+              echo "::warning::stapler $step failed on try $try; trying again in 60 seconds"
+              sleep 60
+            done
+          done
           spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 
       - name: macOS, remove the signing keychain and key
@@ -240,10 +293,12 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"
 
-      # Release assets are single files: an installer or disk image per platform, and on
-      # Windows the one-folder build archived as a portable zip. Linux ships the AppImage
-      # alone. The names carry the platform and the architecture, because a reader cannot
-      # tell from "ALEAPP-2026.5.0.dmg" whether it runs on their Mac. They are gathered
+      # Release assets are single files: a disk image on macOS, the AppImage on Linux (the
+      # .deb and the .rpm are named in the linux-packages job), and
+      # on Windows a portable zip holding the single-file aleapp.exe, under the name the
+      # docs and the tools that run it use. The names carry the platform and the
+      # architecture, because a reader cannot tell from "ALEAPP-2026.5.0.dmg" whether it
+      # runs on their Mac. They are gathered
       # in release-assets/, not assets/ as in GLEAPP: ALEAPP's assets/ holds the window's
       # images, and an ALEAPP rehearsal published its own that way, beside the builds and
       # listed in SHA256SUMS.txt.
@@ -255,8 +310,7 @@ jobs:
           STEM="ALEAPP-$VERSION-${{ matrix.platform }}-$ARCH"
           case "$RUNNER_OS" in
             Windows)
-              powershell -NoProfile -Command "Compress-Archive -Path 'dist/ALEAPP/*' -DestinationPath 'release-assets/$STEM-portable.zip'"
-              mv "dist/ALEAPP-Setup-$VERSION.exe" "release-assets/$STEM-setup.exe"
+              powershell -NoProfile -Command "Copy-Item -Recurse 'build/licences/bundled' 'LICENSES/bundled'; Compress-Archive -Path 'dist/aleapp.exe','LICENSES' -DestinationPath 'release-assets/$STEM-portable.zip'"
               ;;
             macOS)
               mv "dist/ALEAPP-$VERSION.dmg" "release-assets/$STEM.dmg"
@@ -267,16 +321,236 @@ jobs:
           esac
           ls -l release-assets/
 
+      # The release takes assets-* only, so an unsigned Windows zip cannot reach it.
       - name: Upload the assets
         uses: actions/upload-artifact@v7
         with:
-          name: assets-${{ matrix.name }}
+          name: ${{ runner.os == 'Windows' && 'unsigned' || 'assets' }}-${{ matrix.name }}
           path: release-assets/*
           if-no-files-found: error
 
-  release:
+  # One job signs for both architectures, because Azure's signing action does not run on
+  # Windows on ARM. It checks out no code and runs nothing that was built: it holds the
+  # sign-in, which Azure gives only to this repository's `signing` environment, and the
+  # environment admits only main and v* tags. The actions are pinned to commits, since a tag
+  # can be moved to other code.
+  sign-windows:
+    name: sign Windows
     needs: build
-    if: github.ref_type == 'tag'
+    if: vars.AZURE_SIGNING_ACCOUNT != ''
+    runs-on: windows-latest
+    environment: signing
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Collect the unsigned Windows zips
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: zips
+          pattern: unsigned-*
+          merge-multiple: true
+
+      - name: Take the executables out
+        run: |
+          for arch in x64 arm64; do
+            7z e -o"programs/$arch" zips/ALEAPP-*-windows-$arch-portable.zip aleapp.exe
+          done
+
+      - name: Sign in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906  # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # The certificate lasts three days. The timestamp keeps the signature good after that.
+      - name: Sign both executables
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: |
+            ${{ github.workspace }}\programs\x64\aleapp.exe
+            ${{ github.workspace }}\programs\arm64\aleapp.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+
+      - name: Put them back in their zips
+        run: |
+          for arch in x64 arm64; do
+            (cd "programs/$arch" && 7z u ../../zips/ALEAPP-*-windows-$arch-portable.zip aleapp.exe)
+          done
+
+      - name: Upload the signed zips
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: signed-windows
+          path: zips/*
+          if-no-files-found: error
+
+  # Signing appends to the executable, and the single file finds its own archive by reading
+  # back from its end, so each is run again as signed, on its own architecture, before it
+  # ships. The whole smoke test ran on it in the build job; here it has to start and load the
+  # same artifacts as it did unsigned.
+  check-windows:
+    name: check signed (${{ matrix.name }})
+    needs: sign-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows-x64
+          - os: windows-11-arm
+            name: windows-11-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Fetch the zip as built
+        uses: actions/download-artifact@v8
+        with:
+          name: unsigned-${{ matrix.name }}
+          path: check/unsigned
+
+      - name: Fetch the signed zips
+        uses: actions/download-artifact@v8
+        with:
+          name: signed-windows
+          path: check/signed
+
+      - name: Take both executables out
+        run: |
+          ARCH="$(echo "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')"
+          echo "ZIP=$(ls check/signed/ALEAPP-*-windows-$ARCH-portable.zip)" >> "$GITHUB_ENV"
+          for kind in unsigned signed; do
+            7z e -o"check/$kind/program" check/$kind/ALEAPP-*-windows-$ARCH-portable.zip aleapp.exe
+          done
+
+      - name: Check the signature
+        run: |
+          python packaging/build.py verify check/signed/program/aleapp.exe --subject "CN=Alexis Brignoni" | tee verify.txt
+          if grep -q "no timestamp" verify.txt; then
+            echo "::error::the signature has no timestamp, so it ends with the certificate, in three days"
+            exit 1
+          fi
+
+      - name: Run the signed executable
+        run: |
+          for ask in --version --selfcheck; do
+            before="$(check/unsigned/program/aleapp.exe "$ask")"
+            after="$(check/signed/program/aleapp.exe "$ask")"
+            echo "$ask: $after"
+            if [ -z "$after" ] || [ "$before" != "$after" ]; then
+              echo "::error::$ask answered '$before' before signing and '$after' after"
+              exit 1
+            fi
+          done
+          mkdir -p check/in check/out
+          echo placeholder > check/in/placeholder.txt
+          check/signed/program/aleapp.exe -t fs -i check/in -o check/out > run.txt || { cat run.txt; exit 1; }
+          find check/out -name index.html | grep -q . || { echo "::error::no report"; cat run.txt; exit 1; }
+
+      - name: Upload the asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: assets-${{ matrix.name }}
+          path: ${{ env.ZIP }}
+          if-no-files-found: error
+
+  # The .deb and the .rpm wrap the folder build each Linux leg made and smoke-tested, then
+  # are installed and run (the .deb on the runner, the .rpm in a Fedora container) before
+  # they become assets. A failure here leaves them out of the release; it does not stop it.
+  linux-packages:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: ubuntu-22.04-x64
+          - os: ubuntu-22.04-arm
+            name: ubuntu-22.04-arm
+    name: linux packages (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Packaging tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q rpm desktop-file-utils
+
+      - name: Download the folder build
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-folder-${{ matrix.name }}
+
+      - name: Build the .deb and the .rpm
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -C dist -xf linux-folder.tar
+          python packaging/build.py linux-packages
+          VERSION="$(python -c "import sys; sys.path.insert(0, 'packaging'); import build; print(build.read_version())")"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Install and run both packages
+        shell: bash
+        run: bash packaging/check_linux_packages.sh "$VERSION"
+
+      # Named as the AppImage beside them, so the file name says the platform and the
+      # architecture; the Architecture field inside stays the distribution's own.
+      - name: Name the assets
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          ARCH="$(echo "$RUNNER_ARCH" | tr '[:upper:]' '[:lower:]')"
+          STEM="ALEAPP-$VERSION-linux-$ARCH"
+          mv dist/aleapp_*.deb "release-assets/$STEM.deb"
+          mv dist/aleapp-*.rpm "release-assets/$STEM.rpm"
+          ls -l release-assets/
+
+      - name: Upload the assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: assets-linux-packages-${{ matrix.name }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  # Waits for the native packages but needs only the build and the signed Windows files:
+  # without the packages the release is still made, and says so.
+  release:
+    needs: [build, check-windows, linux-packages]
+    if: >-
+      always() && github.ref_type == 'tag' && needs.build.result == 'success' &&
+      needs.check-windows.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -290,6 +564,11 @@ jobs:
           path: release-assets
           pattern: assets-*
           merge-multiple: true
+
+      - name: Say when the native Linux packages are missing
+        if: needs.linux-packages.result != 'success'
+        shell: bash
+        run: echo "::warning::the .deb and .rpm jobs ended '${{ needs.linux-packages.result }}'; this draft release has no native Linux packages, or not all of them"
 
       # An examiner who downloads a forensic tool should be able to check that what they
       # got is what was built. The file is generated here, over the assets as they will be

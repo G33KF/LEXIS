@@ -6,12 +6,12 @@ __artifacts_v2__ = {
         "creation_date": "2026-06-23",
         "last_update_date": "2026-06-24",
         "requirements": "none",
-        "category": "Identifiers",
+        "category": "Device Information",
         "notes": "The addTime value is shown under the key name 'Find My iPhone Add Time', read as "
                  "Unix seconds in UTC; what the time marks is not established. Other keys are "
                  "shown as stored.",
         "paths": ('*/mobile/Library/Preferences/com.apple.icloud.findmydeviced.FMIPAccounts.plist',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "map-pin",
         "sample_data": {
             "ctf2020_ios12": "iOS 12.4 | 5 rows",

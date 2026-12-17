@@ -1,17 +1,18 @@
 __artifacts_v2__ = {
     "calendarEvents": {
         "name": "Calendar Events",
-        "description": "Calendar items whose calendar_scale value is not 'gregorian'",
-        "author": "@JohannPLW, @JohnHyla",
+        "description": "Without calendar_scale, this report lists CalendarItem rows without a scale filter. "
+                       "When the column is present, this report excludes items marked 'gregorian'.",
+        "author": "@JohannPLW, @JohnHyla, @G33KF, Claude, @AlexisBrignoni, Codex",
         "creation_date": "2023-11-11",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
-        "category": "Calendar",
+        "category": "Productivity",
         "notes": "Items with calendar_scale 'gregorian' are left out here and reported by Calendar "
                  "Birthdays. Start Time and End Time are the stored values read as seconds since "
                  "2001 and shown as UTC. The Timezone column is blank when the store holds _float; "
                  "what _float means for the stored time was not established, so the UTC reading of "
-                 "those rows is not established. Invitees are the Participant rows with entity_type "
+                 "those rows is not established. A stored time that SQLite renders as year 0000 cannot be held as a Python date and is left blank; such a creation_date value was seen in one private iOS 26.3.1 sample, and before this was handled one such row made the whole artifact fail. Invitees are the Participant rows with entity_type "
                  "7. In the HTML report the stored participant status number is shown in square "
                  "brackets before each invitee; the LAVA and TSV outputs list the invitees without "
                  "it. Apple's public EKParticipantStatus enum lists the cases unknown, pending, "
@@ -19,7 +20,9 @@ __artifacts_v2__ = {
                  "the cited page gives no numeric values, and whether the Calendar database column "
                  "follows that enum is not established. Reference: Apple EventKit, "
                  "EKParticipantStatus, "
-                 "https://developer.apple.com/documentation/eventkit/ekparticipantstatus",
+                 "https://developer.apple.com/documentation/eventkit/ekparticipantstatus. "
+                 "The run log names missing columns such as calendar_scale, conference_url and "
+                 "Location.address, and the report leaves missing values blank.",
         "paths": ('*/Calendar.sqlitedb*',),
         "html_columns": ['Calendar Name', 'Location Coordinates', 'Invitees'],
         "output_types": "standard",
@@ -45,12 +48,12 @@ __artifacts_v2__ = {
     "calendarBirthdays": {
         "name": "Calendar Birthdays",
         "description": "Calendar items whose calendar_scale value is 'gregorian', with the start date read as a date. That these items are birthdays is not established here; check the Calendar Name of each row",
-        "author": "@JohannPLW, @JohnHyla",
+        "author": "@JohannPLW, @JohnHyla, @G33KF, Claude, @AlexisBrignoni, Codex",
         "creation_date": "2024-10-30",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
-        "category": "Calendar",
-        "notes": "",
+        "category": "Productivity",
+        "notes": "Without calendar_scale, this report has no rows and all items appear in Calendar Events.",
         "paths": ('*/Calendar.sqlitedb*',),
         "html_columns": ['Calendar Name'],
         "output_types": ["html","lava","tsv"],
@@ -76,16 +79,17 @@ __artifacts_v2__ = {
     "calendarList": {
         "name": "Calendar List",
         "description": "List of calendars",
-        "author": "@JohannPLW, @JohnHyla",
+        "author": "@JohannPLW, @JohnHyla, @G33KF, Claude, @AlexisBrignoni, Codex",
         "creation_date": "2023-11-11",
-        "last_update_date": "2026-08-21",
+        "last_update_date": "2026-12-12",
         "requirements": "none",
-        "category": "Calendar",
+        "category": "Productivity",
         "notes": "Sharing Status shows 'Not shared', 'Shared by me' and 'Shared with me' for the "
                  "stored values 0, 1 and 2, and the access level in Sharing Participants shows "
                  "'View Only' and 'View & Edit' for 1 and 2. No source for these mappings is cited "
                  "and the testing behind them is not recorded here, so treat the labels as "
-                 "unconfirmed; other values are reported as stored.",
+                 "unconfirmed; other values are reported as stored. "
+                 "When Calendar.notes is absent the run log names the missing column and Notes is blank.",
         "paths": ('*/Calendar.sqlitedb*',),
         "html_columns": ['Calendar Name', 'Sharing Participants'],
         "output_types": ["html","lava","tsv"],
@@ -112,8 +116,20 @@ __artifacts_v2__ = {
 
 from urllib.parse import unquote
 from scripts.ilapfuncs import open_sqlite_db_readonly, does_table_exist_in_db, does_column_exist_in_db,\
-    convert_ts_human_to_utc, artifact_processor, get_birthdate
+    convert_ts_human_to_utc, artifact_processor, get_birthdate, null_absent_columns
 from scripts.html_safe import esc
+
+
+def _utc_or_blank(text):
+    """A 'YYYY-MM-DD HH:MM:SS' string from SQLite as UTC; blank when it is not a date Python can hold.
+
+    SQLite renders a stored value of about -6.3e10 seconds (seen in creation_date on some items) as
+    year 0000, which datetime cannot represent, and one such row used to fail the whole artifact.
+    """
+    try:
+        return convert_ts_human_to_utc(text)
+    except (TypeError, ValueError):
+        return ''
 
 
 def get_sharees(cursor):
@@ -253,7 +269,7 @@ def calendarEvents(context):
             conference_url = f"CalendarItem.conference_url{'_detected' if conference_url_detected_exists else ''} AS 'Conference URL',"
 
 
-            cursor.execute(
+            cursor.execute(null_absent_columns(file_found,
             f'''
             SELECT CalendarItem.ROWID, 
             datetime('2001-01-01', CalendarItem.start_date || ' seconds') AS 'Start Time',
@@ -282,7 +298,7 @@ def calendarEvents(context):
             LEFT JOIN Participant  ON CalendarItem.organizer_id = Participant.ROWID
             LEFT JOIN Identity ON Participant.identity_id = Identity.ROWID
             WHERE CalendarItem.calendar_scale IS NOT 'gregorian'
-            ''')
+            '''))
 
             all_rows = cursor.fetchall()
             usageentries = len(all_rows)
@@ -291,16 +307,16 @@ def calendarEvents(context):
 
                 invitees = get_invitees(cursor)
                 for row in all_rows:
-                    start_time = convert_ts_human_to_utc(row[1])
-                    end_time = convert_ts_human_to_utc(row[2])
+                    start_time = _utc_or_blank(row[1])
+                    end_time = _utc_or_blank(row[2])
 
                     if row[-2]:
-                        creation_time = convert_ts_human_to_utc(row[-2])
+                        creation_time = _utc_or_blank(row[-2])
                     else:
                         creation_time = ''
 
                     if row[-1]:
-                        modification_time = convert_ts_human_to_utc(row[-1])
+                        modification_time = _utc_or_blank(row[-1])
                     else:
                         modification_time = ''
                     
@@ -355,7 +371,7 @@ def calendarBirthdays(context):
 
             # Birthdays
 
-            cursor.execute(
+            cursor.execute(null_absent_columns(file_found,
             '''
             SELECT 
             CalendarItem.summary AS 'Person Name',
@@ -367,7 +383,7 @@ def calendarBirthdays(context):
             LEFT JOIN Calendar ON CalendarItem.calendar_id = Calendar.ROWID
             LEFT JOIN Store ON Calendar.store_id = Store.ROWID
             WHERE CalendarItem.calendar_scale IS 'gregorian'
-            ''')
+            '''))
 
             all_rows = cursor.fetchall()
 
@@ -400,7 +416,7 @@ def calendarList(context):
 
             # Calendar List
 
-            cursor.execute('''
+            cursor.execute(null_absent_columns(file_found,'''
             SELECT Calendar.ROWID,
             Calendar.title AS 'Calendar Name',
             Calendar.color AS 'Calendar Color',
@@ -421,7 +437,7 @@ def calendarList(context):
             FROM Calendar
             LEFT JOIN Store ON Calendar.store_id = Store.ROWID
 			LEFT JOIN Identity ON Calendar.owner_identity_id = Identity.ROWID
-            ''')
+            '''))
 
             all_rows = cursor.fetchall()
             usageentries = len(all_rows)

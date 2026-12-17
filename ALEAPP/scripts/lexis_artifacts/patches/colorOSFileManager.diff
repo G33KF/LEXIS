@@ -1,0 +1,63 @@
+--- a/scripts/artifacts/colorOSFileManager.py
++++ b/scripts/lexis_artifacts/LEXIS_ColorOSFileManager.py
+@@ -208,9 +208,15 @@
+     },
+ }
+ 
++import glob
++import os
++import re
++
+ from scripts.artifacts.storagePathViews import user_files
+-from scripts.ilapfuncs import (artifact_processor, convert_unix_ts_to_utc, does_table_exist_in_db,
++from scripts.ilapfuncs import (artifact_processor, check_in_media, convert_unix_ts_to_utc, does_table_exist_in_db,
+                                get_sqlite_db_records, null_absent_columns)
++
++STORAGE = re.compile(r'^/storage/emulated/(\d+)/(.+)$')
+ 
+ 
+ def _blank(values):
+@@ -218,7 +224,8 @@
+ 
+ 
+ def _report(context, data_headers, database, query, build):
+-    """(headers, rows, paths that gave rows) over every user's copy of database: each row is build(user, row).
++    """(headers, rows, paths that gave rows) over every user's copy of database: each row is build(user, row),
++    then Source File, the database it came from.
+ 
+     query is the SQL text, or a function of the database path returning it."""
+     rows, sources = [], []
+@@ -227,8 +234,18 @@
+         records = get_sqlite_db_records(path, null_absent_columns(path, sql))
+         if records:
+             sources.append(path)
+-            rows.extend(build(user, row) for row in records)
+-    return data_headers, rows, '\n'.join(sources)
++            rows.extend(build(user, row) + (context.get_relative_path(path),) for row in records)
++    return data_headers + ('Source File',), rows, '\n'.join(sources)
++
++
++def _recycled_file(context, recorded):
++    """A literal /storage/emulated/N/ path looked up under media/N/ in the extraction and checked in; '' otherwise."""
++    m = STORAGE.match(str(recorded or ''))
++    if not m:
++        return ''
++    found = [f for f in context.get_seeker().search(f'*/media/{m.group(1)}/{glob.escape(m.group(2))}')
++             if os.path.isfile(f)]
++    return (check_in_media(found[0], os.path.basename(found[0])) or '') if found else ''
+ 
+ 
+ @artifact_processor
+@@ -283,9 +300,10 @@
+ def coloros_fm_recycle_bin(context):
+     data_headers = (('Modified', 'datetime'), 'Android User', 'Recycled (as stored)', 'Original Path',
+                     'Display Name', 'Recycle Path', 'Size', 'MIME Type', 'Media Type (as stored)', 'Relative Path',
+-                    'Volume', 'Row ID')
++                    'Volume', 'Row ID', ('Recycled File', 'media'))
+     return _report(context, data_headers, 'interal_recycle.db',
+                    'SELECT date_modified, recycle_date, origin_path, _display_name, recycle_path, _size, '
+                    'mime_type, media_type, relative_path, volume_name, _id FROM files '
+                    'ORDER BY date_modified DESC',
+-                   lambda user, row: (convert_unix_ts_to_utc(row[0]) or '', user) + _blank(row[1:]))
++                   lambda user, row: (convert_unix_ts_to_utc(row[0]) or '', user) + _blank(row[1:])
++                   + (_recycled_file(context, row[4]),))

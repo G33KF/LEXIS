@@ -11,12 +11,13 @@ public partial class ExtractionWindow : Window
         InitializeComponent();
         DataContextChanged += (_, e) =>
         {
-            if (e.NewValue is ExtractionViewModel vm) vm.RequestClose += () => { DialogResult = true; };
+            if (e.NewValue is ExtractionViewModel vm) vm.RequestClose += Close; // shown modeless: the case already open stays usable
         };
         Closing += (_, e) =>
         {
+            (DataContext as ExtractionViewModel)?.RememberOutput(); // a folder typed and not run is kept too
             if (DataContext is ExtractionViewModel { Running: true } running &&
-                MessageBox.Show(this, $"{running.ToolName} is still running. Stop it and close?", Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+                MessageBox.Show(this, Core.Loc.T("{0} is still running. Stop it and close?", running.ToolName), Title, MessageBoxButton.YesNo) != MessageBoxResult.Yes)
                 e.Cancel = true;
             else if (DataContext is ExtractionViewModel vm) vm.CancelCommand.Execute(null);
         };
@@ -29,4 +30,6 @@ public partial class ExtractionWindow : Window
     }
 
     void Log_TextChanged(object sender, TextChangedEventArgs e) => ((TextBox)sender).ScrollToEnd();
+
+    void Close_Click(object sender, RoutedEventArgs e) => Close(); // through Closing: asks while a run is in progress
 }

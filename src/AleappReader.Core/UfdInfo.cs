@@ -38,6 +38,10 @@ public sealed class UfdInfo
     /// <summary>The SHA-256 recorded for a dump file name, or "".</summary>
     public string Sha256Of(string fileName) => Get("SHA256", fileName);
 
+    /// <summary><c>[General] BackupPassword</c>, the iTunes backup password the acquisition tool set (UFADE always 12345),
+    /// or "". Not in <see cref="Summary"/> and never written to a log. From Alessio Ferrara's fork (github.com/Medvjed80/LEXIS).</summary>
+    public string BackupPassword => Get("General", "BackupPassword");
+
     /// <summary>The .ufd beside an extraction file that names it (or the only .ufd there), or null.</summary>
     public static UfdInfo? ForExtraction(string? extraction)
     {
@@ -73,6 +77,10 @@ public sealed class UfdInfo
             ("Device", "DeviceInfo", "IMEI1", "IMEI 1"),
             ("Device", "DeviceInfo", "IMEI2", "IMEI 2"),
             ("Device", "DeviceInfo", "Chipset", "Chipset"),
+            // what a UFADE .ufd writes; from Alessio Ferrara's fork (github.com/Medvjed80/LEXIS)
+            ("Device", "General", "GUID", "UDID"),
+            ("Device", "General", "Device", "Device class"),
+            ("Extraction", "General", "IsEncrypted", "Encrypted backup"),
             ("Extraction", "General", "ExtractionType", "Extraction type"),
             ("Extraction", "Image", "ExtractionMethod", "Method"),
             ("Extraction", "General", "Date", "Started"),

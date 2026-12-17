@@ -1,0 +1,259 @@
+--- a/scripts/artifacts/telegramMesssages.py
++++ b/scripts/lexis_artifacts/telegramMesssages.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/telegramMesssages.py (ILEAPP upstream c2398578) with the LEXIS changes. Not a plugin
++# (lexis_artifacts/base is not scanned): LEXIS_Carved load it in place of the original.
+ """ telegramMessages """
+ __artifacts_v2__ = {
+     "telegramMessages": {
+@@ -10,7 +12,7 @@
+             "otherwise. Account ID is the number in the account folder name the database "
+             "was read from."
+         ),
+-        "author": "Stek29 / Victor Oreshkin, updated by @AlexisBrignoni, @JamesHabben",
++        "author": "Stek29 / Victor Oreshkin, updated by @AlexisBrignoni, @JamesHabben, @G33KF, Claude",
+         "creation_date": "2023-05-01", # Placeholder, original date unknown
+         "last_update_date": "2026-11-20",
+         "requirements": "Python packages: mmh3",
+@@ -19,8 +21,13 @@
+                  "https://gist.github.com/stek29/8a7ac0e673818917525ec4031d77a713/"
+                  "9cb766ed4f977d55ccd0187024be92eac11b65ba (the newest revision on 3 October "
+                  "2026; the revision this module was written from is not recorded). This module "
+-                 "reads the db_sqlite file of every account under telegram-data. Account ID "
+-                 "is taken from the account folder name. Peer names, referenced media records "
++                 "reads the db_sqlite file of every account under telegram-data. Account User ID is the "
++                 "peerId of that database's t0 key 2 record, as Telegram Accounts reports it as User "
++                 "ID; Account Name is the name of that peer (first and last name, else its title), "
++                 "Account Username its @username and Account Phone its phone number as stored. Account "
++                 "User ID is blank when the t0 key 2 record does not decode; Account Name, Username and "
++                 "Phone are blank when the peer's own record is missing or does not decode, and Username "
++                 "and Phone also when the peer has none. Peer names, referenced media records "
+                  "and media files are looked up inside the same account folder as the message. "
+                  "Media files are linked from that account's postbox/media directory by file "
+                  "name. A database that raises an SQLite error is named in the run log; rows "
+@@ -46,7 +53,19 @@
+                  "remain unknown; nonempty short IDs are logged with media type and byte length. "
+                  "Message text and independently decoded media metadata are retained. This "
+                  "handling was exercised on constructed test data; no tested image produced "
+-                 "a short ID. A database with no message table (t7) gives no rows and is noted in the run log by account id.",
++                 "a short ID. A database with no message table (t7) gives no rows and is noted in the run log by "
++                 "account id. LEXIS: when none of the files a photo or file message names is in "
++                 "the account's media directory, Thumbnail holds the low-resolution preview the "
++                 "message itself stores (immediateThumbnailData, a JPEG body without its header, "
++                 "rebuilt as Telegram-iOS's decodeTinyThumbnail does) and Action Data says the "
++                 "file was not found in the extraction. That is absence from the extraction's "
++                 "media folder under the names searched, not proof the device lacked it. It is not the media, only its preview of a few dozen "
++                 "pixels. Recovered rows get no preview. LEXIS: Chat Type is read from the chat's peer id as "
++                 "Telegram-iOS 6ad963e5 defines it (Postbox Peer.swift, SyncCore_Namespaces.swift, "
++                 "SyncCore_TelegramChannel.swift): Private for a user or secret chat, Group for a basic group, and for "
++                 "a channel Channel when its stored type is broadcast and Group when it is a supergroup; blank when "
++                 "the channel's own record is missing. Verified against that source; on the one image tested only the "
++                 "user and basic group namespaces held messages.",
+         "paths": (
+             '*/telegram-data/account-*/postbox/db/db_sqlite*',
+             '*/telegram-data/account-*/postbox/media/**'
+@@ -82,6 +101,7 @@
+ }
+ 
+ 
++import base64
+ import datetime
+ import os
+ import re
+@@ -91,13 +111,55 @@
+ import enum
+ import mmh3
+ 
+-from scripts.ilapfuncs import artifact_processor, open_sqlite_db_readonly, check_in_media, logfunc
++from scripts.ilapfuncs import (artifact_processor, open_sqlite_db_readonly, check_in_media,
++                               check_in_embedded_media, logfunc)
++
++# The JPEG header and footer Telegram strips from a message's immediateThumbnailData: SOI, JFIF,
++# the quality-20 quantisation tables, SOF0 for a 0x0 4:2:0 picture, the standard Huffman tables and
++# SOS. The stored data is a version byte (1), the height, the width, then the scan data
++# (Telegram-iOS decodeTinyThumbnail).
++TINY_THUMBNAIL_HEADER = base64.b64decode(
++    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71'
++    '////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4'
++    '+Pj4+Pj4+Pj/wAARCAAAAAADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUF'
++    'BAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVW'
++    'V1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi'
++    '4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAEC'
++    'AxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVm'
++    'Z2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq'
++    '8vP09fb3+Pn6/9oADAMBAAIRAxEAPwA='
++)
++TINY_THUMBNAIL_FOOTER = b'\xff\xd9'
++
++
++def tiny_thumbnail_jpeg(data):
++    """The JPEG of a message's immediateThumbnailData, or None when it is not in the stripped form."""
++    if not isinstance(data, (bytes, bytearray)) or len(data) < 4 or data[0] != 1:
++        return None
++    header = bytearray(TINY_THUMBNAIL_HEADER)
++    header[164], header[166] = data[1], data[2]   # SOF0 height and width (low bytes)
++    return bytes(header) + bytes(data[3:]) + TINY_THUMBNAIL_FOOTER
+ 
+ # A media entry the decoder cannot read raises one of these: struct.error on a short
+ # read, ValueError on an unknown value or entry type or a referenced media record that
+ # is not found. The entry is reported as unreadable and the message row is kept.
+ MEDIA_DECODE_ERRORS = (ValueError, struct.error)
+ UNREADABLE_MEDIA = object()
++
++
++def chat_type(peer_id, peer):
++    """LEXIS: the chat's type from its peer id and its decoded peer record. Telegram-iOS 6ad963e5: the namespace is
++    bits 32-34 of the id (Postbox Peer.swift), 0 CloudUser, 1 CloudGroup, 2 CloudChannel, 3 SecretChat
++    (SyncCore_Namespaces.swift); a channel's record stores 'i.t', 0 broadcast and any other value group, absent read
++    as 0 (SyncCore_TelegramChannel.swift). Blank for another namespace or a channel whose record is missing."""
++    namespace = ((peer_id & 0xFFFFFFFFFFFFFFFF) >> 32) & 0x7
++    if namespace in (0, 3):
++        return 'Private'
++    if namespace == 1:
++        return 'Group'
++    if namespace == 2 and isinstance(peer, dict):
++        return 'Group' if peer.get('i.t', 0) else 'Channel'
++    return ''
+ 
+ 
+ def error_name(err):
+@@ -120,11 +182,16 @@
+         'Text',
+         ('Thumbnail', 'media'),
+         'Chat ID',
++        'Chat Type',
+         'Thread ID',
+         'Author ID',
+         'Action Data',
+         'Forward From',
+         'Account ID',
++        'Account User ID',
++        'Account Name',
++        'Account Username',
++        'Account Phone',
+     ]
+     source_paths = []
+ 
+@@ -379,6 +446,30 @@
+         un_val = peer.get('un', '')
+         return f"{peerName} (@{un_val} {peerId})" if un_val else f"{peerName} ({peerId})"
+ 
++    def account_of(con_param, cache_param):
++        """The account a Postbox database belongs to: its peer id (t0 key 2, as Telegram Accounts reads it), then from
++        its own peer record its name, its @username and its phone number as stored."""
++        try:
++            cur = con_param.cursor()
++            cur.execute('SELECT value FROM t0 WHERE key = 2')
++            row = cur.fetchone()
++            cur.close()
++        except sqlite3.Error:
++            return '', '', '', ''
++        try:
++            root = PostboxDecoder(row[0]).decodeRootObject() if row and row[0] else None
++        except MEDIA_DECODE_ERRORS:
++            return '', '', '', ''
++        peer_id = root.get('peerId') if isinstance(root, dict) else None
++        if not peer_id:
++            return '', '', '', ''
++        try:
++            peer = get_peer(peer_id, con_param, cache_param) or {}
++        except (sqlite3.Error, *MEDIA_DECODE_ERRORS):
++            peer = {}
++        name = f"{peer.get('fn', '')} {peer.get('ln', '')}".strip() or peer.get('t', '')
++        return str(peer_id), name, f"@{peer['un']}" if peer.get('un') else '', str(peer.get('p') or '')
++
+     def print_media_info(m): # Renamed from print_media to avoid confusion, returns dict
+         text_for_report = ''
+         searchable_filename = None
+@@ -494,10 +585,12 @@
+             identifiers = searchable_filename
+         else:
+             identifiers = [searchable_filename]
+-        return {'text_for_report': text_for_report, 'identifiers_for_file_search': identifiers}
++        inline = getattr(m, 'immediateThumbnailData', None) if isinstance(m, (TelegramMediaFile, TelegramMediaImage)) else None
++        return {'text_for_report': text_for_report, 'identifiers_for_file_search': identifiers,
++                'inline_thumbnail': inline}
+ 
+     def process_message_for_report(idx, msg_data, con_param, peer_cache_param, media_cache_param,
+-                                   media_index_param):
++                                   media_index_param, thumbnail_source=None):
+         direction = 'Incoming' if MessageFlags.Incoming in msg_data['flags'] else 'Outgoing'
+         ts = datetime.datetime.fromtimestamp(idx.timestamp, tz=datetime.timezone.utc)
+         # idx.peerId is the chat/conversation the message belongs to (distinct from the sender).
+@@ -524,6 +617,7 @@
+ 
+         action_data_parts = []
+         media_search_ids = []
++        inline_thumbnails = []
+ 
+         for m_emb in msg_data.get('embeddedMedia', []):
+             if m_emb is UNREADABLE_MEDIA:
+@@ -532,6 +626,7 @@
+             details = print_media_info(m_emb)
+             action_data_parts.append(details['text_for_report'])
+             media_search_ids.extend(details['identifiers_for_file_search'])
++            inline_thumbnails.append(details['inline_thumbnail'])
+ 
+         for mref_id_tuple in msg_data.get("referencedMediaIds", []):
+             m_ref = get_ref_media(mref_id_tuple[0], mref_id_tuple[1], con_param, media_cache_param, idx)
+@@ -544,6 +639,7 @@
+                 details = print_media_info(m_ref)
+                 action_data_parts.append(details['text_for_report'])
+                 media_search_ids.extend(details['identifiers_for_file_search'])
++                inline_thumbnails.append(details['inline_thumbnail'])
+             else:
+                 action_data_parts.append(
+                     f"Referenced media not found: ns={mref_id_tuple[0]}, "
+@@ -577,13 +673,24 @@
+                 media_item_ref_id = check_in_media(file_path=found_media_file_path)
+                 if partial_only:
+                     action_data_parts.append('Media file on device is an incomplete download')
++            elif thumbnail_source:
++                # LEXIS: no file found in the account's media folder; the preview the message stores is shown instead.
++                preview = next(filter(None, map(tiny_thumbnail_jpeg, inline_thumbnails)), None)
++                if preview:
++                    media_item_ref_id = check_in_embedded_media(
++                        thumbnail_source, preview, name=f'{media_search_ids[0]}-inline-preview.jpg',
++                        force_type='image/jpeg', force_extension='jpg') or ''
++                    action_data_parts.append('Media file not found in the extraction (account media '
++                                             'folder); Thumbnail is the low-resolution preview stored '
++                                             'in the message')
+ 
+         final_action_data_text = '; '.join(filter(None, action_data_parts))
+         text_content = msg_data.get('text', '')
+ 
+         return (
+             ts, forward_date_obj, direction, author_id_str, chat_str,
+-            text_content, media_item_ref_id, chat_id, thread_id,
++            text_content, media_item_ref_id, chat_id,
++            chat_type(chat_id, get_peer(chat_id, con_param, peer_cache_param)), thread_id,
+             author_id_num, final_action_data_text, forward_from_str
+         )
+ 
+@@ -1111,9 +1218,14 @@
+                     media_index_global[normalized_f_path.rsplit('/', 1)[-1]] = \
+                         current_f_path_str
+ 
++            # A database staged from the extraction; LEXIS carving's working copy is not, and its
++            # path must not reach the media table.
++            thumbnail_source = (report_file_path
++                                if context.get_relative_path(report_file_path) != report_file_path else None)
+             db_connection = None
+             try:
+                 db_connection = open_sqlite_db_readonly(report_file_path)
++                account = account_of(db_connection, peer_cache_global)
+                 source_paths.append(report_file_path)
+ 
+                 if not db_connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+@@ -1127,9 +1239,9 @@
+                         processed_row = process_message_for_report(
+                             idx, msg_content, db_connection,
+                             peer_cache_global, media_cache_global,
+-                            media_index_global
++                            media_index_global, thumbnail_source
+                         )
+-                        data_list.append(processed_row + (account_id,))
++                        data_list.append((*processed_row, account_id, *account))
+ 
+             except sqlite3.Error as err:
+                 logfunc(f'Telegram messages: error reading {report_file_path}: {err}')

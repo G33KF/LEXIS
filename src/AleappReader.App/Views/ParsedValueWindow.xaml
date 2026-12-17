@@ -1,8 +1,9 @@
-<Window x:Class="AleappReader.App.Views.ParsedValueWindow"
+﻿<Window x:Class="AleappReader.App.Views.ParsedValueWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AleappReader.App"
         xmlns:core="clr-namespace:AleappReader.Core;assembly=AleappReader.Core"
-        Width="820" Height="700" WindowStartupLocation="CenterOwner" Background="White">
+        Width="820" Height="700" WindowStartupLocation="CenterOwner" Background="{StaticResource SurfaceBrush}">
     <!-- A structured value decoded (DataContext: ParsedValueWindow.Model): its tree to explore, the readable text, the value as stored. -->
     <DockPanel>
         <Border DockPanel.Dock="Top" Padding="12,8" Background="{StaticResource PanelBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
@@ -12,10 +13,10 @@
             </StackPanel>
         </Border>
         <TabControl BorderThickness="0">
-            <TabItem Header="Tree">
+            <TabItem Header="{local:T 'Tree'}">
                 <TreeView x:Name="Tree" ItemsSource="{Binding Roots}" BorderThickness="0" FontFamily="Consolas" FontSize="12">
                     <TreeView.ItemContainerStyle>
-                        <Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="True"/></Style>
+                        <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}"><Setter Property="IsExpanded" Value="True"/></Style>
                     </TreeView.ItemContainerStyle>
                     <TreeView.ItemTemplate>
                         <HierarchicalDataTemplate DataType="{x:Type core:PlistNode}" ItemsSource="{Binding Children}">
@@ -23,8 +24,8 @@
                                 <Run Text="{Binding Key, Mode=OneWay}" FontWeight="SemiBold"/> <Run Text="{Binding Type, Mode=OneWay}" Foreground="{StaticResource MutedBrush}"/> <Run Text="{Binding Value, Mode=OneWay}"/> <Run Text="{Binding Reading, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" FontStyle="Italic"/>
                                 <TextBlock.ContextMenu>
                                     <ContextMenu>
-                                        <MenuItem Header="Copy key path" Click="CopyPath"/>
-                                        <MenuItem Header="Copy value" Click="CopyValue"/>
+                                        <MenuItem Header="{local:T 'Copy key path'}" Click="CopyPath"/>
+                                        <MenuItem Header="{local:T 'Copy value'}" Click="CopyValue"/>
                                     </ContextMenu>
                                 </TextBlock.ContextMenu>
                             </TextBlock>
@@ -32,11 +33,11 @@
                     </TreeView.ItemTemplate>
                 </TreeView>
             </TabItem>
-            <TabItem Header="Text">
+            <TabItem Header="{local:T 'Text'}">
                 <TextBox Text="{Binding Pretty, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12" BorderThickness="0" TextWrapping="Wrap"
                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
             </TabItem>
-            <TabItem Header="As stored">
+            <TabItem Header="{local:T 'As stored'}">
                 <TextBox Text="{Binding Stored, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" FontSize="12" BorderThickness="0" TextWrapping="Wrap"
                          VerticalScrollBarVisibility="Auto"/>
             </TabItem>

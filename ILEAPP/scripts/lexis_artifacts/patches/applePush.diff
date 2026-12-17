@@ -1,0 +1,38 @@
+--- a/scripts/artifacts/applePush.py
++++ b/scripts/lexis_artifacts/LEXIS_ApplePush.py
+@@ -1,3 +1,5 @@
++# LEXIS copy of scripts/artifacts/applePush.py (ILEAPP upstream 3f3e735e) with the LEXIS changes.
++# It declares the same artifact key, so it replaces the original, which stays as upstream ships it.
+ __artifacts_v2__ = {
+     "apsIncomingPushes": {
+         "name": "Apple Push Incoming Messages",
+@@ -15,7 +17,9 @@
+                  "If decoding or JSON conversion fails, the log names the error and the field shows the "
+                  "original bytes in hexadecimal. The report excludes outgoing_message, channel and the "
+                  "incoming_message fields token, correlation_identifier, last_from_storage, tracing_enabled, "
+-                 "tracing_uuid and push_flags.",
++                 "tracing_uuid and push_flags. "
++                 "LEXIS: Source File is the aps.db each row was read from, "
++                 "so the rows of more than one store stay apart.",
+         "paths": ('*/mobile/Library/ApplePushService/aps.db*',),
+         "sample_data": {
+             "iphone11_ios17": "iOS 17.3 | aps.db | 9 rows"
+@@ -62,7 +66,8 @@
+ @artifact_processor
+ def apsIncomingPushes(context):
+     data_headers = (('Received', 'datetime'), 'Topic', 'Message ID', 'GUID', 'Priority (as stored)',
+-                    'Push Type (as stored)', 'From Storage (as stored)', 'Environment (as stored)', 'Payload')
++                    'Push Type (as stored)', 'From Storage (as stored)', 'Environment (as stored)', 'Payload',
++                    'Source File')
+     data_list, sources = [], []
+     query = '''
+         SELECT date, topic, message_id, guid, priority, push_type, from_storage, environment, payload
+@@ -76,7 +81,7 @@
+                 received = ''
+                 if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
+                     received = convert_cocoa_core_data_ts_to_utc(value)
+-                data_list.append((received, *tuple(row)[1:8], _plist_json(row[8], source)))
++                data_list.append((received, *tuple(row)[1:8], _plist_json(row[8], source), source))
+         except sqlite3.DatabaseError as error:
+             logfunc(f'Apple Push: incomplete read of {source} ({type(error).__name__})')
+         if len(data_list) > before:

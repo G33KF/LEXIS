@@ -21,7 +21,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-14",
         "last_update_date": "2026-10-07",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "Reads the db-mail Room store, a Proton Mail for Android store separate from the "
                  "*-MessagesDatabase.db store and the uniffi Inbox cache. In the tested image the "
                  "subject, sender and recipient values are stored in clear text, and the message body in "
@@ -45,7 +45,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-14",
         "last_update_date": "2026-10-07",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "Attachment metadata from the db-mail Room store. Rows are metadata only; this artifact "
                  "reads no attachment files. MessageAttachmentMetadataEntity.uri is reported under uri (as "
                  "stored). What the app does with that value, and whether a file was written there, is not "
@@ -53,7 +53,7 @@ __artifacts_v2__ = {
                  "value per messageId/attachmentId pair; absent lookup entries render an empty string, while "
                  "a stored NULL remains NULL. Original contribution: @AlexisBrignoni.",
         "paths": ('*/ch.protonmail.android/databases/db-mail*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "paperclip",
         "sample_data": {
             "pixel7a_a14": "Android 14 | Proton Mail (MailX) | 86 rows",
@@ -66,10 +66,10 @@ __artifacts_v2__ = {
         "creation_date": "2026-08-14",
         "last_update_date": "2026-08-14",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "Contact email rows from the db-mail Room store.",
         "paths": ('*/ch.protonmail.android/databases/db-mail*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "address-book",
         "sample_data": {
             "pixel7a_a14": "Android 14 | Proton Mail (MailX) | 2 rows",
@@ -80,9 +80,9 @@ __artifacts_v2__ = {
         "description": "Proton account and user rows from the Proton Mail Android db-mail (MailX) Room store",
         "author": "@AlexisBrignoni",
         "creation_date": "2026-08-14",
-        "last_update_date": "2026-08-14",
+        "last_update_date": "2026-12-07",
         "requirements": "none",
-        "category": "ProtonMail",
+        "category": "Email",
         "notes": "Account and user rows from the db-mail Room store. Used and maximum space are bytes "
                  "as stored. createdAtUtc is Unix milliseconds.",
         "paths": ('*/ch.protonmail.android/databases/db-mail*',),
@@ -182,7 +182,7 @@ def protonmailDbMailMessages(context):
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
@@ -224,7 +224,7 @@ def protonmailDbMailAttachments(context):
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
@@ -255,17 +255,17 @@ def protonmailDbMailContacts(context):
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))
 
 
 @artifact_processor
 def protonmailDbMailAccount(context):
     data_headers = (
+        ('Created', 'datetime'),
         'Username',
         'Email',
         'Name',
         'Display Name',
-        ('Created', 'datetime'),
         'Used Space',
         'Max Space',
         'State',
@@ -292,11 +292,11 @@ def protonmailDbMailAccount(context):
                 'SELECT userId, email, name, displayName, createdAtUtc, usedSpace, maxSpace FROM UserEntity'):
             user_id, email, name, display_name, created, used_space, max_space = row
             username, state = states.get(user_id, ('', ''))
-            data_list.append((username, email, name, display_name,
-                              convert_unix_ts_to_utc(created),
+            data_list.append((convert_unix_ts_to_utc(created),
+                              username, email, name, display_name,
                               used_space, max_space, state, rel_path))
             rows_seen = True
         if rows_seen:
             sources.append(rel_path)
 
-    return data_headers, data_list, ', '.join(dict.fromkeys(sources))
+    return data_headers, data_list, '\n'.join(dict.fromkeys(sources))

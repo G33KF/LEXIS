@@ -2,13 +2,13 @@ __artifacts_v2__ = {
     "spotify_ios_recently_played": {
         "name": "Spotify - Recently Played",
         "description": "Tracks, playlists, albums and artists the Spotify app's own "
-                       "store lists as recently played, with the times it records "
-                       "against them.",
+                       "store lists as recently played, with a candidate time read "
+                       "from each record.",
         "author": '@AlexisBrignoni, Codex, Claude',
         "creation_date": "2026-09-07",
-        "last_update_date": '2026-10-04',
+        "last_update_date": '2026-12-15',
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": "One row per distinct key, time and record state in the recently "
                  "played families of the LevelDB the "
                  "app keeps at Library/Application "
@@ -21,12 +21,19 @@ __artifacts_v2__ = {
                  "drop them. Records that repeat a key, a time and "
                  "a state are counted once. Record State says whether the record the "
                  "row came from is a value or a deletion, and it reads Deleted on 1 of "
-                 "258 rows, which is an entry the app had dropped from the list. Candidate Time Integer "
+                 "258 rows, a key whose records in the store are deletion records; what the app did to "
+                 "produce them is not established. Candidate Time Integer "
                  "is the first integer in the record that falls in the range of Unix "
                  "seconds from 2008 to 2036, found by value and not by field number, "
-                 "reported as raw text without epoch conversion. What the app records in it "
-                 "is not established by a source. Candidate Time Integer is blank on "
-                 "1 row, the deleted one. The module reads keys that begin !rp#trk#, "
+                 "reported as stored; Candidate Time reads it as seconds since 1970 (UTC). This "
+                 "reading is not sourced. On hickman_ios14, hickman_ios15 and iphone11_ios17 "
+                 "each live recently played record carries exactly one integer, of 10 digits, in "
+                 "field 2 for !rp# keys and field 1 for !yl#rpp# keys. Read as "
+                 "Unix seconds, every value on hickman_ios14 and iphone11_ios17 is earlier than the newest "
+                 "modification time the extraction records for the store files. On hickman_ios15, 27 of 109 "
+                 "rows are later than it, by up to 41 minutes, and that difference is not explained; "
+                 "read as seconds since 2001 the values would fall in 2052 to 2055. What the app records in it is not established by a source. Candidate "
+                 "Time Integer and Candidate Time are blank on 1 row, the deleted one. The module reads keys that begin !rp#trk#, "
                  "!rp#ctx# or !yl#rpp#. Reading them as recently played comes from the "
                  "key names; no source for these keys is cited here. On "
                  "the newest tested image, iOS 18.7, none of them is present and the "
@@ -50,7 +57,7 @@ __artifacts_v2__ = {
                  "not establish who played it or that it was played on this device.",
         "paths": ('*/Containers/Data/Application/*/Library/Application Support/PersistentCache/Users/*',
                   '*/Containers/Data/Application/*/Library/Caches/genius/*'),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "play-circle",
                          "sample_data": {
                                             "ctf2020_ios12": "iOS 12.4 | Spotify 8.5.49 | 0 rows",
@@ -64,26 +71,32 @@ __artifacts_v2__ = {
     "spotify_ios_saved_items": {
         "name": "Spotify - Saved and Offline Items",
         "description": "Entries the Spotify store holds for the account's saved "
-                       "collection and under its offlkeys keys, which the module "
-                       "labels from the key name.",
+                       "collection and under its offlkeys keys, each row labelled "
+                       "with the key prefix as stored.",
         "author": '@AlexisBrignoni, Codex, Claude',
         "creation_date": "2026-09-07",
-        "last_update_date": '2026-10-04',
+        "last_update_date": '2026-12-15',
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": "One row per collection or offline key in the same LevelDB the "
-                 "recently played entries come from, newest record per key. Kind "
-                 "separates the two by key name: Saved to collection for keys that "
-                 "begin !col# and Marked to keep on device for keys that begin "
-                 "!xmeta#offlkeys#. On the tested images every Marked to keep on "
-                 "device row is a deletion. Whether that means a download was removed "
+                 "recently played entries come from, newest record per key. Key Prefix "
+                 "is the start of the key the row came from, as stored: !col# or "
+                 "!xmeta#offlkeys#. Reading the first as the saved collection and the "
+                 "second as offline items comes from the key names; no source for these "
+                 "keys is cited here. On the tested images every !xmeta#offlkeys# "
+                 "row is a deletion. Whether that means a download was removed "
                  "or the app rewrote its index was not established, and what these "
                  "keys record is not established either. On the tested images every "
-                 "Saved to collection row is live. Candidate Time Integer is the first integer in the "
+                 "!col# row is live. Candidate Time Integer is the first integer in the "
                  "collection record that falls in the range of Unix seconds from 2008 "
-                 "to 2036, found by value and not by field number, reported as raw text. "
-                 "What the app records in it is not established by a source. Candidate Time Integer is "
-                 "blank on the Marked to keep on device rows because the module reads "
+                 "to 2036, found by value and not by field number, reported as stored; "
+                 "Candidate Time reads it as seconds since 1970 (UTC). This reading is not "
+                 "sourced. On the four images with "
+                 "collection rows, each collection record the module reads carries one such "
+                 "integer, of 10 digits, in field 2. Read as Unix seconds, every value is earlier than "
+                 "the newest modification time the extraction records for the store files on its image. What the app records in it is not "
+                 "established by a source. Candidate Time Integer and Candidate Time are "
+                 "blank on the !xmeta#offlkeys# rows because the module reads "
                  "no time from those records. Item "
                  "Type comes from the address: 93 tracks, 31 artists, and 4 rows whose "
                  "address names the collection itself rather than an item, two of which "
@@ -95,7 +108,7 @@ __artifacts_v2__ = {
                  "than the derived indexes beside them, so an item is counted once "
                  "rather than two or three times.",
         "paths": ('*/Containers/Data/Application/*/Library/Application Support/PersistentCache/Users/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "download",
                          "sample_data": {
                                             "ctf2020_ios12": "iOS 12.4 | Spotify 8.5.49 | 0 rows",
@@ -112,58 +125,66 @@ __artifacts_v2__ = {
                        "with the position, flags and times the file stores.",
         "author": '@AlexisBrignoni, Codex, Claude',
         "creation_date": "2026-09-07",
-        "last_update_date": '2026-10-04',
+        "last_update_date": '2026-11-20',
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": "One row per Library/Application "
                  "Support/PersistentCache/Users/<account>-user/context_player_state_restore, "
-                 "the app's saved player state file. Every tested "
-                 "image that carries the app has exactly one, so this is 6 rows across "
-                 "6 images. State Saved is the millisecond time the file itself begins "
-                 "with, and Playback Reported is the time inside the saved playback "
-                 "block. They are separate stored values and need not be equal. Both are "
-                 "reported in UTC. The file changes format between releases. On the "
-                 "three images running app version 8.5 it holds JSON and on the three "
-                 "running 8.8 or later it holds a protobuf instead. Where in between "
-                 "the change happened is not established. The protobuf is undocumented, "
-                 "so the playing track is found by shape rather than by field numbers "
-                 "written into this module: the first subtree that carries a Spotify "
-                 "track address beside a block of three numbers whose first is a "
-                 "millisecond time. The metadata inside names its own keys, so the "
-                 "album, the artist address and the playlist come out under the names "
-                 "the file uses. That format change is why some columns are thinner on "
-                 "the newer images. Title is blank on 3 of 6 rows and Artist on 4, "
-                 "because the newer form does not always carry them; Album, Album URI, "
-                 "Artist URI, Track URI and Played From URI are filled on all 6. "
-                 "Feature and Reached From are filled on 3 rows, the JSON ones. App "
-                 "Version is the version string the file carries, and it is not the "
-                 "same reading as the version the device has installed. On four of the "
-                 "6 images the two agree to three parts and on two they do not: one "
-                 "file says 8.5.47.887 against an installed 8.5.49, and another says "
-                 "8.8.60.501 against an installed 8.9.6. In the JSON form it is "
-                 "play_origin.feature_version; in the protobuf form it is the first "
-                 "four-part number found in the file. What the string marks is not "
-                 "established; it is reported as stored. Position and Duration are "
-                 "reported as stored. In the JSON form they are the position and duration "
-                 "values of the playback block. In the protobuf form they are the second "
-                 "and third integers of the block whose first integer is a millisecond "
-                 "time, assigned by order. In either form Duration falls back to the "
-                 "duration value in the track's metadata when the playback block has none. "
-                 "The millisecond unit is this module's reading of the values and is not "
-                 "sourced. "
-                 "Playing and Paused are two separate flags and they are not opposites: "
-                 "three rows, all from the JSON form, read Yes to both. What the app means "
-                 "by that combination is not established. Shuffle, Repeat Context, Repeat "
-                 "Track, Explicit Content Filtered, Playing and Paused are read only from "
-                 "the JSON form of the file. On the three rows from the JSON form "
-                 "(ctf2020_ios12, hickman_ios13, hickman_ios14) the file stores false for "
-                 "the first four and they read No. On the three rows from the protobuf form "
-                 "(hickman_ios15, iphone11_ios17, iphone12_ios18) all six read No because "
-                 "the module does not read them there; No on those rows does not mean the "
-                 "setting was off or that nothing was playing. The same file also lists the "
-                 "tracks "
-                 "of the playlist that was loaded, up to ninety of them on one image. "
-                 "That list is not read by this module and is not reported.",
+                 "the app's saved player state file. Every tested image that carries the app "
+                 "has exactly one, so this is 6 rows across 6 images. State Saved is the "
+                 "millisecond time the file itself begins with, and Playback Reported is the "
+                 "time inside the saved playback block. They are separate stored values and "
+                 "need not be equal. Both are reported in UTC. The file changes format "
+                 "between releases. On the three images running app version 8.5 it holds JSON"
+                 " and on the three running 8.8 or later it holds a protobuf instead. Where "
+                 "in between the change happened is not established. The protobuf is "
+                 "undocumented, so the playing track is found by shape, not by a field number"
+                 " written into this module: the first subtree that carries a Spotify track "
+                 "address. The playback block beside it is found by shape too, as the first "
+                 "block of three or more integers whose first is in the range of a "
+                 "millisecond time. Only Position and Duration are then read by field number."
+                 " The metadata inside names its own keys, so the album, the artist address "
+                 "and the playlist come out under the names the file uses. That format change"
+                 " is why some columns are thinner on the newer images. Title is blank on 3 "
+                 "of 6 rows and Artist on 4, because the newer form does not always carry "
+                 "them; Album, Album URI, Artist URI, Track URI and Played From URI are "
+                 "filled on all 6. Feature and Reached From are filled on 3 rows, the JSON "
+                 "ones. App Version is the version string the file carries, and it is not the"
+                 " same reading as the version the device has installed. On four of the 6 "
+                 "images the two agree to three parts and on two they do not: one file says "
+                 "8.5.47.887 against an installed 8.5.49, and another says 8.8.60.501 against"
+                 " an installed 8.9.6. In the JSON form it is play_origin.feature_version; in"
+                 " the protobuf form it is the first four-part number found in the file. What"
+                 " the string marks is not established; it is reported as stored. Position "
+                 "and Duration are reported as stored. In the JSON form they are the position"
+                 " and duration values of the playback block. In the protobuf form the module"
+                 " takes the first block that holds at least three integer fields and whose "
+                 "first integer falls in the range of a millisecond time. Position is that "
+                 "block's integer field 2 and Duration is its integer field 3. That field 2 "
+                 "is a position and field 3 a duration is this module's reading and is not "
+                 "sourced. Position is blank when the block has no integer field 2. When the "
+                 "block has no integer field 3, Duration takes the metadata fallback "
+                 "described next and is blank only when that is missing too. A block with "
+                 "fewer than three integer fields is not recognised, and Playback Reported "
+                 "and Position are then blank. On the three protobuf images in sample_data "
+                 "both fields are present. The missing-field cases were run only on "
+                 "constructed blocks. In either form Duration falls back to the duration "
+                 "value in the track's metadata when the playback block has none or stores "
+                 "zero. No image in sample_data exercises the fallback. The millisecond unit "
+                 "is this module's reading of the values and is not sourced. Playing and "
+                 "Paused are two separate flags and they are not opposites: three rows, all "
+                 "from the JSON form, read Yes to both. What the app means by that "
+                 "combination is not established. Shuffle, Repeat Context, Repeat Track, "
+                 "Explicit Content Filtered, Playing and Paused are read only from the JSON "
+                 "form of the file. On the three rows from the JSON form (ctf2020_ios12, "
+                 "hickman_ios13, hickman_ios14) the file stores false for the first four and "
+                 "they read No. Each of the six is blank when the file does not store its "
+                 "key. On the three rows from the protobuf form (hickman_ios15, "
+                 "iphone11_ios17, iphone12_ios18) all six are blank because the module does "
+                 "not read them there; a blank does not mean the setting was off or that "
+                 "nothing was playing. The same file also lists the tracks of the playlist "
+                 "that was loaded, up to ninety of them on one image. That list is not read "
+                 "by this module and is not reported.",
         "paths": ('*/Containers/Data/Application/*/Library/Application Support/PersistentCache/Users/*',),
         "output_types": "standard",
         "artifact_icon": "music",
@@ -186,7 +207,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-07",
         "last_update_date": '2026-10-07',
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": (
             'One row per entry of the play history list inside context_player_state_restore, in '
             'the order the file lists them, which Position In List reports. 15 rows across 3 '
@@ -231,9 +252,9 @@ __artifacts_v2__ = {
                        "title and the time each was cached.",
         "author": "@AlexisBrignoni, Claude",
         "creation_date": "2026-09-07",
-        "last_update_date": "2026-09-07",
+        "last_update_date": "2026-10-09",
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": "One row per file in Library/Caches/genius whose name is a track "
                  "identifier. Each is a binary property list holding the artist, the "
                  "title, the lyrics, the provider's own song identifier and the time "
@@ -250,10 +271,14 @@ __artifacts_v2__ = {
                  "this cache, with 9 entries spanning 2021-01-27 to 2021-02-13. The "
                  "folder is named for the lyrics provider rather than for Spotify. "
                  "The recently played and play history tables use an entry only for a "
-                 "store in the same container. This table reports every matching file "
-                 "under any app container's Library/Caches/genius folder and does not "
-                 "check that the container is Spotify's.",
-        "paths": ('*/Containers/Data/Application/*/Library/Caches/genius/*',),
+                 "store in the same container. This table reports a file only when "
+                 "the same app container also holds a Spotify per-user store folder "
+                 "(Library/Application Support/PersistentCache/Users/<account>-user). "
+                 "A matching file in a container without one is not reported and the "
+                 "run log gives the count; no tested image held such a file, so that "
+                 "check is in the code and was not exercised.",
+        "paths": ('*/Containers/Data/Application/*/Library/Application Support/PersistentCache/Users/*',
+                  '*/Containers/Data/Application/*/Library/Caches/genius/*'),
         "output_types": "standard",
         "artifact_icon": "file-text",
                          "sample_data": {
@@ -268,31 +293,36 @@ __artifacts_v2__ = {
     "spotify_ios_podcast_playback": {
         "name": "Spotify - Podcast Playback",
         "description": "Podcast episodes the Spotify app recorded a playback position "
-                       "for, with the time each record stores.",
+                       "for, with a candidate time read from each record.",
         "author": '@AlexisBrignoni, Codex, Claude',
         "creation_date": "2026-09-07",
-        "last_update_date": '2026-10-04',
+        "last_update_date": '2026-12-15',
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": "One row per record in Library/Application "
                  "Support/PersistentCache/Users/<account>-user/played-state-storage, "
-                 "which the module reads as a protobuf. Field 4 is reported as raw text "
-                 "without an assumed time unit or event meaning. "
-                 "Fields 3 and 8 are reported as stored without asserted roles or units. The roles of "
-                 "these fields and the seconds unit are this module's reading of the "
-                 "stored values; no source for the format is cited, and what field 4 "
-                 "marks is not established. Field 3 / Field 8 is the ratio of those integers, which is a calculation here and not a stored value. The "
+                 "which the module reads as a protobuf. Field 4 is reported as raw text. "
+                 "Candidate Time reads it as seconds since 1970 (UTC) when it is an integer. This "
+                 "reading is not sourced. On hickman_ios15 and iphone11_ios17 each record's field 4 "
+                 "is one integer of 10 digits; read as Unix seconds every value is earlier than the "
+                 "modification time the extraction records for the file, and read as seconds since "
+                 "2001 the values would fall in 2053. This comparison fits the 1970 epoch and the "
+                 "seconds scale; it does not test the zone. "
+                 "Fields 3 and 8 are reported as stored without asserted roles or units. The seconds "
+                 "reading behind Candidate Time is this module's reading of field 4. No source for "
+                 "the format is cited. What field 4 marks is not established, so Candidate Time is "
+                 "not named as a play time. Field 3 / Field 8 is the ratio of those integers, which is a calculation here and not a stored value. The "
                  "file is two bytes long and holds nothing on the three oldest tested "
                  "images, holds records on two of the newer ones, and is absent from "
                  "the newest, so it is worth opening on any image rather than being "
                  "judged by the older layout. Across those two images it holds the same "
-                 "2 episodes with the same positions and the same times, one at 99.3% "
+                 "2 episodes with the same field 3 and field 4 values, one at 99.3% "
                  "of its length and one at 14.7%. Show URI is blank on 1 of 4 rows "
                  "because that record does not carry it. The record also holds three "
                  "flags this module does not report, because what they mean was not "
                  "established.",
         "paths": ('*/Containers/Data/Application/*/Library/Application Support/PersistentCache/Users/*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "headphones",
                          "sample_data": {
                                             "ctf2020_ios12": "iOS 12.4 | Spotify 8.5.49 | 0 rows",
@@ -312,7 +342,7 @@ __artifacts_v2__ = {
         "creation_date": "2026-09-07",
         "last_update_date": '2026-10-04',
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": "One row per settings file the app writes at Library/Application "
                  "Support/prefs. A file of that name is not on its own the app's, so "
                  "one is only read when it carries the key the app writes its signed in "
@@ -362,19 +392,30 @@ __artifacts_v2__ = {
     "spotify_ios_followed_artists": {
         "name": "Spotify - Followed Artists",
         "description": "Artists the subscription list the Spotify app cached names the "
-                       "account as following, with the time recorded against each.",
+                       "account as following, with a candidate time read from the integer each "
+                       "entry carries.",
         "author": '@AlexisBrignoni, Codex, Claude',
         "creation_date": "2026-09-07",
-        "last_update_date": '2026-10-04',
+        "last_update_date": '2026-12-15',
         "requirements": "none",
-        "category": "Spotify",
+        "category": "Music, Video & News",
         "notes": "One row per entry of the subscription list the app cached in "
                  "Library/Application Support/PersistentCache/mercury.db. The row that "
                  "holds it records the request it answered, which names the account, so "
                  "the account each entry belongs to is recorded rather than assumed. "
-                 "Subscription Integer is the value the entry carries, reported as raw text. This "
-                 "is the list as the cache row holds it. What the time in each entry "
-                 "marks and its unit are not established by a source. The times cluster: on "
+                 "Subscription Integer is the value the entry carries, reported as raw text. "
+                 "Candidate Time reads it as seconds since 1970 (UTC). This reading is not sourced. "
+                 "Every entry on the tested images is an integer of 10 digits. Read as Unix seconds, "
+                 "every value on hickman_ios13 and hickman_ios14 is earlier than the modification time "
+                 "the extraction records for mercury.db. This comparison fits the 1970 epoch and the "
+                 "seconds scale; it does not test the zone. Read as seconds since 2001 the values "
+                 "would fall in 2049 on hickman_ios13 and hickman_ios14 and in 2051 on ctf2020_ios12. "
+                 "The !col# entries for the same account (see Spotify - Saved and Offline Items) "
+                 "include the same 14 artist addresses on hickman_ios15 and iphone11_ios17, each with "
+                 "the same integer as here on hickman_ios13 and hickman_ios14. That artifact reads the "
+                 "integer the same way, so the match does not test the reading. The rows here are "
+                 "the list as the cache row holds it. What each entry's integer "
+                 "marks and its unit are not established by a source. The candidate times cluster: on "
                  "each "
                  "of the 3 images that carry the list all of its entries fall inside "
                  "four minutes of one day. "
@@ -385,7 +426,7 @@ __artifacts_v2__ = {
                  "produced it. Nothing else in it is reported here, and the file is "
                  "gone from the three newest tested images.",
         "paths": ('*/Containers/Data/Application/*/Library/Application Support/PersistentCache/mercury.db*',),
-        "output_types": "standard",
+        "output_types": ['html', 'tsv', 'lava'],
         "artifact_icon": "user-plus",
                          "sample_data": {
                                             "ctf2020_ios12": "iOS 12.4 | Spotify 8.5.49 | 12 rows",
@@ -405,7 +446,7 @@ import plistlib
 import re
 from datetime import datetime, timedelta, timezone
 
-import scripts.ccl_leveldb
+import scripts.vendor.ccl.ccl_leveldb
 from scripts.ilapfuncs import artifact_processor, does_table_exist_in_db, get_sqlite_db_records, logfunc
 
 _CONTAINER = re.compile(r'(.*?/Containers/Data/Application/[0-9A-Fa-f-]{36})/', re.I)
@@ -457,6 +498,13 @@ def _core_data_to_utc(value):
 def _text(value):
     '''A stored value as text, with a stored null read as absent.'''
     return '' if value is None else str(value)
+
+
+def _flag(holder, key):
+    '''Yes or No for a flag the saved state stores, and '' when it does not store the key.'''
+    if not isinstance(holder, dict) or key not in holder or holder[key] is None:
+        return ''
+    return 'Yes' if holder[key] else 'No'
 
 
 def _varint(data, offset):
@@ -527,7 +575,7 @@ def _leveldb_records(directory):
     '''The newest record for each key in a LevelDB, as {key: (state, value)}.'''
     latest = {}
     try:
-        database = scripts.ccl_leveldb.RawLevelDb(pathlib.Path(directory))
+        database = scripts.vendor.ccl.ccl_leveldb.RawLevelDb(pathlib.Path(directory))
     except (OSError, ValueError) as error:
         logfunc(f'Spotify: could not open the LevelDB at {directory}: {error}')
         return latest
@@ -555,7 +603,7 @@ def _leveldb_all(directory):
     '''
     out = []
     try:
-        database = scripts.ccl_leveldb.RawLevelDb(pathlib.Path(directory))
+        database = scripts.vendor.ccl.ccl_leveldb.RawLevelDb(pathlib.Path(directory))
     except (OSError, ValueError) as error:
         logfunc(f'Spotify: could not open the LevelDB at {directory}: {error}')
         return out
@@ -657,7 +705,9 @@ def _protobuf_state(blob, depth=0):
 
     From a later release the file holds a protobuf rather than JSON. The message is
     undocumented, so the track is found by shape, as the first subtree carrying a Spotify
-    track address beside a block of three numbers whose first is a millisecond time.
+    track address. The playback block beside it is found by shape too, as the first with
+    three or more integers whose first is a millisecond time; its position and duration
+    are then read as fields 2 and 3.
     '''
     parsed = _field_list(blob)
     if parsed is None or depth > 8:
@@ -680,11 +730,16 @@ def _protobuf_state(blob, depth=0):
         for _, item in parsed:
             if not isinstance(item, bytes):
                 continue
-            numbers = [value for _, value in (_field_list(item) or [])
+            numbers = [(number, value) for number, value in (_field_list(item) or [])
                        if isinstance(value, int)]
-            if len(numbers) >= 3 and 1_200_000_000_000 < numbers[0] < 2_100_000_000_000:
-                playback = {'timestamp': numbers[0] * 1000, 'position': numbers[1],
-                            'duration': numbers[2]}
+            if len(numbers) >= 3 and 1_200_000_000_000 < numbers[0][1] < 2_100_000_000_000:
+                # By field number: if a block leaves field 3 out, the next integer is
+                # not a duration.
+                by_number = {}
+                for number, value in numbers:
+                    by_number.setdefault(number, value)
+                playback = {'timestamp': numbers[0][1] * 1000, 'position': by_number.get(2),
+                            'duration': by_number.get(3)}
                 break
         return {'track': track, 'meta': meta, 'playback': playback}
     for _, item in parsed:
@@ -831,6 +886,7 @@ def spotify_ios_recently_played(context):
             track = uri.split(':')[-1] if uri.startswith('spotify:track:') else ''
             named = lyrics.get((container, track), {})
             data_list.append((
+                _unix_to_utc(stamp),
                 _text(stamp),
                 _item_type(uri),
                 named.get('artist', ''),
@@ -841,8 +897,8 @@ def spotify_ios_recently_played(context):
             ))
 
     data_headers = (
-        'Candidate Time Integer (as stored)', 'Item Type', 'Artist', 'Title', 'Item URI', 'Account',
-        'Record State')
+        ('Candidate Time', 'datetime'), 'Candidate Time Integer (as stored)', 'Item Type', 'Artist',
+        'Title', 'Item URI', 'Account', 'Record State')
     return data_headers, data_list, '\n'.join(sources)
 
 
@@ -858,16 +914,17 @@ def spotify_ios_saved_items(context):
             if key.startswith(_COLLECTION) and b'.' not in key.split(b'#')[1]:
                 uri, stamp = _uri_and_time(value)
                 uri = uri or _uri_from_key(key)
-                kind = 'Saved to collection'
+                kind = _COLLECTION.decode()
             elif key.startswith(_OFFLINE):
                 match = re.search(rb'(spotify:[a-z]+:[0-9A-Za-z]+)', key)
                 uri = match.group(1).decode() if match else ''
-                stamp, kind = None, 'Marked to keep on device'
+                stamp, kind = None, _OFFLINE.decode()
             else:
                 continue
             if not uri:
                 continue
             data_list.append((
+                _unix_to_utc(stamp),
                 _text(stamp),
                 kind,
                 _item_type(uri),
@@ -877,7 +934,8 @@ def spotify_ios_saved_items(context):
             ))
 
     data_headers = (
-        'Candidate Time Integer (as stored)', 'Kind', 'Item Type', 'Item URI', 'Account', 'Record State')
+        ('Candidate Time', 'datetime'), 'Candidate Time Integer (as stored)', 'Key Prefix (as stored)',
+        'Item Type', 'Item URI', 'Account', 'Record State')
     return data_headers, data_list, '\n'.join(sources)
 
 
@@ -908,12 +966,12 @@ def spotify_ios_player_state(context):
             _text(meta.get('context_uri') or origin.get('view_uri')),
             _text(playback.get('position')),
             _text(playback.get('duration') or meta.get('duration')),
-            'Yes' if active.get('is_playing') else 'No',
-            'Yes' if active.get('is_paused') else 'No',
-            'Yes' if options.get('shuffling_context') else 'No',
-            'Yes' if options.get('repeating_context') else 'No',
-            'Yes' if options.get('repeating_track') else 'No',
-            'Yes' if configuration.get('player.filter_explicit_content') else 'No',
+            _flag(active, 'is_playing'),
+            _flag(active, 'is_paused'),
+            _flag(options, 'shuffling_context'),
+            _flag(options, 'repeating_context'),
+            _flag(options, 'repeating_track'),
+            _flag(configuration, 'player.filter_explicit_content'),
             _text(origin.get('feature_identifier')),
             _text(origin.get('referrer_identifier')),
             _text(origin.get('feature_version')),
@@ -970,7 +1028,15 @@ def spotify_ios_lyrics_cache(context):
     files_found = context.get_files_found()
     data_list, sources = [], []
 
+    spotify_containers = {
+        _container(str(found).replace('\\', '/')) for found in files_found
+        if _account_of(str(found).replace('\\', '/'))}
+    spotify_containers.discard('')
+    skipped = 0
     for (_, track), entry in _lyrics(files_found).items():
+        if _container(entry['path'].replace('\\', '/')) not in spotify_containers:
+            skipped += 1
+            continue
         sources.append(entry['path'])
         data_list.append((
             _core_data_to_utc(entry['cached']),
@@ -980,6 +1046,10 @@ def spotify_ios_lyrics_cache(context):
             entry['song_id'],
         ))
 
+    if skipped:
+        logfunc(f'Spotify: {skipped} Caches/genius file(s) not reported, because their app '
+                'container holds no Spotify per-user store')
+
     data_headers = (
         ('Cached', 'datetime'), 'Artist', 'Title', 'Track URI', 'Lyrics Provider Song ID')
     return data_headers, data_list, '\n'.join(sources)
@@ -987,7 +1057,7 @@ def spotify_ios_lyrics_cache(context):
 
 @artifact_processor
 def spotify_ios_podcast_playback(context):
-    '''Podcast episodes the account has played, and how far into each it got.'''
+    '''Records of played-state-storage, with field 4 read as a candidate time.'''
     files_found = context.get_files_found()
     data_list, sources = [], []
 
@@ -1021,8 +1091,10 @@ def spotify_ios_podcast_playback(context):
             through = ''
             if isinstance(position, int) and isinstance(duration, int) and duration:
                 through = f'{position / duration:.1%}'
+            stamp = one(4)
             data_list.append((
-                _text(one(4)),
+                _unix_to_utc(stamp) if isinstance(stamp, int) else '',
+                _text(stamp),
                 _text(one(2)),
                 _text(one(1)),
                 _text(position),
@@ -1032,7 +1104,8 @@ def spotify_ios_podcast_playback(context):
             ))
 
     data_headers = (
-        'Field 4 (as stored)', 'Episode URI', 'Show URI', 'Field 3 (as stored)',
+        ('Candidate Time', 'datetime'), 'Field 4 (as stored)', 'Episode URI', 'Show URI',
+        'Field 3 (as stored)',
         'Field 8 (as stored)', 'Field 3 / Field 8 (calculated)', 'Account')
     return data_headers, data_list, '\n'.join(sources)
 
@@ -1072,7 +1145,7 @@ def spotify_ios_account(context):
 
 @artifact_processor
 def spotify_ios_followed_artists(context):
-    '''Artists the account follows, with the time each was followed.'''
+    '''Entries of the cached subscription list, with each integer read as a candidate time.'''
     files_found = context.get_files_found()
     data_list, sources = [], []
 
@@ -1084,10 +1157,12 @@ def spotify_ios_followed_artists(context):
         for artist, stamp in _SUBSCRIPTION_ENTRY.findall(value):
             number, _ = _varint(stamp, 0)
             data_list.append((
+                _unix_to_utc(number),
                 _text(number),
                 f'spotify:artist:{artist.decode()}',
                 owner.group(1).decode(),
             ))
 
-    data_headers = ('Subscription Integer (as stored)', 'Artist URI', 'Account')
+    data_headers = (('Candidate Time', 'datetime'), 'Subscription Integer (as stored)', 'Artist URI',
+                    'Account')
     return data_headers, data_list, '\n'.join(sources)

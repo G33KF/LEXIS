@@ -1,9 +1,8 @@
-using System.IO;
-using System.Runtime.InteropServices;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using AleappReader.App.ViewModels;
-using Microsoft.Web.WebView2.Core;
+using AleappReader.Core.Modules;
 
 namespace AleappReader.App;
 
@@ -16,10 +15,18 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = ViewModel;
         RestoreLayout();
-        Closing += (_, _) => SaveLayout();
+        // A processing run is a window of its own: closing LEXIS closes it first, which asks before stopping its run.
+        Closing += (_, e) =>
+        {
+            foreach (var w in Application.Current.Windows.OfType<Views.ExtractionWindow>().ToList())
+            {
+                w.Close();
+                if (w.IsVisible) { e.Cancel = true; return; }
+            }
+            SaveLayout();
+        };
         Closed += (_, _) => ViewModel.CloseCaseCommand.Execute(null);
-        ViewModel.Details.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(DetailsViewModel.Html)) _ = ShowHtmlAsync(); };
-        ViewModel.Details.Media.CollectionChanged += (_, _) => _ = ShowHtmlAsync(); // a PDF among the media
+        DetailsView.Attach(ViewModel.Details);
     }
 
     // TreeView.SelectedItem is read-only, so selection flows one way: tree → view model.
@@ -37,29 +44,57 @@ public partial class MainWindow : Window
     {
         var menu = Tree.ContextMenu;
         menu.Items.Clear();
-        MenuItem Item(string header, Action act) { var m = new MenuItem { Header = header }; m.Click += (_, _) => act(); return m; }
+        // a case or module name's "_" is shown, not taken as an access key
+        MenuItem Item(string header, Action act) { var m = new MenuItem { Header = header.Replace("_", "__") }; m.Click += (_, _) => act(); return m; }
         switch (NodeAt(e.OriginalSource as DependencyObject))
         {
             case { Device: { } d, Case: { } c }:
-                menu.Items.Add(Item("Open overview", () => ViewModel.SelectDevice(d)));
-                menu.Items.Add(Item("Rename…", () => ViewModel.RenameDevice(d)));
-                var move = new MenuItem { Header = "Move to case" };
+                menu.Items.Add(Item(Core.Loc.T("Open overview"), () => ViewModel.SelectDevice(d)));
+                menu.Items.Add(Item(Core.Loc.T("Rename…"), () => ViewModel.RenameDevice(d)));
+                var move = new MenuItem { Header = Core.Loc.T("Move to case") };
                 foreach (var other in ViewModel.Cases.Where(x => x != c)) move.Items.Add(Item(other.Title, () => ViewModel.MoveDeviceToCase(d, other)));
                 if (move.Items.Count > 0) move.Items.Add(new Separator());
-                move.Items.Add(Item("Another case file…", () => ViewModel.MoveDeviceToCaseFile(d)));
+                move.Items.Add(Item(Core.Loc.T("Another case file…"), () => ViewModel.MoveDeviceToCaseFile(d)));
                 menu.Items.Add(move);
                 menu.Items.Add(new Separator());
-                menu.Items.Add(Item(c.IsDefault ? "Remove" : "Remove from case…", () => ViewModel.RemoveDevice(d)));
+                menu.Items.Add(Item(c.IsDefault ? Core.Loc.T("Remove") : Core.Loc.T("Remove from case…"), () => ViewModel.RemoveDevice(d)));
                 break;
             case { Kind: NodeKind.Case, Case: { IsDefault: false } c }:
-                menu.Items.Add(Item("Edit case…", () => ViewModel.InvestigationCase(c)));
+                menu.Items.Add(Item(Core.Loc.T("Edit case…"), () => ViewModel.InvestigationCase(c)));
                 menu.Items.Add(new Separator());
-                menu.Items.Add(Item("Remove case and its devices", () => ViewModel.CloseOneCase(c))); // the case file and the reports stay on disk
+                menu.Items.Add(Item(Core.Loc.T("Remove case and its devices"), () => ViewModel.CloseOneCase(c))); // the case file and the reports stay on disk
                 break;
             case { Kind: NodeKind.Case, Case: { Devices.Count: > 0 } c }: // NO CASE
-                menu.Items.Add(Item("Make a case of these devices…", () => ViewModel.InvestigationCase(c)));
+                menu.Items.Add(Item(Core.Loc.T("Make a case of these devices…"), () => ViewModel.InvestigationCase(c)));
                 menu.Items.Add(new Separator());
-                menu.Items.Add(Item("Remove these devices", () => ViewModel.CloseOneCase(c)));
+                menu.Items.Add(Item(Core.Loc.T("Remove these devices"), () => ViewModel.CloseOneCase(c)));
+                break;
+            // An artifact node: one entry per analysis module that applies (e.g. the vault unlock). Module names are
+            // the module's own display strings, shown as given. No applicable module → no menu (the default below).
+            case { Kind: NodeKind.Artifact, Artifact: { } artifact } node
+                    when (node.Session ?? ViewModel.Session) is { } session && ModuleRegistry.For(session, artifact).Any():
+                foreach (var module in ModuleRegistry.For(session, artifact))
+                {
+                    var captured = (node, module);
+                    menu.Items.Add(Item(module.Manifest.Name, () => ViewModel.RunModuleCommand.Execute(captured)));
+                }
+                break;
+            // an app of Data by application: its analysis view with the AI (spec task 6)
+            case { Kind: NodeKind.App, AppEntry: { } app } node when (node.Session ?? ViewModel.Session) is { } session:
+                var analyze = Item(Core.Loc.T("Create analysis view (AI)…"), () => _ = ViewModel.AnalyzeApp(session, app));
+                analyze.IsEnabled = AiState.Instance.Analysis; // as every AI button: on with AI on and a text model (Task 144)
+                menu.Items.Add(analyze);
+                if (MainViewModel.HasAnalysis(session, app))
+                {
+                    menu.Items.Add(Item(Core.Loc.T("Validate analysis view"), () => _ = ViewModel.KeepAnalysis(session, app, Core.RecipeStore.Validated)));
+                    menu.Items.Add(Item(Core.Loc.T("Reject analysis view"), () => _ = ViewModel.KeepAnalysis(session, app, Core.RecipeStore.Rejected)));
+                }
+                break;
+            case { Kind: NodeKind.SearchQuery } q:
+                menu.Items.Add(Item(Core.Loc.T("Forget this search"), () => ViewModel.ForgetSearch(q)));
+                break;
+            case { Kind: NodeKind.Search, Children.Count: > 0 } all:
+                menu.Items.Add(Item(Core.Loc.T("Forget all searches"), () => ViewModel.ForgetSearch(all)));
                 break;
             default:
                 e.Handled = true; // no menu
@@ -108,7 +143,9 @@ public partial class MainWindow : Window
     /// on any screen (a monitor unplugged) is dropped for the centre.</summary>
     void RestoreLayout()
     {
-        if (Settings.Current.Window is not { } w) { WindowState = WindowState.Maximized; return; }
+        // a size an edit left infinite or not a number (1e400 reads as infinity) would stop the window opening
+        if (Settings.Current.Window is not { } w || !new[] { w.Left, w.Top, w.Width, w.Height, w.TreeWidth, w.DetailsWidth }.All(double.IsFinite))
+        { WindowState = WindowState.Maximized; return; }
         TreeColumn.Width = _treeWidth = new GridLength(Math.Max(w.TreeWidth, TreeColumn.MinWidth));
         DetailsColumn.Width = new GridLength(Math.Max(w.DetailsWidth, DetailsColumn.MinWidth));
         if (w.Width >= MinWidth && w.Height >= MinHeight) { Width = w.Width; Height = w.Height; }
@@ -140,7 +177,7 @@ public partial class MainWindow : Window
         TreeColumn.MinWidth = open ? 0 : 240;
         TreeColumn.Width = open ? new GridLength(0) : _treeWidth;
         TreeToggleGlyph.Text = open ? "" : ""; // chevron right / left
-        TreeToggle.ToolTip = open ? "Show the navigation panel" : "Hide the navigation panel";
+        TreeToggle.ToolTip = open ? Core.Loc.T("Show the navigation panel") : Core.Loc.T("Hide the navigation panel");
     }
 
     /// <summary>Middle click on a tab header closes it, as in a browser.</summary>
@@ -156,9 +193,19 @@ public partial class MainWindow : Window
             }
     }
 
+    void Exit_Click(object sender, RoutedEventArgs e) => Close();
+
+    void OfflineMaps_Click(object sender, RoutedEventArgs e) => Views.OfflineMapsWindow.Run(this, null);
+
+    void Plugins_Click(object sender, RoutedEventArgs e) => Views.PluginsWindow.Show(this);
+
     void Settings_Click(object sender, RoutedEventArgs e)
     {
-        if (Views.SettingsWindow.Show(this)) ViewModel.RebuildTree();
+        if (!Views.SettingsWindow.Show(this)) return;
+        ViewModel.RebuildTree();
+        if (Views.SettingsWindow.Restart && MessageBox.Show(this, Core.Loc.T("Restart LEXIS now to use the new language and date format? The open cases open again."),
+                "LEXIS", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+            App.Restart(ViewModel.CasePaths());
     }
 
     /// <summary>Tag shortcuts: the selected records of the focused table, or else the record in the details pane.</summary>
@@ -185,14 +232,14 @@ public partial class MainWindow : Window
                                or System.Windows.Input.Key.X or System.Windows.Input.Key.Y or System.Windows.Input.Key.Z)) return;
             if (RecordGrid.FocusedGallery() is { Items.Count: > 0 } fg)
             {
-                ViewModel.Status = fg.View.TagFiles(fg.Items, tag) ? $"Tagged {fg.Items.Count} file(s) as \"{tag}\"" : $"Tag \"{tag}\" removed from {fg.Items.Count} file(s)";
+                ViewModel.Status = fg.View.TagFiles(fg.Items, tag) ? Core.Loc.T("Tagged {0} file(s) as \"{1}\"", fg.Items.Count, tag) : Core.Loc.T("Tag \"{1}\" removed from {0} file(s)", fg.Items.Count, tag);
                 e.Handled = true;
                 return;
             }
             var recs = RecordGrid.FocusedRecords().Select(r => (r.Artifact, r.RowId)).ToList();
             if (recs.Count == 0 && ViewModel.Details.TagKey is { } k) recs.Add(k);
-            if (recs.Count == 0) { ViewModel.Status = "Select a record, a message or a media file a record names to tag it"; e.Handled = true; return; }
-            ViewModel.Status = ViewModel.SetTag(recs, tag, true) ? $"Tagged {recs.Count} record(s) as \"{tag}\"" : $"Tag \"{tag}\" removed from {recs.Count} record(s)";
+            if (recs.Count == 0) { ViewModel.Status = Core.Loc.T("Select a record, a message or a media file a record names to tag it"); e.Handled = true; return; }
+            ViewModel.Status = ViewModel.SetTag(recs, tag, true) ? Core.Loc.T("Tagged {0} record(s) as \"{1}\"", recs.Count, tag) : Core.Loc.T("Tag \"{1}\" removed from {0} record(s)", recs.Count, tag);
             e.Handled = true;
             return;
         }
@@ -208,36 +255,5 @@ public partial class MainWindow : Window
             if (FilterBox(c) is { } found) return found;
         }
         return null;
-    }
-
-    /// <summary>The file URI of the PDF shown in the preview: the one place the browser may load besides data: URIs.</summary>
-    string? _pdfUri;
-
-    /// <summary>Email HTML is evidence, not a web page: scripts off, and every request (remote images, tracking
-    /// pixels, links) is answered locally with 403, so viewing a message never contacts its sender. A record without
-    /// HTML whose media hold a PDF shows that PDF the same way, from the report's copy.</summary>
-    async Task ShowHtmlAsync()
-    {
-        var html = ViewModel.Details.Html;
-        var pdf = html is null ? ViewModel.Details.Pdf : null;
-        string? pdfUri = null;
-        try { pdfUri = pdf is null ? null : new Uri(pdf.LocalFile()).AbsoluteUri; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException) { }
-        DetailsView.ShowHtml(html is not null || pdfUri is not null);
-        if (html is null && pdfUri is null) { _pdfUri = null; return; }
-        if (html is null && pdfUri == _pdfUri && DetailsView.HtmlView.CoreWebView2 is not null) return; // shown already
-        try
-        {
-            if (DetailsView.HtmlView.CoreWebView2 is null)
-                await Views.MediaViewer.Sandbox(DetailsView.HtmlView, u => u.StartsWith("data:", StringComparison.Ordinal) || u == _pdfUri);
-            if (html is null) { _pdfUri = pdfUri; DetailsView.HtmlView.CoreWebView2!.Navigate(pdfUri); return; }
-            _pdfUri = null;
-            // ponytail: NavigateToString caps at 2 MB; the largest real body seen is ~120 KB, so longer ones are cut.
-            if (ViewModel.Details.Html == html) DetailsView.HtmlView.NavigateToString(html.Length <= 600_000 ? html : html[..600_000]);
-        }
-        catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or InvalidOperationException)
-        {
-            DetailsView.ShowHtml(false); // no runtime: the text body is still in the fields
-        }
     }
 }
