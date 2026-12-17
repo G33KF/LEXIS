@@ -95,7 +95,7 @@ data with a "reserved module" note, nothing is decrypted, and the processing log
 license. An **LE license** is a personal `.lexislicense` file, installed from *Tools › LE plugins*, which lists each
 reserved module as unlocked, locked, expired or for another key; it is free and given, after a check, to law enforcement,
 the judiciary and its experts, forensic work with legal standing and forensic research
-([LICENSE-LE.md](LICENSE-LE.md)). **License requests: [info@gk-forensics.com](mailto:info@gk-forensics.com),
+([LICENSEE.md](LICENSE.md)). **License requests: [info@gk-forensics.com](mailto:info@gk-forensics.com),
 [gk-forensics.com](https://gk-forensics.com).**
 
 ## What the reader adds on top of LEAPP
@@ -415,7 +415,7 @@ Two licenses, by origin of the code:
   free or paid, on LEXIS's code or functions, taking them into other products, or reselling them. Changes for one's
   own use (a fix, a module adapted to a case) are allowed as long as the modified version is not distributed, and
   the modules of an analysis can be handed to the parties and the court.
-- **The reserved modules (LE)** need an LE license as well ([LICENSE-LE.md](LICENSE-LE.md), see
+- **The reserved modules (LE)** need an LE license as well ([LICENSE.md](LICENSE.md), see
   [Reserved modules](#reserved-modules-le)).
 
 Authorizations and LE licenses: [info@gk-forensics.com](mailto:info@gk-forensics.com),
