@@ -57,6 +57,8 @@ files.
   c) Third-party components, whether listed in the NOTICE file or carrying their own licence notice, stay under
      their own licences. So do the portions of code other authors contributed to LEXIS under the MIT licence, listed
      in the NOTICE file, as far as they hold the rights to them.
+  d) The reserved (LE) modules. They are not published with LEXIS and are licensed only under the LEXIS LE Licence
+     (LICENSE-LE.md).
 
 4. Forbidden without the rights holder's written permission
 
@@ -81,8 +83,7 @@ duration. No permission is implied by tolerance, silence or conduct.
 
 5. Notices and rights-management information
 
-Removing or altering the copyright notices or the electronic rights-management information in LEXIS is forbidden
-(Italian Law 633/1941, art. 102-quinquies; similar provisions apply elsewhere, such as 17 U.S.C. § 1202).
+Removing or altering the copyright notices or the electronic rights-management information in LEXIS is forbidden.
 
 6. Proof of origin
 
@@ -92,7 +93,7 @@ a file, or a portion of it, comes from.
 7. Infringement
 
 Any use of the parts of LEXIS subject to this licence forbidden by point 4 and not authorised in writing by the
-rights holder, except as allowed by law (in particular arts. 64-ter and 64-quater of Italian Law 633/1941),
+rights holder, except as allowed by the applicable law,
 infringes the rights holder's copyright. The rights holder reserves every civil and criminal remedy. Whoever
 breaches this licence also loses the uses permitted by point 2.
 
@@ -108,7 +109,3 @@ those versions.
 
 LEXIS is provided "as is", without warranty of any kind. The rights holder is not liable for damages arising from
 its use, to the extent the law allows. Analysis results must always be checked by the examiner against the source.
-
-10. Governing law
-
-Italian law.
