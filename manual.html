@@ -131,7 +131,7 @@ figcaption{font-size:13px;color:var(--tenue);text-align:center;margin-top:4px}
  <p>Where a LEXIS module adds to a public ALEAPP/iLEAPP module that reads the same data, the artifact keeps the public columns with the public values,
   and the LEXIS readings are added columns; it never has fewer rows than the public module. When the LEXIS part no longer applies, the public module runs under its own name and the processing log says the extension was not applied.</p>
  <p>Version 2.1.0 brings ALEAPP to upstream commit f8912f91 and iLEAPP to d7993962 (2026-12-16), with new public modules among them Paytm, PhonePe, Copilot, Hiya, Cell Broadcast Alerts (Android), Depop and GMX/WEB.DE/1&amp;1 Mail (iOS), Exodus Wallet, Telethon sessions and Android RAM dumps (input type <em>ram</em> in Processing). Since 1.2.5: new artifacts <i>Chromium - Visit Annotations</i> (Android and iOS) and
-  <i>Chromium - Link History (visited_links)</i> (Android); the 28 browser artifacts come from the public module; WeChat (Android), removed upstream, is read where its stores are plain SQLite; decrypting an encrypted EnMicroMsg.db is a reserved module that an LE licence opens (see <a href="#le">LE plugins</a>).
+  <i>Chromium - Link History (visited_links)</i> (Android); the 28 browser artifacts come from the public module; WeChat (Android), removed upstream, is read where its stores are plain SQLite; decrypting an encrypted EnMicroMsg.db is a reserved module that an LE license opens (see <a href="#le">LE plugins</a>).
   LEXIS modules whose data a public module now covers are retired, among them Samsung Notes, Google Translate, Settings Secure, Chromium - Top Sites, the iOS WebKit website data and TikTok copies,
   and the Keystore2 keys and grants (now the public <i>Keystore Key Entries</i>). Modules added or changed give their rows only in a new run of the report.</p>
  <div class="note">Saved views and comparisons must use the new keys: <code>chromeShortcuts</code>, <code>chromeAccounts</code>, <code>androidKeystore2Keys</code>,
@@ -144,7 +144,7 @@ figcaption{font-size:13px;color:var(--tenue);text-align:center;margin-top:4px}
   Session, Signal and SimpleX databases open with the keys of <code>secrets.json</code> (one per Android user), Proton Mail (iOS) with the keychain given or found in the extraction;
   without them these apps give no rows and no error.</p>
  <h3 id="le">LE plugins</h3>
- <p>There is one LEXIS for everyone. A few decryptions are reserved modules. They are not published with LEXIS: each personal LE licence carries them, encrypted with a key of its own and marked with its holder. With a licence installed the window title reads <i>LEXIS:LE - Lic.</i> and the holder's name, and the reports name the licence:</p>
+ <p>There is one LEXIS for everyone. A few decryptions are reserved modules. They are not published with LEXIS: each personal LE license carries them, encrypted with a key of its own and marked with its holder. With a license installed the window title reads <i>LEXIS:LE - Lic.</i> and the holder's name, and the reports name the license:</p>
  <ul>
   <li><b>WCdec_LE</b>: the WeChat for Android encrypted database.</li>
   <li><b>WAdec_LE</b>: WhatsApp and WhatsApp Business local backups (crypt12, crypt14, crypt15), with the key files of the extraction.</li>
@@ -154,13 +154,13 @@ figcaption{font-size:13px;color:var(--tenue);text-align:center;margin-top:4px}
   <li><b>PVdec_LE</b>: Secret Calculator Photo Vault media, with a known PIN.</li>
   <li><b>VUdec_LE</b>: the reader's Photo Vault unlock (below).</li>
  </ul>
- <p><span class="ui">Tools › LE plugins…</span> › <span class="ui">Import licence…</span> installs the <code>.lexislicense</code> file; the window shows its holder, organization and expiry,
-  and each reserved module as unlocked, locked, locked (licence expired) or key of another version. Without a licence the processing log names the module that needs one,
+ <p><span class="ui">Tools › LE plugins…</span> › <span class="ui">Import license…</span> installs the <code>.lexislicense</code> file; the window shows its holder, organization and expiry,
+  and each reserved module as unlocked, locked, locked (license expired) or key of another version. Without a license the processing log names the module that needs one,
   each reserved artifact lists its data with a <i>reserved module</i> note, nothing is decrypted, and the rest of the report is the same.
-  The licence is given free of charge, on request, to verified recipients for lawful forensic work, under the LE licence (<code>LICENSE-LE.md</code>).
-  Licence requests: <a href="mailto:info@gk-forensics.com">info@gk-forensics.com</a>, <a href="https://gk-forensics.com">gk-forensics.com</a>.</p>
- <p>Right-click an artifact node for the <b>analysis modules</b> that apply to it. With an LE licence, right-click a Secret Calculator Photo Vault inventory ›
-  <span class="ui">Vault</span>: a PIN search (an optional dictionary, then numeric) and the decryption of its media; without a licence the action is not offered.
+  The license is given free of charge, on request, to verified recipients for lawful forensic work, under the LE license (<code>LICENSE-LE.md</code>).
+  License requests: <a href="mailto:info@gk-forensics.com">info@gk-forensics.com</a>, <a href="https://gk-forensics.com">gk-forensics.com</a>.</p>
+ <p>Right-click an artifact node for the <b>analysis modules</b> that apply to it. With an LE license, right-click a Secret Calculator Photo Vault inventory ›
+  <span class="ui">Vault</span>: a PIN search (an optional dictionary, then numeric) and the decryption of its media; without a license the action is not offered.
   A vault inventory carries a padlock (gold, green when unlocked); the results go to the LEXIS sidecar beside the report, never into the LEAPP report.</p>
  <figure><img src="img/main.png" alt="The main window" loading="lazy"><figcaption>The main window: the case tree, a device's Case Summary, and the details pane.</figcaption></figure>
  <h3>Data by application</h3>
@@ -379,8 +379,8 @@ figcaption{font-size:13px;color:var(--tenue);text-align:center;margin-top:4px}
   <li><b>Pictures:</b> the chat list and the participants show the profile photo (WhatsApp <i>Profile Photos</i>, else the contact's), else initials.
    <i>WhatsApp - Account Identification</i> gives one row per app install with the account, where its number comes from and the push name.</li>
   <li><b>WhatsApp local backups</b> (Android): <span class="ui">Local backups</span> at the app level lists the backups, then one node per backup with its own Chats, Calls, Contacts, Media
-   and Other Analysis. Each backup decrypted (with an LE licence) gets twin artifacts <i>WhatsApp Backups - …</i> with <i>Backup</i>, <i>In Active Database</i> and <i>Chat In Active Database</i>.
-   Without the licence each backup is listed as not decrypted, with that reason.</li>
+   and Other Analysis. Each backup decrypted (with an LE license) gets twin artifacts <i>WhatsApp Backups - …</i> with <i>Backup</i>, <i>In Active Database</i> and <i>Chat In Active Database</i>.
+   Without the license each backup is listed as not decrypted, with that reason.</li>
   <li><b>WeChat on iOS:</b> <i>WeChat - Messages</i> carries each message's file (<i>Attachment File(s)</i>), <i>Chat Type</i> and <i>Chat Table</i>, and opens as a conversation;
    <i>WeChat - Media Files</i> lists every file with its row, or why it has none.</li>
   <li><b>WeChat voice messages</b> (SILK, Android) play.</li>
@@ -678,7 +678,7 @@ figcaption{font-size:13px;color:var(--tenue);text-align:center;margin-top:4px}
  <figure><img src="img/p_Tagged_Items.png" alt="Tagged Items" loading="lazy"><figcaption>Tagged Items: records and files, with the time of the tag.</figcaption></figure>
 </section>
 
-<p class="small">LEXIS is an independent project, built on ALEAPP and iLEAPP by Alexis Brignoni and contributors (MIT). It is not affiliated with or endorsed by the LEAPP project. Thanks to Alessio Ferrara for his contributions; suggested next to LEXIS: <a href="https://github.com/prosch88/UFADE">UFADE</a> and <a href="https://github.com/GiordanoSconti/iCloudKitExtractor">iCloudKitExtractor</a> (<a href="https://github.com/G33KF/LEXIS/blob/main/ACKNOWLEDGEMENTS.md">ACKNOWLEDGEMENTS.md</a>). LEXIS Licence 2.1 (<code>LICENSE.md</code>), for the LEXIS code, modules and views: free to use as provided, for any analysis, professional work included, and to redistribute unchanged; using its code to build other software, or taking its functions and code into other products or reselling them, needs the written permission of gk-forensics (info@gk-forensics.com). The parts reproduced from ALEAPP and iLEAPP keep the licence of their official repositories (today MIT). The reserved modules are under the LE licence (<code>LICENSE-LE.md</code>).</p>
+<p class="small">LEXIS is an independent project, built on ALEAPP and iLEAPP by Alexis Brignoni and contributors (MIT). It is not affiliated with or endorsed by the LEAPP project. Thanks to Alessio Ferrara for his contributions; suggested next to LEXIS: <a href="https://github.com/prosch88/UFADE">UFADE</a> and <a href="https://github.com/GiordanoSconti/iCloudKitExtractor">iCloudKitExtractor</a> (<a href="https://github.com/G33KF/LEXIS/blob/main/ACKNOWLEDGEMENTS.md">ACKNOWLEDGEMENTS.md</a>). LEXIS License 2.1 (<code>LICENSE.md</code>), for the LEXIS code, modules and views: free to use as provided, for any analysis, professional work included, and to redistribute unchanged; using its code to build other software, or taking its functions and code into other products or reselling them, needs the written permission of gk-forensics (info@gk-forensics.com). The parts reproduced from ALEAPP and iLEAPP keep the license of their official repositories (today MIT). The reserved modules are under the LE license (<code>LICENSE-LE.md</code>).</p>
 </main>
 </div>
 </body>

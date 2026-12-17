@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LEXIS presentation</title>
-<meta name="description" content="LEXIS, the LEAPP Reader: what it adds to ALEAPP and iLEAPP reports, from the extraction to the hand-over, with the Chain of Events and local AI.">
+<meta name="description" content="LEXIS, mobile forensics analysis powered by the LEAPPs: what it adds to ALEAPP and iLEAPP reports, from the extraction to the hand-over, with the Chain of Events and local AI.">
 <meta property="og:title" content="LEXIS · presentation">
-<meta property="og:description" content="A forensic reader for ALEAPP and iLEAPP: cases, several devices, Chain of Events, local AI, portable case.">
+<meta property="og:description" content="A mobile forensics analysis platform built on ALEAPP and iLEAPP: cases, several devices, Chain of Events, local AI, portable case.">
 <meta property="og:image" content="https://g33kf.github.io/LEXIS/social-preview.png">
 <style>
 :root{--sfondo:#f6f7f9;--carta:#fff;--testo:#1c2330;--tenue:#5d6878;--bordo:#dde2ea;--accento:#2f5bd3;--sel:#eef3ff;--nota:#fff7e0;--notabordo:#e8c55a;--band:#1e2a38;--giallo:#f2c230;--ok:#1f8a4c}
@@ -90,7 +90,7 @@ svg text{font-family:system-ui,"Segoe UI",sans-serif}
 <section class="page cover" id="cover">
  <p class="kicker">Free to use · Windows · version 2.1.0</p>
  <h2>LEXIS</h2>
- <p class="sub">The LEAPP Reader: from a phone extraction to an examined, handed-over case</p>
+ <p class="sub">Mobile forensics analysis, powered by the LEAPPs: from a phone extraction to an examined, handed-over case</p>
  <p>ALEAPP and iLEAPP parse an Android or iOS extraction into hundreds of artifacts. LEXIS opens their report, or runs
   them for you, and adds what an examiner works in: cases with several devices, chats as the app shows them, timeline,
   map, media origin, the Chain of Events, indicators, a local-first AI that always cites its sources, and a signed
@@ -231,7 +231,7 @@ svg text{font-family:system-ui,"Segoe UI",sans-serif}
    <ul>
     <li>Bubbles, replies, reactions, system events and calls named in the chat; voice notes play (Ogg/Opus, AMR, CAF).</li>
     <li><b>Deleted and recovered</b> records carved from the app's databases (freelist and decrypted SQLCipher copies included) come back in their chats, marked by <i>Record Status</i>, with the earlier texts of an edited message.</li>
-    <li>WhatsApp local backups are read like the app (decryption with an LE licence); account identification and profile photos on Android and iOS.</li>
+    <li>WhatsApp local backups are read like the app (decryption with an LE license); account identification and profile photos on Android and iOS.</li>
     <li>WeChat on iOS: conversations and media.</li>
     <li>E-mail with the HTML body rendered without scripts or network.</li>
     <li>Export a chat, or every chat shown, as HTML.</li>
@@ -334,7 +334,7 @@ svg text{font-family:system-ui,"Segoe UI",sans-serif}
  <ul>
   <li><b>Extraction Files</b> with types identified from content, search inside files and archives, hashes and tags.</li>
   <li><b>SQLite and plist readers</b>: saved queries, WAL on or off, a <i>Recovered</i> tab with freelist carving.</li>
-  <li><b>Analysis modules</b> on right-click of an artifact node (with an LE licence, right-click a vault inventory › <i>Vault</i>: PIN search and media decryption, written beside the case, never into the report).</li>
+  <li><b>Analysis modules</b> on right-click of an artifact node (with an LE license, right-click a vault inventory › <i>Vault</i>: PIN search and media decryption, written beside the case, never into the report).</li>
   <li><b>Indicators</b>: IOC files and hash sets, root traces, privileged roles, device admins, global proxy, side-loaded apps, crypto wallets; <i>Anomalies (AI)</i> on the results. No match is not proof of a clean device.</li>
  </ul>
 </section>
@@ -464,7 +464,7 @@ svg text{font-family:system-ui,"Segoe UI",sans-serif}
       <td><b>Extensions</b>, among them: whatsApp, weChat, keychain, mapsSync, statusKit, keyTransparency, applePush, appleWeather, fileSystemEvents, globalPreferences, googleAppSearchHistory, nsurlsessiondTasks, findMySearchpartyd, deviceName, webkitResourceLoadStatistics</td></tr>
   <tr><td colspan="2">TextNow, Skout, AllTrails and Threema read older and newer app versions; Google Maps Directions gives start, destination and waypoints, with URLs read across Java block boundaries.</td></tr>
  </table></div>
- <p class="small">LEXIS code, modules and views are under the LEXIS Licence 2.1 (<code>LICENSE.md</code>), extensions of public modules included: free to use as provided; their code may not be reused in other software or resold without written permission. The parts reproduced from ALEAPP/iLEAPP keep the licence of their official repositories (today MIT).</p>
+ <p class="small">LEXIS code, modules and views are under the LEXIS License 2.1 (<code>LICENSE.md</code>), extensions of public modules included: free to use as provided; their code may not be reused in other software or resold without written permission. The parts reproduced from ALEAPP/iLEAPP keep the license of their official repositories (today MIT).</p>
 </section>
 
 <!-- 16 new -->
@@ -482,7 +482,7 @@ svg text{font-family:system-ui,"Segoe UI",sans-serif}
   <tr><td>Keys that changed</td><td>ALEAPP <code>get_chromeShortcuts</code> → <code>chromeShortcuts</code>, <code>get_chromePreferencesAccounts</code> → <code>chromeAccounts</code>, <code>keystore2_keys</code> and <code>keystore2_grants</code> → <code>androidKeystore2Keys</code>, <code>persistentBootReasonHistory</code> removed; iLEAPP <code>nsurlsessiondTransfers</code> → <code>nsurlsessiondTasks</code>, <code>webkitStorageOrigins</code> → <code>webkit_website_data_origins</code>. Saved views and comparisons need the new key. Columns changed too, public columns first: ChatGPT, WeChat (iOS), Skout, TextNow, Google Maps Directions (one row per record and URL), AllTrails, siminfo, Bluetooth GATT.</td></tr>
   <tr><td>Fixes</td><td>Google Maps Directions URLs across Java block boundaries; ChatGPT conversations with non-list parts; iOS background URL session tasks with an unreadable XML blob or a relative URL; Signal (Android) no longer logs a key without an Android user as another user's; zip names in UTF-8 without the UTF-8 flag</td></tr>
   <tr><td>2.1.0</td><td>Statistics over every record, worked out once and kept; COE kept as built, with <i>Rebuild</i>; COE AI in time slices (<i>Quick</i>, <i>Thorough</i>, <i>Continuous</i>) with <i>Explain</i>, <i>Review</i> and <i>Ask</i>, answers saved; map filter by accuracy; PDF previews; each app's own extraction files; every database row searched</td></tr>
-  <tr><td>Reserved modules (LE)</td><td>One LEXIS for everyone, no separate edition. Seven reserved modules, not published: each LE licence carries them, encrypted with its own key and marked with its holder: WeChat (Android) encrypted database; WhatsApp and WhatsApp Business local backups (crypt12, crypt14, crypt15) with the key files of the extraction; password-protected Android backups (.ab); AndroidX EncryptedSharedPreferences with an examiner-supplied keystore export; LOCKED Secret Calculator Vault media and index; Secret Calculator Photo Vault media with a known PIN; the reader's Photo Vault unlock (right-click the vault inventory › <i>Vault</i>: PIN search and media decryption, results beside the case, never in the LEAPP report). An LE licence installed in <i>Tools › LE plugins</i> brings them; the window shows each as unlocked, expired or other key, the title names the holder (<i>LEXIS:LE - Lic.</i>) and so do the reports. Without it each reserved artifact lists its data with a <i>reserved module</i> note and nothing is decrypted. Requests: info@gk-forensics.com</td></tr>
+  <tr><td>Reserved modules (LE)</td><td>One LEXIS for everyone, no separate edition. Seven reserved modules, not published: each LE license carries them, encrypted with its own key and marked with its holder: WeChat (Android) encrypted database; WhatsApp and WhatsApp Business local backups (crypt12, crypt14, crypt15) with the key files of the extraction; password-protected Android backups (.ab); AndroidX EncryptedSharedPreferences with an examiner-supplied keystore export; LOCKED Secret Calculator Vault media and index; Secret Calculator Photo Vault media with a known PIN; the reader's Photo Vault unlock (right-click the vault inventory › <i>Vault</i>: PIN search and media decryption, results beside the case, never in the LEAPP report). An LE license installed in <i>Tools › LE plugins</i> brings them; the window shows each as unlocked, expired or other key, the title names the holder (<i>LEXIS:LE - Lic.</i>) and so do the reports. Without it each reserved artifact lists its data with a <i>reserved module</i> note and nothing is decrypted. Requests: info@gk-forensics.com</td></tr>
   <tr><td>Communications</td><td>By app and account; E-mail node; deleted and recovered chats; WhatsApp backups; WeChat iOS</td></tr>
   <tr><td>Maps</td><td>Offline maps, Get address, routes and estimated journeys; a journey opened in Google Maps or Apple Maps after a confirmation</td></tr>
   <tr><td>Case</td><td>Data by application; analysis state; failed artifacts listed; file hashes and times; investigation case in a new format, an older one converted only with consent; boot, reset, setup and activation records in the Device tab</td></tr>
@@ -502,7 +502,7 @@ svg text{font-family:system-ui,"Segoe UI",sans-serif}
   <li>Leaflet, cytoscape, OpenStreetMap data, CommunityToolkit.Mvvm, WebView2, and the projects LEXIS took ideas or code from: see <i>Sources</i> in the <a href="https://github.com/G33KF/LEXIS#readme">README</a>.</li>
   <li><b>Thanks</b> to Alessio Ferrara for his code, reports and ideas. Suggested next to LEXIS: <a href="https://github.com/prosch88/UFADE">UFADE</a> by C. Peter (Apple device extractions; LEXIS reads its advanced logical zips) and <a href="https://github.com/GiordanoSconti/iCloudKitExtractor">iCloudKitExtractor</a> by Giordano Sconti (iCloud and CloudKit research). See <a href="https://github.com/G33KF/LEXIS/blob/main/ACKNOWLEDGEMENTS.md">ACKNOWLEDGEMENTS.md</a>.</li>
   <li>LEXIS is an independent project, not affiliated with or endorsed by the LEAPP project.</li>
-  <li><b>Licence</b>: LEXIS Licence 2.1 (<code>LICENSE.md</code>): LEXIS and the LEXIS modules are free to use as provided, for any analysis, professional work included, and to redistribute unchanged; they may not be used for commercial purposes (other software or products built on their code or functions, resale) without the written authorization of gk-forensics. ALEAPP, iLEAPP and their modules follow the licence of their official repositories (today MIT). The reserved modules also need an LE licence (<code>LICENSE-LE.md</code>). Authorizations and LE licences: info@gk-forensics.com, <a href="https://gk-forensics.com">gk-forensics.com</a>.</li>
+  <li><b>License</b>: LEXIS License 2.1 (<code>LICENSE.md</code>): LEXIS and the LEXIS modules are free to use as provided, for any analysis, professional work included, and to redistribute unchanged; they may not be used for commercial purposes (other software or products built on their code or functions, resale) without the written authorization of gk-forensics. ALEAPP, iLEAPP and their modules follow the license of their official repositories (today MIT). The reserved modules also need an LE license (<code>LICENSE-LE.md</code>). Authorizations and LE licenses: info@gk-forensics.com, <a href="https://gk-forensics.com">gk-forensics.com</a>.</li>
   <li><b>Download</b>: <a href="https://github.com/G33KF/LEXIS/releases/latest">GitHub Releases</a>: <code>LEXIS-2.1.0-win-x64.zip</code> (exe, <code>.sha256</code>, the presentation, the release notes and the changelog), the exe alone, or the per-user installer <code>LEXIS-2.1.0-win-x64-setup.exe</code>, each with its <code>.sha256</code>. Requires Windows 10/11 x64 and WebView2.</li>
   <li><b>Code map</b>: <a href="map.html">the logic flows and the module architecture</a>; <b>manual</b>: <a href="manual.html">every view, step by step</a>.</li>
  </ul>
