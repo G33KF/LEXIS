@@ -1,6 +1,7 @@
-# LEXIS — LEAPP Reader
+# LEXIS — Mobile Forensics Analysis, powered by the LEAPPs
 
-LEXIS is a Windows graphical analysis environment for **ALEAPP** (Android) and **iLEAPP** (iOS).
+LEXIS is a mobile forensics analysis platform for Windows, built on **ALEAPP** (Android) and **iLEAPP** (iOS):
+from the raw extraction to a complete analysis and a portable, verifiable case.
 LEAPP parses the extraction and reports each artifact on its own; LEXIS brings those results
 together, so you can search, correlate and tag across artifacts and across devices. Both tools
 are bundled in a single portable exe: open an existing LEAPP report, or load a new extraction
