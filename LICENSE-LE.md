@@ -3,11 +3,12 @@
 Version 2.1 — 16 December 2026. Rights holder: gk-forensics (author G33KF).
 
 ## 1. Scope
-LEXIS carries reserved modules that read applications' encrypted stores with keys derived from the device (for
-example WeChat for Android). They are not published with LEXIS, neither in clear nor encrypted: they travel only inside
+LEXIS carries reserved modules that read applications' encrypted stores with keys derived from the device (some Android messaging applications, or applications that store encrypted files which can nevertheless be decrypted).
+They are not published with LEXIS, neither in clear nor encrypted, in order to comply with the policies of the respective publishers and to avoid potential legal issues: they travel only inside
 an LE licence, a personal `.lexislicense` file, signed by the rights holder and imported into LEXIS from Tools › LE
-plugins, which holds them encrypted with a key of its own and marked with the recipient's name. The LE
-licence is not published: the rights holder gives it, on request, to recipients it has verified. Requests go to
+plugins, which holds them encrypted with a key of its own and marked with the recipient's name. 
+The activation must be done before processing extractions.
+The LE licence is not published: the rights holder gives it, on request, to recipients it has verified. Requests go to
 info@gk-forensics.com (https://gk-forensics.com).
 
 ## 2. Who may use it
@@ -26,8 +27,7 @@ file and only for:
    protections outside a lawful and authorised activity.
 3. Removing or altering the copyright notice, the mark that identifies the licence or the rights-management
    information in the files
-   (Italian Law 633/1941, art. 102-quinquies; similar provisions apply elsewhere, such as 17 U.S.C. § 1202).
-
+   
 ## 4. The rest of LEXIS
 LEXIS, except the reserved modules, stays under the licences in `LICENSE` and `NOTICE`: the LEXIS code and modules
 under the LEXIS Licence, ALEAPP and iLEAPP under the licence decided in their official repositories (today MIT).
