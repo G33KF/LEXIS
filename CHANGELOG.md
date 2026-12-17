@@ -99,6 +99,10 @@ Ferrara) and the tools suggested next to LEXIS (UFADE by C. Peter, iCloudKitExtr
   UFED/UFADE zip extras, now matched case for case as upstream matches backup paths.
 
 ### Fixed
+- **Closing a case while a job still reads its zip extraction.** A view or background job (the gallery's AI, for
+  instance) reading from a zip extraction when the case closes, or the extraction is located again, now finishes its
+  read before the zip closes; a later read skips the file like any unreadable one instead of failing on a closed zip.
+  From Alessio Ferrara's fork ([@Medvjed80](https://github.com/Medvjed80)).
 - **The Secret Calculator Photo Vault unlock works with an LE license.** The reader's PIN search and media decryption
   (right-click the vault inventory, *Vault*) travel as a sealed assembly (VUdec_LE) that the license opens, like the
   sealed engine modules; without a license the action is not offered. The vault rows no longer name a tool LEXIS does

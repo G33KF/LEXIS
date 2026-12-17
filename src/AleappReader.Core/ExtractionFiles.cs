@@ -124,7 +124,7 @@ public sealed class ExtractionFiles : IDisposable
     readonly ILookup<string, string> _byName;
     readonly Lazy<ILookup<string, string>> _byRecorded; // every file by its RecordedPath, built at the first Locate that needs it
     readonly string _cache;
-    readonly Lock _lock = new(); // ZipArchive is not thread-safe
+    readonly Lock _lock = new(); // ZipArchive is not thread-safe; Dispose takes it too, so no read meets a closed zip
 
     /// <summary>Media files, as paths relative to the extraction root with '/' separators.</summary>
     public IReadOnlyList<string> Media { get; }
@@ -649,7 +649,13 @@ public sealed class ExtractionFiles : IDisposable
         if (e.Zip is not null)
             lock (_lock)
             {
-                using var z = e.Zip.Open();
+                // From Alessio Ferrara's fork (github.com/Medvjed80/LEXIS): a view or background job still reading after
+                // the case closed (or the extraction was located again) gets an IOException, which every reader handles.
+                if (_disposed) throw new ExtractionClosedException(rel);
+                Stream zs;
+                try { zs = e.Zip.Open(); }
+                catch (ObjectDisposedException x) { throw new ExtractionClosedException(rel, x); }
+                using var z = zs;
                 if (e.Key is null) return use(z);
                 using var plain = ItunesBackup.Decrypt(z, ItunesBackup.UnwrapClassed(_classKeys!, e.Key), e.Size); // a UFED zip's encrypted Snapshot
                 return use(plain);
@@ -926,10 +932,15 @@ public sealed class ExtractionFiles : IDisposable
 
     volatile bool _disposed;
 
+    /// <summary>Closes the zip under the read lock: a read in progress finishes first, a later one gets
+    /// <see cref="ExtractionClosedException"/> (from Alessio Ferrara's fork).</summary>
     public void Dispose()
     {
-        _disposed = true;
-        _zip?.Dispose();
+        lock (_lock)
+        {
+            _disposed = true;
+            _zip?.Dispose();
+        }
         _manifest?.Dispose();
     }
 
@@ -958,3 +969,8 @@ public sealed class ExtractionFiles : IDisposable
         protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
     }
 }
+
+/// <summary>The extraction was closed (case closed, extraction located again) while a view or job still read from it.
+/// An IOException, so every reader that skips an unreadable file skips this one too. From Alessio Ferrara's fork.</summary>
+public sealed class ExtractionClosedException(string rel, Exception? inner = null)
+    : IOException($"The extraction was closed while {rel} was being read.", inner);
