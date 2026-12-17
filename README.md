@@ -400,58 +400,65 @@ build.ps1                     builds the release
 release/                      build output (ignored by git)
 ```
 
-## License
-
-Two licenses, by origin of the code:
-- **ALEAPP and iLEAPP** (the vendored copies, their modules and the code proposed to those projects) follow the
-  license decided in their official repositories, today MIT. That license also covers the parts of their code that a
-  LEXIS module reproduces.
-- **LEXIS and the LEXIS modules** (the reader, every file of the `lexis_artifacts` folders except the unchanged
-  public copies in `base/`, the extensions and the LEXIS changes to LEAPP files, the analysis views, the
-  documentation) are under the **LEXIS License 2.1** ([LICENSE.md](LICENSE.md)). They are free to
-  use as provided, for any analysis, the professional work of examiners, companies, public bodies, law enforcement
-  and the judiciary included, free to study and to redistribute unchanged and free of charge. They **may not be used
-  for commercial purposes without the written authorization of gk-forensics**: building other software or products,
-  free or paid, on LEXIS's code or functions, taking them into other products, or reselling them. Changes for one's
-  own use (a fix, a module adapted to a case) are allowed as long as the modified version is not distributed, and
-  the modules of an analysis can be handed to the parties and the court.
-- **The reserved modules (LE)** need an LE license as well ([LICENSE.md](LICENSE.md), see
-  [Reserved modules](#reserved-modules-le)).
-
-Authorizations and LE licenses: [info@gk-forensics.com](mailto:info@gk-forensics.com),
-[gk-forensics.com](https://gk-forensics.com). Third-party components keep their own licenses ([NOTICE](NOTICE)).
-Versions published earlier keep the license they were published with.
-
-## Contact
-
-- Website: [gk-forensics.com](https://gk-forensics.com)
-- E-mail: [info@gk-forensics.com](mailto:info@gk-forensics.com)
-- LinkedIn: [gkforensics](https://it.linkedin.com/in/gkforensics)
-
-## Credits
+## Credits and Contributors
 
 LEXIS is built on the **LEAPP project by Alexis Brignoni and its contributors** (MIT):
 - [ALEAPP](https://github.com/abrignoni/ALEAPP)
 - [iLEAPP](https://github.com/abrignoni/iLEAPP)
 
-Each vendored tool keeps its own license and third-party components, such as
-mister_skinnylegs in ALEAPP and the Unified Log parser in iLEAPP, in its folder.
-
-Thanks to everyone who helped, and the tools we suggest next to LEXIS (UFADE, iCloudKitExtractor):
-[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).
-
-### Contributors
-
 - **Alessio Ferrara** ([@Medvjed80](https://github.com/Medvjed80)), contributor, with [his fork of LEXIS](https://github.com/Medvjed80/LEXIS). The support for
   advanced logical iOS zips (`UfedLogical`, with the backup password read from the acquisition file) and the analysis state
-  export and import (`AnalysisState`, tags and notes carried to a new parsing by hash) come from his code.
-  These came from his reports and ideas:
-  - the Portable Case foreign-key fix;
-  - the plugin loader skipping a module that fails to import;
-  - Explorer started with an argument list;
-  - remote AI servers refused over plain http;
-  - the map page's Content-Security-Policy;
-  - the multi-row actions on Tagged Items and AI on the selection.
+  export and import (`AnalysisState`, tags and notes carried to a new parsing by hash) come from his code. Also thanks from ideas exposed and used to fix features and code and improve features.
+ 
+Thanks to everyone who helped!
+
+# Suggested open-source forensic tools
+
+Open-source tools that work well next to LEXIS, mainly in the acquisition phase.
+
+## iCloudKit Extractor
+
+**[iCloudKit Extractor](https://github.com/GiordanoSconti/iCloudKitExtractor)** — by Giordano Sconti (Forensis-Lab) — MIT.
+
+A WPF forensic lab tool for Apple ID sign-in, Escrow/PCS unlock, device backup download and
+CloudKit data export, built on undocumented Apple protocols. **Suggested for iCloud data:**
+it completes stable, full downloads of personal iCloud backups even when iCloud.com is off,
+Advanced Data Protection is enabled, or Lockdown Mode is on — cases where commercial
+extractors often fail. It exports iCloud Keychain material (passwords, notes and OTP,
+Wi-Fi, certificates, keys, passkeys) and CloudKit data. The backup it downloads arrives in
+iTunes/Finder layout and can be opened directly in LEXIS for the full analysis.
+Research/lab software: undocumented Apple APIs and account-ban risk — use only with your
+own Apple ID, and at your own risk.
+
+## UFADE
+
+**[UFADE](https://github.com/prosch88/UFADE)** — Universal Forensic Apple Device Extractor — by C. Peter ([@prosch88](https://github.com/prosch88)).
+
+A Python tool (built on pymobiledevice3 and iOSbackup) that automates the acquisition from
+Apple devices (iPhone, iPad): device information and installed-apps list, logical
+iTunes-style backups (with optional bruteforce of an unknown backup password), decrypted
+Logical+ backups, UFED-style ZIP exports loadable in Cellebrite Physical Analyzer, PRFS
+backups, full filesystem backups from jailbroken devices, and Apple Unified Log collection.
+Finalist of the SANS Difference Makers Award 2024 ("Innovation of the Year — Open-Source
+or Product Tool"). Requires Python ≥ 3.11; Windows builds are published on the releases page.
+
+## Avilla Forensics
+
+**[Avilla Forensics](https://github.com/AvillaDaniel/AvillaForensics)** — by Daniel Avilla (São Paulo State Police officer).
+
+A free mobile forensic tool for Android (ADB), written in C# for Windows 10/11: logical data
+extraction, backup conversion to formats compatible with IPED and Cellebrite Physical
+Analyzer, the APK Downgrade module for 400+ apps (WhatsApp, Telegram, Messenger, Instagram
+and others) without root, full extraction of app data from the DATA partition (including
+secondary profiles), simultaneous acquisition from multiple devices, and AES-256 encrypted
+integrity logs with HMAC signatures (.avilla files). Winner of the Forensics 4:Cast award
+for the best non-commercial tool. GPL-licensed.
+
+---
+
+Suggested because they complement LEXIS in the acquisition phase and also are OpenSource: LEXIS remains the analysis
+layer for the material they collect.
+
 
 ### Other projects
 
@@ -493,4 +500,5 @@ Downloaded or queried only when the examiner asks for it:
 - Offline maps from the [Protomaps](https://protomaps.com) builds of OpenStreetMap data with [go-pmtiles](https://github.com/protomaps/go-pmtiles) (BSD-3); road data from [Geofabrik](https://download.geofabrik.de), checked against its MD5; house numbers and places from the [Overture Maps Foundation](https://docs.overturemaps.org/attribution/). Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL).
 - Online, after a Yes each time: [Nominatim](https://nominatim.openstreetmap.org) addresses and [OSRM](https://project-osrm.org) routes of FOSSGIS (routing.openstreetmap.de), at most one request a second. Online map tiles can be switched off.
 
-LEXIS is an independent project. It is not affiliated with or endorsed by the LEAPP project.
+
+LEXIS is an independent project. It is not affiliated with or endorsed by the LEAPP project, but custom modules can be updated to support LEAPPS official upstream.
