@@ -306,7 +306,7 @@ after the tool's own artifacts:
   applied to each new upstream copy and never forced.
 
 Each module's `notes` field says what was validated on real data and what was checked only on
-synthetic files. The LEXIS modules, extensions included, are under the LEXIS Licence ([LICENSE](LICENSE)); the
+synthetic files. The LEXIS modules, extensions included, are under the LEXIS Licence ([LICENSE.md](LICENSE.md)); the
 ALEAPP and iLEAPP modules, and the parts of their code a LEXIS module reproduces, keep the licence of their official
 repositories (today MIT, see [NOTICE](NOTICE)). The modules marked *reserved* below decrypt only with an LE licence.
 
@@ -407,7 +407,7 @@ Two licences, by origin of the code:
   LEXIS module reproduces.
 - **LEXIS and the LEXIS modules** (the reader, every file of the `lexis_artifacts` folders except the unchanged
   public copies in `base/`, the extensions and the LEXIS changes to LEAPP files, the analysis views, the
-  documentation) are under the **LEXIS Licence 2.1** ([LICENSE](LICENSE)). They are free to
+  documentation) are under the **LEXIS Licence 2.1** ([LICENSE.md](LICENSE.md)). They are free to
   use as provided, for any analysis, the professional work of examiners, companies, public bodies, law enforcement
   and the judiciary included, free to study and to redistribute unchanged and free of charge. They **may not be used
   for commercial purposes without the written authorization of gk-forensics**: building other software or products,

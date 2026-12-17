@@ -12,7 +12,7 @@ With a licence installed the window title reads *LEXIS:LE - Lic.* and the holder
 and Chain of Events exports) carry a *LEXIS LE licence* row. Licences issued before this version open nothing: issue
 them again.
 
-The licences are now in English only: the LEXIS Licence 2.1 (`LICENSE`) and the LE Licence 2.1 (`LICENSE-LE.md`) keep
+The licences are now in English only: the LEXIS Licence 2.1 (`LICENSE.md`) and the LE Licence 2.1 (`LICENSE-LE.md`) keep
 their terms, without the Italian text. New `ACKNOWLEDGEMENTS.md`: the LEAPP project, the contributors (Alessio
 Ferrara) and the tools suggested next to LEXIS (UFADE by C. Peter, iCloudKitExtractor by Giordano Sconti).
 
@@ -259,7 +259,7 @@ changed in this version give their rows only in a new run of the report.
   records; receipts, reactions and system events are no longer taken for chats.
 - **Gallery: App filter as a checklist** with a search box, Check all / Clear all, named apps first; the extension list
   gets the same search box.
-- **Licence: LEXIS Licence.** LEXIS is no longer under the MIT licence but under the LEXIS Licence (`LICENSE`).
+- **Licence: LEXIS Licence.** LEXIS is no longer under the MIT licence but under the LEXIS Licence (`LICENSE.md`).
   It stays free to use as provided, for any analysis, professional work included, and to redistribute unchanged,
   free of charge; using its code to build other software, or taking its functions and code into other products or
   reselling them, needs the written permission of gk-forensics (info@gk-forensics.com). ALEAPP, iLEAPP, the

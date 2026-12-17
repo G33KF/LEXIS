@@ -29,7 +29,7 @@ file and only for:
    information in the files.
 
 ## 4. The rest of LEXIS
-This licence covers only the reserved modules. Everything else in LEXIS is under the LEXIS Licence (`LICENSE`), with
+This licence covers only the reserved modules. Everything else in LEXIS is under the LEXIS Licence (`LICENSE.md`), with
 ALEAPP, iLEAPP and third-party components under their own licences (`NOTICE`).
 
 ## 5. Term and liability
