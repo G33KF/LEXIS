@@ -12,6 +12,10 @@ With a licence installed the window title reads *LEXIS:LE - Lic.* and the holder
 and Chain of Events exports) carry a *LEXIS LE licence* row. Licences issued before this version open nothing: issue
 them again.
 
+The licences are now in English only: the LEXIS Licence 2.1 (`LICENSE`) and the LE Licence 2.1 (`LICENSE-LE.md`) keep
+their terms, without the Italian text. New `ACKNOWLEDGEMENTS.md`: the LEAPP project, the contributors (Alessio
+Ferrara) and the tools suggested next to LEXIS (UFADE by C. Peter, iCloudKitExtractor by Giordano Sconti).
+
 ### Added
 - **The AI reads a large Chain of Events in time slices.** A COE too large for one request is read an hour at a time,
   a minute at a time around the anchor, each slice by itself, then a short synthesis of the slices; the

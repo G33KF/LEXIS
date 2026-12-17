@@ -407,7 +407,7 @@ Two licences, by origin of the code:
   LEXIS module reproduces.
 - **LEXIS and the LEXIS modules** (the reader, every file of the `lexis_artifacts` folders except the unchanged
   public copies in `base/`, the extensions and the LEXIS changes to LEAPP files, the analysis views, the
-  documentation) are under the **LEXIS Licence 2.1** ([LICENSE](LICENSE); the Italian text prevails). They are free to
+  documentation) are under the **LEXIS Licence 2.1** ([LICENSE](LICENSE)). They are free to
   use as provided, for any analysis, the professional work of examiners, companies, public bodies, law enforcement
   and the judiciary included, free to study and to redistribute unchanged and free of charge. They **may not be used
   for commercial purposes without the written authorization of gk-forensics**: building other software or products,
@@ -435,6 +435,9 @@ LEXIS is built on the **LEAPP project by Alexis Brignoni and its contributors** 
 
 Each vendored tool keeps its own licence and third-party components, such as
 mister_skinnylegs in ALEAPP and the Unified Log parser in iLEAPP, in its folder.
+
+Thanks to everyone who helped, and the tools we suggest next to LEXIS (UFADE, iCloudKitExtractor):
+[ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md).
 
 ### Contributors
 
